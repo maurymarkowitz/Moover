@@ -9,7 +9,7 @@ import Cocoa
 import UserNotifications
 import MP42Foundation
 
-final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations {
+final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations {
 
     private enum ConversionReadiness {
         case ready
@@ -774,7 +774,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private let nameColumn = NSUserInterfaceItemIdentifier(rawValue: "nameColumn")
     private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
+    private let seasonColumn = NSUserInterfaceItemIdentifier(rawValue: "seasonColumn")
+    private let episodeColumn = NSUserInterfaceItemIdentifier(rawValue: "episodeColumn")
+    private let infoColumn = NSUserInterfaceItemIdentifier(rawValue: "infoColumn")
     private let readinessIndicatorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "readinessIndicator")
+    private let seasonEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "seasonEditor")
+    private let episodeEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "episodeEditor")
 
     private func conversionReadiness(for item: QueueItem) -> ConversionReadiness {
         // TODO: Add the remaining metadata and conversion-readiness checks here.
@@ -822,6 +827,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 } else {
                     popup = NSPopUpButton(frame: .zero, pullsDown: false)
                     popup.addItems(withTitles: ["TV", "Movie", "Video"])
+                    popup.menu?.items.enumerated().forEach { index, menuItem in
+                        menuItem.tag = index
+                    }
                     popup.target = self
                     popup.action = #selector(changeFormat(_:))
                     popup.translatesAutoresizingMaskIntoConstraints = false
@@ -829,7 +837,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     NSLayoutConstraint.activate([
                         popup.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
                         popup.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                        popup.widthAnchor.constraint(equalToConstant: 110)
+                        popup.widthAnchor.constraint(equalToConstant: 88)
                     ])
                 }
                 popup.tag = row
@@ -839,7 +847,81 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             return cell
         }
+        if tableColumn?.identifier == seasonColumn {
+            let item = queue.item(at: row)
+            guard let cell = tableView.makeView(withIdentifier: seasonColumn, owner: self) as? NSTableCellView else { return nil }
+            configureNumberEditor(in: cell, identifier: seasonEditorIdentifier, row: row, value: item.seasonNumber, isEditable: item.format == .tv)
+            return cell
+        }
+        if tableColumn?.identifier == episodeColumn {
+            let item = queue.item(at: row)
+            guard let cell = tableView.makeView(withIdentifier: episodeColumn, owner: self) as? NSTableCellView else { return nil }
+            configureNumberEditor(in: cell, identifier: episodeEditorIdentifier, row: row, value: item.episodeNumber, isEditable: item.format == .tv)
+            return cell
+        }
+        if tableColumn?.identifier == infoColumn {
+            return tableView.makeView(withIdentifier: infoColumn, owner: self)
+        }
         return nil
+    }
+
+    private func configureNumberEditor(in cell: NSTableCellView, identifier: NSUserInterfaceItemIdentifier, row: Int, value: Int?, isEditable: Bool) {
+        let editor: NSTextField
+        if let existingEditor = cell.subviews.compactMap({ $0 as? NSTextField }).first {
+            editor = existingEditor
+        } else {
+            editor = NSTextField(frame: .zero)
+            editor.identifier = identifier
+            editor.alignment = .center
+            editor.isBordered = false
+            editor.drawsBackground = false
+            editor.formatter = numberFormatter()
+            editor.delegate = self
+            editor.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(editor)
+            NSLayoutConstraint.activate([
+                editor.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                editor.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                editor.widthAnchor.constraint(equalToConstant: 48),
+                editor.heightAnchor.constraint(equalToConstant: 18)
+            ])
+        }
+
+        editor.tag = row
+        editor.stringValue = value.map(String.init) ?? ""
+        editor.isEditable = isEditable
+        editor.isSelectable = isEditable
+    }
+
+    private func numberFormatter() -> NumberFormatter {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.allowsFloats = false
+        formatter.usesGroupingSeparator = false
+        formatter.minimum = 0
+        return formatter
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let editor = notification.object as? NSTextField,
+              editor.tag >= 0,
+              editor.tag < queue.count,
+              queue.item(at: editor.tag).format == .tv else { return }
+
+        let trimmedValue = editor.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = trimmedValue.isEmpty ? nil : Int(trimmedValue)
+        guard trimmedValue.isEmpty || number != nil else { return }
+
+        let item = queue.item(at: editor.tag)
+        if editor.identifier == seasonEditorIdentifier {
+            item.seasonNumber = number
+        } else if editor.identifier == episodeEditorIdentifier {
+            item.episodeNumber = number
+        } else {
+            return
+        }
+
+        try? saveToDisk()
     }
 
     @IBAction func changeFormat(_ sender: NSPopUpButton) {

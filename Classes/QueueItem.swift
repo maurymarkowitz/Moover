@@ -58,6 +58,8 @@ import MP42Foundation
     private let queue: DispatchQueue
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
+    private static let seasonAttributeKey = "MooverQueueItemSeason"
+    private static let episodeAttributeKey = "MooverQueueItemEpisode"
 
     private init(fileURL: URL, destURL: URL) {
         statusInternal = .ready
@@ -135,6 +137,36 @@ import MP42Foundation
         set {
             queue.sync {
                 attributes[Self.formatAttributeKey] = NSNumber(value: newValue.rawValue)
+            }
+        }
+    }
+
+    var seasonNumber: Int? {
+        get {
+            queue.sync { (attributes[Self.seasonAttributeKey] as? NSNumber)?.intValue }
+        }
+        set {
+            queue.sync {
+                if let newValue {
+                    attributes[Self.seasonAttributeKey] = NSNumber(value: newValue)
+                } else {
+                    attributes.removeValue(forKey: Self.seasonAttributeKey)
+                }
+            }
+        }
+    }
+
+    var episodeNumber: Int? {
+        get {
+            queue.sync { (attributes[Self.episodeAttributeKey] as? NSNumber)?.intValue }
+        }
+        set {
+            queue.sync {
+                if let newValue {
+                    attributes[Self.episodeAttributeKey] = NSNumber(value: newValue)
+                } else {
+                    attributes.removeValue(forKey: Self.episodeAttributeKey)
+                }
             }
         }
     }
