@@ -1,6 +1,6 @@
 //
 //  AppDelegate.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 16/02/2018.
 //
@@ -16,7 +16,8 @@ final class DocumentController : NSDocumentController {
         if let openPanel = self.openPanel {
             openPanel.makeKeyAndOrderFront(self)
         } else {
-            super.openDocument(sender)
+            QueueController.shared.showWindow(self)
+            QueueController.shared.open(sender)
         }
     }
 
@@ -38,6 +39,39 @@ final class DocumentController : NSDocumentController {
     }
 
     override func openDocument(withContentsOf url: URL, display displayDocument: Bool, completionHandler: @escaping (NSDocument?, Bool, Error?) -> Void) {
+        guard QueueController.shared.enqueueOpenedFile(url) else {
+            completionHandler(nil, false, NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("This file format cannot be added to the queue.", comment: "Open file error")]))
+            return
+        }
+
+        completionHandler(nil, false, nil)
+    }
+
+    func openInEditor(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+
+        if #available(macOS 11, *) {
+            panel.allowedContentTypes = MP42FileImporter.supportedContentTypes()
+        } else {
+            panel.allowedFileTypes = MP42FileImporter.supportedFileFormats()
+        }
+
+        panel.begin { response in
+            guard response == .OK else { return }
+            for url in panel.urls {
+                self.openDocumentInEditor(withContentsOf: url, display: true) { _, _, error in
+                    if let error {
+                        NSApp.presentError(error)
+                    }
+                }
+            }
+        }
+    }
+
+    private func openDocumentInEditor(withContentsOf url: URL, display displayDocument: Bool, completionHandler: @escaping (NSDocument?, Bool, Error?) -> Void) {
         let ext = url.pathExtension.lowercased()
 
         if ["mkv", "mka", "mks", "mov", "264", "h264"].contains(ext) {
@@ -113,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 defaults.set(Date(), forKey: "SBDonateAskDate")
 
                 let alert = NSAlert()
-                alert.messageText = NSLocalizedString("Support Subler", comment: "Donation -> title")
+                alert.messageText = NSLocalizedString("Support Moover", comment: "Donation -> title")
                 alert.informativeText = NSLocalizedString(" A lot of time and effort have gone into development, coding, and refinement.\n If you enjoy using it, please consider showing your appreciation with a donation.", comment: "Donation -> message")
                 alert.alertStyle = .informational
 
@@ -183,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         if state == .working {
             let alert = NSAlert()
-            alert.messageText = NSLocalizedString("Are you sure you want to quit Subler?", comment: "Quit alert title.")
+            alert.messageText = NSLocalizedString("Are you sure you want to quit Moover?", comment: "Quit alert title.")
             alert.informativeText = NSLocalizedString("Your current queue will be lost. Do you want to quit anyway?", comment: "Quit alert description.")
             alert.addButton(withTitle: NSLocalizedString("Quit", comment: "Quit alert default action."))
             alert.addButton(withTitle: NSLocalizedString("Don't Quit", comment: "Quit alert cancel action."))
@@ -239,6 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         QueueController.shared.open(sender)
     }
 
+    @IBAction func openInEditor(_ sender: Any) {
+        documentController.openInEditor(sender)
+    }
+
     @IBAction func showQueueWindow(_ sender: Any) {
         QueueController.shared.showWindow(self)
     }
@@ -252,12 +290,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @IBAction func donate(_ sender: Any) {
-        guard let url = URL(string: "https://subler.org/donate.php") else { return }
+        guard let url = URL(string: "https://moover.org/donate.php") else { return }
         NSWorkspace.shared.open(url)
     }
 
     @IBAction func help(_ sender: Any) {
-        guard let url = URL(string: "https://github.com/SublerApp/Subler/wiki") else { return }
+        guard let url = URL(string: "https://github.com/MooverApp/Moover/wiki") else { return }
         NSWorkspace.shared.open(url)
     }
 }

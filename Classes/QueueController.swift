@@ -1,6 +1,6 @@
 //
 //  QueueController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 26/01/2019.
 //
@@ -10,6 +10,23 @@ import UserNotifications
 import MP42Foundation
 
 final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations {
+
+    private enum ConversionReadiness {
+        case ready
+        case minorIssues
+        case blocked
+
+        var color: NSColor {
+            switch self {
+            case .ready:
+                return .systemGreen
+            case .minorIssues:
+                return .systemYellow
+            case .blocked:
+                return .systemRed
+            }
+        }
+    }
 
     static let shared = QueueController()
 
@@ -67,7 +84,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         toolbarDelegate.target = self
 
-        let toolbar = NSToolbar(identifier: "SublerQueueToolbar")
+        let toolbar = NSToolbar(identifier: "MooverQueueToolbar")
         toolbar.delegate = toolbarDelegate
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = true
@@ -551,11 +568,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
             for fileURL in directoryEnumerator {
 
-                let fileValue = try? url.resourceValues(forKeys: [URLResourceKey.isDirectoryKey])
-                if fileValue?.isDirectory ?? false {
-                    if let fileURL = fileURL as? URL, supportedFileFormats.contains(fileURL.pathExtension.lowercased()) {
-                        items.append(createItem(url: fileURL))
-                    }
+                guard let fileURL = fileURL as? URL else { continue }
+                let fileValue = try? fileURL.resourceValues(forKeys: [URLResourceKey.isDirectoryKey])
+                if fileValue?.isDirectory != true, supportedFileFormats.contains(fileURL.pathExtension.lowercased()) {
+                    items.append(createItem(url: fileURL))
                 }
             }
             items.sort { return $0.fileURL.lastPathComponent.localizedStandardCompare($1.fileURL.lastPathComponent) == ComparisonResult.orderedAscending }
@@ -568,8 +584,19 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     func insert(contentOf urls: [URL], at index: Int) {
         let sorted = urls.sorted(by: { return $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == ComparisonResult.orderedAscending })
-        let result = sorted.flatMap { items(contentOf: $0) }
+        var seenURLs = Set((0..<queue.count).map { queue.item(at: $0).fileURL.standardizedFileURL })
+        let result = sorted.flatMap { items(contentOf: $0) }.filter { item in
+            seenURLs.insert(item.fileURL.standardizedFileURL).inserted
+        }
         add(result, at: index)
+    }
+
+    @discardableResult
+    func enqueueOpenedFile(_ url: URL) -> Bool {
+        guard MP42FileImporter.supportedFileFormats().contains(url.pathExtension.lowercased()) else { return false }
+        showWindow(self)
+        insert(contentOf: [url], at: queue.count)
+        return true
     }
 
     //MARK: Popover delegate
@@ -630,7 +657,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func updateUI(indexes: IndexSet) {
-        table.reloadData(forRowIndexes: indexes, columnIndexes: IndexSet(integer: 0))
+        table.reloadData(forRowIndexes: indexes, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
         updateState()
     }
 
@@ -746,12 +773,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private let nameColumn = NSUserInterfaceItemIdentifier(rawValue: "nameColumn")
+    private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
+    private let readinessIndicatorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "readinessIndicator")
+
+    private func conversionReadiness(for item: QueueItem) -> ConversionReadiness {
+        // TODO: Add the remaining metadata and conversion-readiness checks here.
+        switch item.format {
+        case .tv, .movie:
+            return .ready
+        case .video:
+            return .blocked
+        }
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableColumn?.identifier == nameColumn {
             let item = queue.item(at: row)
             let cell = tableView.makeView(withIdentifier: nameColumn, owner: self) as? NSTableCellView
             cell?.textField?.stringValue = item.fileURL.lastPathComponent
+            if let readinessIndicator = cell?.subviews.compactMap({ $0 as? NSImageView }).first(where: { $0.identifier == readinessIndicatorIdentifier }) {
+                readinessIndicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+                readinessIndicator.contentTintColor = conversionReadiness(for: item).color
+            }
 
             switch item.status {
             case .editing:
@@ -769,7 +812,42 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             return cell
         }
+        if tableColumn?.identifier == formatColumn {
+            let item = queue.item(at: row)
+            let cell = tableView.makeView(withIdentifier: formatColumn, owner: self) as? NSTableCellView
+            if let cell {
+                let popup: NSPopUpButton
+                if let existingPopup = cell.subviews.compactMap({ $0 as? NSPopUpButton }).first {
+                    popup = existingPopup
+                } else {
+                    popup = NSPopUpButton(frame: .zero, pullsDown: false)
+                    popup.addItems(withTitles: ["TV", "Movie", "Video"])
+                    popup.target = self
+                    popup.action = #selector(changeFormat(_:))
+                    popup.translatesAutoresizingMaskIntoConstraints = false
+                    cell.addSubview(popup)
+                    NSLayoutConstraint.activate([
+                        popup.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
+                        popup.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                        popup.widthAnchor.constraint(equalToConstant: 110)
+                    ])
+                }
+                popup.tag = row
+                popup.isEnabled = true
+                popup.selectItem(withTag: item.format.rawValue)
+                popup.menu?.item(withTag: QueueItem.Format.video.rawValue)?.isEnabled = false
+            }
+            return cell
+        }
         return nil
+    }
+
+    @IBAction func changeFormat(_ sender: NSPopUpButton) {
+        guard sender.tag >= 0, sender.tag < queue.count,
+              let format = QueueItem.Format(rawValue: sender.selectedTag()) else { return }
+
+        queue.item(at: sender.tag).format = format
+        updateUI(indexes: IndexSet(integer: sender.tag))
     }
 
     func deleteSelection(in tableView: NSTableView) {

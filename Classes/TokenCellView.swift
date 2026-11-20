@@ -1,6 +1,6 @@
 //
 //  TokenCellView.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 06/03/2018.
 //

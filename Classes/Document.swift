@@ -1,6 +1,6 @@
 //
 //  Document.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 10/02/2018.
 //
@@ -157,7 +157,7 @@ final class Document: NSDocument {
     private func preventSleep() {
         sleepAssertionSuccess = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString,
                                                   IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                  "Subler Save Operation" as CFString,
+                                                  "Moover Save Operation" as CFString,
                                                   &sleepAssertion)
     }
 

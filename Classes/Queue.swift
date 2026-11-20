@@ -1,6 +1,6 @@
 //
 //  Queue.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 27/01/2019.
 //
@@ -41,8 +41,8 @@ final class Queue {
         statusInternal = .unknown
         cancelled = false
 
-        workQueue = DispatchQueue(label: "org.subler.WorkQueue")
-        arrayQueue = DispatchQueue(label: "org.subler.SaveQueue")
+        workQueue = DispatchQueue(label: "org.moover.WorkQueue")
+        arrayQueue = DispatchQueue(label: "org.moover.SaveQueue")
 
         do {
             let data = try Data(contentsOf: url)
@@ -272,7 +272,7 @@ final class Queue {
     private func disableSleep() {
         sleepAssertionSuccess = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString,
                                                             IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                            "Subler Queue" as CFString,
+                                                            "Moover Queue" as CFString,
                                                             &sleepAssertion)
     }
 

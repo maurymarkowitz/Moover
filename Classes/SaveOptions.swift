@@ -1,6 +1,6 @@
 //
 //  SaveOptions.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 08/02/2018.
 //
@@ -112,11 +112,11 @@ final class SaveOptions: NSViewController {
 
     func setFileType(filenameExtension: String)
     {
+        let type = UTType(filenameExtension: filenameExtension) ?? .mpeg4Movie
         if #available(macOS 15.0, *) {
-            let type = UTType(filenameExtension: filenameExtension) ?? .mpeg4Movie
             savePanel?.currentContentType = type
         } else {
-            savePanel?.allowedFileTypes = [filenameExtension]
+            savePanel?.allowedContentTypes = [type]
         }
     }
 

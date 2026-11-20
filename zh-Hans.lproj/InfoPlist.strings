@@ -1,11 +1,11 @@
 /* Bundle name */
-"CFBundleName" = "Subler";
+"CFBundleName" = "Moover";
 
 /* (No Comment) */
 "Matroska video" = "Matroska 视频";
 
 /* Privacy - AppleEvents Sending Usage Description */
-"NSAppleEventsUsageDescription" = "Subler 需要将电影添加到 iTunes 或“电视”的访问权限";
+"NSAppleEventsUsageDescription" = "Moover 需要将电影添加到 iTunes 或“电视”的访问权限";
 
 /* Copyright (human-readable) */
 "NSHumanReadableCopyright" = "Copyright © 2009-2026, Damiano Galassi";

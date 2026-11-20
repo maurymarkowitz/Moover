@@ -14,10 +14,10 @@
         <customObject id="-3" userLabel="Application" customClass="SBApplication"/>
         <menu systemMenu="main" id="29" userLabel="MainMenu">
             <items>
-                <menuItem title="Subler" id="56">
-                    <menu key="submenu" title="Subler" systemMenu="apple" id="57">
+                <menuItem title="Moover" id="56">
+                    <menu key="submenu" title="Moover" systemMenu="apple" id="57">
                         <items>
-                            <menuItem title="About Subler" id="58">
+                            <menuItem title="About Moover" id="58">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="orderFrontStandardAboutPanel:" target="-2" id="142"/>
@@ -52,7 +52,7 @@
                             <menuItem isSeparatorItem="YES" id="144">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Hide Subler" keyEquivalent="h" id="134">
+                            <menuItem title="Hide Moover" keyEquivalent="h" id="134">
                                 <connections>
                                     <action selector="hide:" target="-1" id="367"/>
                                 </connections>
@@ -71,7 +71,7 @@
                             <menuItem isSeparatorItem="YES" id="149">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Quit Subler" keyEquivalent="q" id="136" userLabel="1111">
+                            <menuItem title="Quit Moover" keyEquivalent="q" id="136" userLabel="1111">
                                 <connections>
                                     <action selector="terminate:" target="-3" id="448"/>
                                 </connections>
@@ -87,15 +87,15 @@
                                     <action selector="newDocument:" target="-1" id="556"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Open…" keyEquivalent="o" id="72">
+                            <menuItem title="Open in Queue…" keyEquivalent="o" id="72">
                                 <connections>
-                                    <action selector="openDocument:" target="-1" id="372"/>
+                                    <action selector="openInQueue:" target="-1" id="372"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Open in Queue…" keyEquivalent="o" id="YfF-TG-cvE">
+                            <menuItem title="Open in Track Editor…" keyEquivalent="o" id="YfF-TG-cvE">
                                 <modifierMask key="keyEquivalentModifierMask" option="YES" command="YES"/>
                                 <connections>
-                                    <action selector="openInQueue:" target="-1" id="uFb-0P-fDF"/>
+                                    <action selector="openInEditor:" target="-1" id="uFb-0P-fDF"/>
                                 </connections>
                             </menuItem>
                             <menuItem title="Open Recent" id="124">
@@ -483,7 +483,7 @@ CA
                 <menuItem title="Help" id="103" userLabel="1">
                     <menu key="submenu" title="Help" id="106" userLabel="2">
                         <items>
-                            <menuItem title="Subler Help" keyEquivalent="?" id="111">
+                            <menuItem title="Moover Help" keyEquivalent="?" id="111">
                                 <connections>
                                     <action selector="help:" target="449" id="557"/>
                                 </connections>
@@ -495,7 +495,7 @@ CA
             <point key="canvasLocation" x="214" y="-221"/>
         </menu>
         <customObject id="419" customClass="NSFontManager"/>
-        <customObject id="449" userLabel="AppDelegate" customClass="AppDelegate" customModule="Subler" customModuleProvider="target">
+        <customObject id="449" userLabel="AppDelegate" customClass="AppDelegate" customModule="Moover" customModuleProvider="target">
             <connections>
                 <outlet property="sendToExternalApp" destination="597" id="Kz4-8d-I4D"/>
             </connections>

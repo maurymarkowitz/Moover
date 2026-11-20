@@ -1,6 +1,6 @@
 //
 //  OCRManager.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 30/05/2019.
 //
@@ -230,7 +230,7 @@ final class OCRManager {
     }
 
     private lazy var destinationURL = {
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Subler", isDirectory: true).appendingPathComponent("tessdata", isDirectory: true).appendingPathComponent("v4", isDirectory: true)
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Moover", isDirectory: true).appendingPathComponent("tessdata", isDirectory: true).appendingPathComponent("v4", isDirectory: true)
     }()
 
     private lazy var baseURL = {

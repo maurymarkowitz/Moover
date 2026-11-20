@@ -6,7 +6,7 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <objects>
-        <customObject id="-2" userLabel="File's Owner" customClass="MultiSelectViewController" customModule="Subler" customModuleProvider="target">
+        <customObject id="-2" userLabel="File's Owner" customClass="MultiSelectViewController" customModule="Moover" customModuleProvider="target">
             <connections>
                 <outlet property="label" destination="hdQ-nD-A4N" id="ph4-rw-r2e"/>
                 <outlet property="view" destination="1" id="4"/>

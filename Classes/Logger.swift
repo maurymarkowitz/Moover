@@ -1,6 +1,6 @@
 //
 //  Logger.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 20/10/2017.
 //
@@ -25,7 +25,7 @@ final class Logger : NSObject, MP42Logging {
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        self.queue = DispatchQueue(label: "org.subler.LogQueue")
+        self.queue = DispatchQueue(label: "org.moover.LogQueue")
     }
 
     private func currentTime() -> String {
@@ -87,7 +87,7 @@ final class Logger : NSObject, MP42Logging {
     private static func appSupportURL() -> URL {
         let fileManager = FileManager.default
         if let url = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first?.appendingPathComponent("Subler") {
+            .first?.appendingPathComponent("Moover") {
 
             do {
                 if fileManager.fileExists(atPath: url.path) == false {

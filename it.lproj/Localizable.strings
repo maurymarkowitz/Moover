@@ -77,7 +77,7 @@
 "Applying %@ preset" = "Applico il preset %@";
 
 /* Quit alert title. */
-"Are you sure you want to quit Subler?" = "Sei sicuro di voler uscire da Subler?";
+"Are you sure you want to quit Moover?" = "Sei sicuro di voler uscire da Moover?";
 
 /* nil */
 "artistID" = "artistID";
@@ -559,7 +559,7 @@ Toolbar */
 "Studio" = "Studio";
 
 /* Donation -> title */
-"Support Subler" = "Sostieni Subler";
+"Support Moover" = "Sostieni Moover";
 
 /* No comment provided by engineer. */
 "Surround Audio" = "Surround Audio";

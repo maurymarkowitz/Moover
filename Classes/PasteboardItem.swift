@@ -1,6 +1,6 @@
 //
 //  PasteboardItem.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 22/09/2026.
 //
@@ -8,7 +8,7 @@
 import Cocoa
 
 extension NSPasteboard.PasteboardType {
-    static let tableViewIndex = NSPasteboard.PasteboardType("org.subler.tableViewIndex")
+    static let tableViewIndex = NSPasteboard.PasteboardType("org.moover.tableViewIndex")
 }
 
 class PasteboardItem: NSObject, NSPasteboardWriting {

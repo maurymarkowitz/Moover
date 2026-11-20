@@ -1,6 +1,6 @@
 //
 //  QueueItem.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 28/01/2019.
 //
@@ -9,6 +9,12 @@ import Cocoa
 import MP42Foundation
 
 @objc(SBQueueItem) final class QueueItem: NSObject, NSSecureCoding {
+
+    enum Format: Int, CaseIterable {
+        case tv
+        case movie
+        case video
+    }
 
     @objc enum Status: Int {
         case ready
@@ -51,6 +57,8 @@ import MP42Foundation
     private var cancelled: Bool
     private let queue: DispatchQueue
 
+    private static let formatAttributeKey = "MooverQueueItemFormat"
+
     private init(fileURL: URL, destURL: URL) {
         statusInternal = .ready
         uniqueID = UUID().uuidString
@@ -63,7 +71,7 @@ import MP42Foundation
         fileURLBookmark = nil
         destURLInternalBookmark = nil
         #endif
-        queue = DispatchQueue(label: "org.subler.itemQueue")
+        queue = DispatchQueue(label: "org.moover.itemQueue")
     }
 
     convenience init(fileURL: URL, destination: URL) {
@@ -115,6 +123,19 @@ import MP42Foundation
         }
         set (newStatus) {
             queue.sync { statusInternal = newStatus }
+        }
+    }
+
+    var format: Format {
+        get {
+            queue.sync {
+                Format(rawValue: (attributes[Self.formatAttributeKey] as? NSNumber)?.intValue ?? Format.video.rawValue) ?? .video
+            }
+        }
+        set {
+            queue.sync {
+                attributes[Self.formatAttributeKey] = NSNumber(value: newValue.rawValue)
+            }
         }
     }
 
@@ -411,7 +432,7 @@ import MP42Foundation
 
     required init?(coder aDecoder: NSCoder) {
         cancelled = false
-        queue = DispatchQueue(label: "org.subler.itemQueue")
+        queue = DispatchQueue(label: "org.moover.itemQueue")
 
         statusInternal = QueueItem.Status(rawValue: Int(aDecoder.decodeInt32(forKey: "SBQueueItemStatus"))) ?? .failed
         mp4File = aDecoder.decodeObject(of: [MP42File.classForCoder()], forKey: "SBQueueItemMp4File") as? MP42File

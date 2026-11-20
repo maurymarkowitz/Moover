@@ -1,6 +1,6 @@
 //
 //  NSWindowAdditions.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 15/03/2018.
 //

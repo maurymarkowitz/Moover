@@ -1,5 +1,5 @@
 /* Donation -> message */
-" A lot of time and effort have gone into development, coding, and refinement.\n If you enjoy using it, please consider showing your appreciation with a donation." = "开发和改进 Subler 花费了大量时间和精力。\n如果您喜欢它，请考虑通过捐赠表示感谢。";
+" A lot of time and effort have gone into development, coding, and refinement.\n If you enjoy using it, please consider showing your appreciation with a donation." = "开发和改进 Moover 花费了大量时间和精力。\n如果您喜欢它，请考虑通过捐赠表示感谢。";
 
 /* No comment provided by engineer. */
 "-NA-" = "-不适用-";
@@ -77,7 +77,7 @@
 "Applying %@ preset" = "正在应用 %@ 预设";
 
 /* Quit alert title. */
-"Are you sure you want to quit Subler?" = "你确认要退出 Subler 吗？";
+"Are you sure you want to quit Moover?" = "你确认要退出 Moover 吗？";
 
 /* No comment provided by engineer. */
 "artistID" = "artistID";
@@ -509,7 +509,7 @@
 "Studio" = "制片商";
 
 /* Donation -> title */
-"Support Subler" = "支持 Subler";
+"Support Moover" = "支持 Moover";
 
 /* QueueItem Error */
 "The file couldn't be optimized." = "无法优化该文件。";

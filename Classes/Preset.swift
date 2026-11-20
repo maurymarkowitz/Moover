@@ -1,6 +1,6 @@
 //
 //  Preset.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 21/08/2017.
 //
@@ -18,7 +18,7 @@ protocol Preset: NSSecureCoding, NSCopying {
 extension Preset {
 
     private func appSupportURL() -> URL? {
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Subler")
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Moover")
     }
 
     var fileURL: URL {

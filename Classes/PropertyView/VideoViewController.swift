@@ -1,6 +1,6 @@
 //
 //  VideoViewController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 22/03/2018.
 //

@@ -13,17 +13,17 @@
 /* Class = "NSMenu"; title = "Window"; ObjectID = "24"; */
 "24.title" = "窗口";
 
-/* Class = "NSMenuItem"; title = "Subler"; ObjectID = "56"; */
-"56.title" = "Subler";
+/* Class = "NSMenuItem"; title = "Moover"; ObjectID = "56"; */
+"56.title" = "Moover";
 
-/* Class = "NSMenu"; title = "Subler"; ObjectID = "57"; */
-"57.title" = "Subler";
+/* Class = "NSMenu"; title = "Moover"; ObjectID = "57"; */
+"57.title" = "Moover";
 
-/* Class = "NSMenuItem"; title = "About Subler"; ObjectID = "58"; */
-"58.title" = "关于 Subler";
+/* Class = "NSMenuItem"; title = "About Moover"; ObjectID = "58"; */
+"58.title" = "关于 Moover";
 
 /* Class = "NSMenuItem"; title = "Open…"; ObjectID = "72"; */
-"72.title" = "打开…";
+"72.title" = "在任务队列中打开…";
 
 /* Class = "NSMenuItem"; title = "Close"; ObjectID = "73"; */
 "73.title" = "关闭";
@@ -46,8 +46,8 @@
 /* Class = "NSMenu"; title = "Help"; ObjectID = "106"; */
 "106.title" = "帮助";
 
-/* Class = "NSMenuItem"; title = "Subler Help"; ObjectID = "111"; */
-"111.title" = "Subler 帮助";
+/* Class = "NSMenuItem"; title = "Moover Help"; ObjectID = "111"; */
+"111.title" = "Moover 帮助";
 
 /* Class = "NSMenuItem"; title = "Revert to Saved"; ObjectID = "112"; */
 "112.title" = "复原到已存储版本";
@@ -70,11 +70,11 @@
 /* Class = "NSMenuItem"; title = "Services"; ObjectID = "131"; */
 "131.title" = "服务";
 
-/* Class = "NSMenuItem"; title = "Hide Subler"; ObjectID = "134"; */
-"134.title" = "隐藏 Subler";
+/* Class = "NSMenuItem"; title = "Hide Moover"; ObjectID = "134"; */
+"134.title" = "隐藏 Moover";
 
-/* Class = "NSMenuItem"; title = "Quit Subler"; ObjectID = "136"; */
-"136.title" = "退出 Subler";
+/* Class = "NSMenuItem"; title = "Quit Moover"; ObjectID = "136"; */
+"136.title" = "退出 Moover";
 
 /* Class = "NSMenuItem"; title = "Hide Others"; ObjectID = "145"; */
 "145.title" = "隐藏其他";
@@ -281,5 +281,5 @@
 "ojS-sZ-qGM.title" = "捐赠…";
 
 /* Class = "NSMenuItem"; title = "Open in Queue…"; ObjectID = "YfF-TG-cvE"; */
-"YfF-TG-cvE.title" = "在任务队列中打开…";
+"YfF-TG-cvE.title" = "在轨道编辑器中打开…";
 

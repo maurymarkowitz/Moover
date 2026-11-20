@@ -1,6 +1,6 @@
 //
 //  DetailsViewController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 04/02/2018.
 //

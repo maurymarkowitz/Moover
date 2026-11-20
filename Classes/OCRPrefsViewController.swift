@@ -1,6 +1,6 @@
 //
 //  OCRPrefsViewController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 30/05/2019.
 //

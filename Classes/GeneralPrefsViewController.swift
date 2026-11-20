@@ -1,6 +1,6 @@
 //
 //  GeneralPrefsViewController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 06/02/2018.
 //

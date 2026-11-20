@@ -1,6 +1,6 @@
 //
 //  TheTVDBService.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 15/06/2017.
 //
@@ -440,8 +440,8 @@ final public class TheTVDBService {
     }
 
     private init() {
-        queue = DispatchQueue(label: "org.subler.TheTVDBQueue")
-        tokenQueue = DispatchQueue(label: "org.subler.TheTVDBTokenQueue")
+        queue = DispatchQueue(label: "org.moover.TheTVDBQueue")
+        tokenQueue = DispatchQueue(label: "org.moover.TheTVDBTokenQueue")
         savedLanguages = []
 
         if let tokenKey = UserDefaults.standard.string(forKey: TheTVDBService.tokenKey) {

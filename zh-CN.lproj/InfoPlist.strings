@@ -1,11 +1,11 @@
 /* Bundle name */
-"CFBundleName" = "Subler";
+"CFBundleName" = "Moover";
 
 /* No comment provided by engineer. */
 "Matroska video" = "Matroska 视频";
 
 /* Privacy - AppleEvents Sending Usage Description */
-"NSAppleEventsUsageDescription" = "Subler 需要将电影添加到 iTunes 或“电视”的访问权限";
+"NSAppleEventsUsageDescription" = "Moover 需要将电影添加到 iTunes 或“电视”的访问权限";
 
 /* No comment provided by engineer. */
 "SRT Subtitles" = "SRT 字幕";

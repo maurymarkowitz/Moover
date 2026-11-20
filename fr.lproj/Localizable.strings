@@ -77,7 +77,7 @@
 "Applying %@ preset" = "Application du préréglage %@";
 
 /* Quit alert title. */
-"Are you sure you want to quit Subler?" = "Êtes-vous sûr de vouloir quitter Subler ?";
+"Are you sure you want to quit Moover?" = "Êtes-vous sûr de vouloir quitter Moover ?";
 
 /* nil */
 "artistID" = "artistID";
@@ -527,7 +527,7 @@ Toolbar */
 "Studio" = "Studio";
 
 /* Donation -> title */
-"Support Subler" = "Soutenir Subler";
+"Support Moover" = "Soutenir Moover";
 
 /* QueueItem Error */
 "The file couldn't be optimized." = "Le fichier n'a pu être optimisé";

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file:///localhost/System/Library/DTDs/sdef.dtd">
-<dictionary title="Subler Terminology" xmlns:xi="http://www.w3.org/2001/XInclude">
+<dictionary title="Moover Terminology" xmlns:xi="http://www.w3.org/2001/XInclude">
     
     <xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)" />
 
 
-    <suite name="Subler Automation Suite" code="Subl" description="Automation functions for Subler.">
+    <suite name="Moover Automation Suite" code="Subl" description="Automation functions for Moover.">
         
         <!-- Commands -->
 
@@ -153,7 +153,7 @@
         </enumeration>
 
         <!-- Queue Classes -->
-        <class name="document" code="docu" description="A Subler document" plural="documents">
+        <class name="document" code="docu" description="A Moover document" plural="documents">
             <cocoa class="SBDocument"/>
             <property name="id" code="ID  " type="integer" access="r" description="The unique identifier of the document.">
                 <cocoa key="uniqueID"/>

@@ -1,6 +1,6 @@
 //
 //  TokenDelegate.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 07/03/2018.
 //
@@ -80,7 +80,7 @@ class TokenDelegate: NSObject, NSTokenFieldDelegate {
         return tokens
     }
 
-    private let pasteboardType = NSPasteboard.PasteboardType(rawValue: "SublerTokenDataType")
+    private let pasteboardType = NSPasteboard.PasteboardType(rawValue: "MooverTokenDataType")
 
     func tokenField(_ tokenField: NSTokenField, writeRepresentedObjects objects: [Any], to pboard: NSPasteboard) -> Bool {
         if let tokens = objects as? [Token] {

@@ -13,17 +13,17 @@
 /* Class = "NSMenu"; title = "Window"; ObjectID = "24"; */
 "24.title" = "Finestra";
 
-/* Class = "NSMenuItem"; title = "Subler"; ObjectID = "56"; */
-"56.title" = "Subler";
+/* Class = "NSMenuItem"; title = "Moover"; ObjectID = "56"; */
+"56.title" = "Moover";
 
-/* Class = "NSMenu"; title = "Subler"; ObjectID = "57"; */
-"57.title" = "Subler";
+/* Class = "NSMenu"; title = "Moover"; ObjectID = "57"; */
+"57.title" = "Moover";
 
-/* Class = "NSMenuItem"; title = "About Subler"; ObjectID = "58"; */
-"58.title" = "Info su Subler";
+/* Class = "NSMenuItem"; title = "About Moover"; ObjectID = "58"; */
+"58.title" = "Info su Moover";
 
 /* Class = "NSMenuItem"; title = "Open…"; ObjectID = "72"; */
-"72.title" = "Apri…";
+"72.title" = "Apri in coda…";
 
 /* Class = "NSMenuItem"; title = "Close"; ObjectID = "73"; */
 "73.title" = "Chiudi";
@@ -46,8 +46,8 @@
 /* Class = "NSMenu"; title = "Help"; ObjectID = "106"; */
 "106.title" = "Aiuto";
 
-/* Class = "NSMenuItem"; title = "Subler Help"; ObjectID = "111"; */
-"111.title" = "Aiuto Subler";
+/* Class = "NSMenuItem"; title = "Moover Help"; ObjectID = "111"; */
+"111.title" = "Aiuto Moover";
 
 /* Class = "NSMenuItem"; title = "Revert to Saved"; ObjectID = "112"; */
 "112.title" = "Ripristina versione salvata";
@@ -70,11 +70,11 @@
 /* Class = "NSMenuItem"; title = "Services"; ObjectID = "131"; */
 "131.title" = "Servizi";
 
-/* Class = "NSMenuItem"; title = "Hide Subler"; ObjectID = "134"; */
-"134.title" = "Nascondi Subler";
+/* Class = "NSMenuItem"; title = "Hide Moover"; ObjectID = "134"; */
+"134.title" = "Nascondi Moover";
 
-/* Class = "NSMenuItem"; title = "Quit Subler"; ObjectID = "136"; */
-"136.title" = "Esci da Subler";
+/* Class = "NSMenuItem"; title = "Quit Moover"; ObjectID = "136"; */
+"136.title" = "Esci da Moover";
 
 /* Class = "NSMenuItem"; title = "Hide Others"; ObjectID = "145"; */
 "145.title" = "Nascondi altre";
@@ -287,5 +287,5 @@
 "TRh-ZN-Id8.title" = "Avvia coda";
 
 /* Class = "NSMenuItem"; title = "Open in Queue…"; ObjectID = "YfF-TG-cvE"; */
-"YfF-TG-cvE.title" = "Apri in coda…";
+"YfF-TG-cvE.title" = "Apri nell'editor delle tracce…";
 

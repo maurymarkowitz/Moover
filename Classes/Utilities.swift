@@ -1,6 +1,6 @@
 //
 //  Utilities.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 31/01/2019.
 //
@@ -19,18 +19,10 @@ func automationConsent(bundleIdentifier: String, promptIfNeeded: Bool) -> Privac
         bundleIdentifier.withCString { (identifier) in
             let workspace = NSWorkspace.shared
 
-//            if #available(macOS 12, *) {
-//                // Make sure the target is running, if not the consent alert will not be shown.
-//                if let url = workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier).first {
-//                    let configuration = NSWorkspace.OpenConfiguration()
-//                    workspace.openApplication(at: url, configuration: configuration) {_,_ in
-//                    }
-//                }
-//            }
-
-            // Mare sure the target is running, if not the consent alert will not be shown.
-            workspace.launchApplication(withBundleIdentifier: bundleIdentifier, options: [],
-                                        additionalEventParamDescriptor: nil, launchIdentifier: nil)
+            // Make sure the target is running, otherwise the consent prompt may not appear.
+            if let applicationURL = workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier).first {
+                workspace.openApplication(at: applicationURL, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+            }
 
             var addressDesc = AEAddressDesc()
             let createDescResult = AECreateDesc(typeApplicationBundleID, identifier, strlen(identifier), &addressDesc)

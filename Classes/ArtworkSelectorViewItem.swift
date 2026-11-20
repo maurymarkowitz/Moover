@@ -1,6 +1,6 @@
 //
 //  ArtworkSelectorViewItem.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 13/06/2018.
 //
@@ -11,7 +11,7 @@ import AVFoundation
 final class ArtworkSelectorViewItemLabel : NSTextField {
 
 
-    @IBInspectable var highlightColor: NSColor = .alternateSelectedControlColor //.selectedContentBackgroundColor
+    @IBInspectable var highlightColor: NSColor = .selectedContentBackgroundColor
     @IBInspectable var highlightTextColor: NSColor = .alternateSelectedControlTextColor
     @IBInspectable var cornerRadius: CGFloat = 3
 
@@ -206,25 +206,11 @@ final class ArtworkSelectorViewItemView: NSView {
     }
 
     private func updateBackgroundColor() {
-        if #available(macOS 11, *) {
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                imageLayer.shadowColor = NSColor.labelColor.cgColor
-                backgroundLayer.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
-                emptyLayer.strokeColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
-                emptyLayer.fillColor = NSColor.windowBackgroundColor.cgColor
-            }
-        } else {
-            let saved = NSAppearance.current
-            NSAppearance.current = effectiveAppearance
-
+        effectiveAppearance.performAsCurrentDrawingAppearance {
             imageLayer.shadowColor = NSColor.labelColor.cgColor
-            if #available(macOS 10.14, *) {
-                backgroundLayer.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
-            }
-            emptyLayer.strokeColor = NSColor.secondarySelectedControlColor.cgColor
+            backgroundLayer.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
+            emptyLayer.strokeColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
             emptyLayer.fillColor = NSColor.windowBackgroundColor.cgColor
-
-            NSAppearance.current = saved
         }
     }
 

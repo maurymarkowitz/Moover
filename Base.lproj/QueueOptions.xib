@@ -301,7 +301,7 @@
                         <binding destination="-2" name="selectedObject" keyPath="options.tvShowProviderLanguage" previousBinding="aF7-XO-EMK" id="9gn-r5-fb7">
                             <dictionary key="options">
                                 <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Subler.LanguageTransformer</string>
+                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
                             </dictionary>
                         </binding>
                         <binding destination="-2" name="enabled" keyPath="self.options.searchMetadata" id="Jl9-UB-g4v"/>
@@ -341,7 +341,7 @@
                         <binding destination="-2" name="selectedObject" keyPath="options.movieProviderLanguage" previousBinding="3w0-jj-Nkk" id="XVR-fT-4eq">
                             <dictionary key="options">
                                 <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Subler.LanguageTransformer</string>
+                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
                             </dictionary>
                         </binding>
                         <binding destination="-2" name="content" keyPath="self.movieLanguages" id="3w0-jj-Nkk">
@@ -411,7 +411,7 @@
                         <binding destination="-2" name="selectedObject" keyPath="options.fixTrackLanguageValue" previousBinding="Xnw-Nt-5dZ" id="Vzu-Pl-ueX">
                             <dictionary key="options">
                                 <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Subler.LanguageTransformer</string>
+                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
                             </dictionary>
                         </binding>
                         <binding destination="-2" name="content" keyPath="self.languages" id="Xnw-Nt-5dZ">
@@ -450,7 +450,7 @@
                         <binding destination="-2" name="selectedObject" keyPath="options.changeAudioLanguageValue" previousBinding="RXT-iv-V6g" id="Kg1-tR-Dn3">
                             <dictionary key="options">
                                 <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Subler.LanguageTransformer</string>
+                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
                             </dictionary>
                         </binding>
                         <binding destination="-2" name="content" keyPath="self.languages" id="RXT-iv-V6g">
@@ -713,7 +713,7 @@
                         <binding destination="-2" name="selectedObject" keyPath="options.changeSubtitleLanguageValue" previousBinding="9YX-tj-U0D" id="zOv-bI-QBd">
                             <dictionary key="options">
                                 <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Subler.LanguageTransformer</string>
+                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
                             </dictionary>
                         </binding>
                         <binding destination="-2" name="content" keyPath="self.languages" id="9YX-tj-U0D">

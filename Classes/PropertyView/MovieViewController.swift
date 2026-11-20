@@ -1,6 +1,6 @@
 //
 //  MovieViewController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 11/03/2019.
 //
@@ -10,8 +10,8 @@ import UniformTypeIdentifiers
 import MP42Foundation
 
 extension NSPasteboard.PasteboardType {
-    static let metadataDragType = NSPasteboard.PasteboardType("org.subler.metadatadragdrop")
-    static let artworkDragType = NSPasteboard.PasteboardType("org.subler.artworkdragdrop")
+    static let metadataDragType = NSPasteboard.PasteboardType("org.moover.metadatadragdrop")
+    static let artworkDragType = NSPasteboard.PasteboardType("org.moover.artworkdragdrop")
 }
 
 class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableViewDelegate, NSCollectionViewDataSource, CollectionViewDelegate, NSDraggingDestination, NSFilePromiseProviderDelegate {

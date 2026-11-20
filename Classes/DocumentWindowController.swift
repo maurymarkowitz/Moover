@@ -1,6 +1,6 @@
 //
 //  DocumentWindowController.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 03/02/2018.
 //
@@ -46,7 +46,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
 
         toolbarDelegate.target = self
 
-        let toolbar = NSToolbar(identifier: "SublerDocumentToolbar")
+        let toolbar = NSToolbar(identifier: "MooverDocumentToolbar")
         toolbar.delegate = toolbarDelegate
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = true

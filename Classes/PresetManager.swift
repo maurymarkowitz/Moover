@@ -1,6 +1,6 @@
 //
 //  PresetManager.swift
-//  Subler
+//  Moover
 //
 //  Created by Damiano Galassi on 21/08/2017.
 //
@@ -99,7 +99,7 @@ final class PresetManager {
     }
 
     private func appSupportURL() -> URL? {
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Subler")
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Moover")
     }
 
     private func version(of fileURL: URL) -> Int? {
