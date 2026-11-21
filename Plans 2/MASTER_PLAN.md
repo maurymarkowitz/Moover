@@ -15,6 +15,21 @@ The track editor remains available for detailed work such as adding subtitles or
 - Keep detailed track editing available when it is needed, without making it the main workflow.
 - Update related automation and language, including AppleScript, to fit the queue and metadata-first workflow.
 
+## Filename parsing and output naming
+
+**Goal:** Improve how Moover extracts a media identity from noisy filenames and turns confirmed metadata into a useful output filename. The `ParseVideoFilename` experiments on the Desktop are a starting point for the expanded parser.
+
+- [x] Trace the current anime-specific and bundled Perl filename parsing paths and their use in metadata search.
+- [x] Isolate filename interpretation into a dedicated parser component, separate from metadata lookup and file handling.
+- [ ] Compare the existing Perl parser with the `ParseVideoFilename` experiments and decide which result fields to retain, including title, year, season, episode, episode title, and useful release details.
+- [ ] Expand filename normalization and parsing to handle common noise, alternate episode notations, folders, and poor or misleading names.
+- [ ] Use parent folder names and other available file context as additional candidates when the basename is incomplete.
+- [ ] Return structured candidates and an indication of ambiguity rather than silently treating a weak parse as confirmed.
+- [ ] Build suggested output filenames from confirmed metadata, with consistent title, year, and TV episode formatting.
+- [ ] Add representative parser fixtures, including ambiguous names such as the 4K77 Star Wars releases.
+
+**Acceptance:** Filename parsing is independently maintainable, retains useful evidence from varied naming styles, and does not turn an uncertain guess into confirmed metadata or a misleading output name.
+
 ## Principles
 
 1. **Queue first.** Opening media should collect it in the queue rather than opening a separate editor window for each file.
