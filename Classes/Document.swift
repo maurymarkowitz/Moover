@@ -87,6 +87,7 @@ final class Document: NSDocument {
     private var optimize: Bool
     private var options: [String : Any]
     private var cancelled: Bool
+    private var queueEditCallbacks: (onSave: () -> Void, onCloseWithoutSaving: () -> Void)?
 
     private func saveOptions(for saveOperation: NSDocument.SaveOperationType) -> [String : Any] {
         var options = [String : Any]()
@@ -132,6 +133,10 @@ final class Document: NSDocument {
                     self.mp4.undo = self.undoManager
                     self.undoManager?.removeAllActions()
                     docController?.reloadData()
+                    if let callbacks = self.queueEditCallbacks {
+                        self.queueEditCallbacks = nil
+                        callbacks.onSave()
+                    }
                     completionHandler(error)
                 } catch {
                     completionHandler(error)
@@ -144,6 +149,16 @@ final class Document: NSDocument {
 
         docController?.startProgressReporting()
         super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: modifiedCompletionhandler)
+    }
+
+    func setQueueEditCallbacks(onSave: @escaping () -> Void, onCloseWithoutSaving: @escaping () -> Void) {
+        queueEditCallbacks = (onSave, onCloseWithoutSaving)
+    }
+
+    func queueEditWindowDidClose() {
+        guard let callbacks = queueEditCallbacks else { return }
+        queueEditCallbacks = nil
+        callbacks.onCloseWithoutSaving()
     }
 
     func cancelSave() {

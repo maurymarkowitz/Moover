@@ -11,23 +11,6 @@ import MP42Foundation
 
 final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations {
 
-    private enum ConversionReadiness {
-        case ready
-        case minorIssues
-        case blocked
-
-        var color: NSColor {
-            switch self {
-            case .ready:
-                return .systemGreen
-            case .minorIssues:
-                return .systemYellow
-            case .blocked:
-                return .systemRed
-            }
-        }
-    }
-
     static let shared = QueueController()
 
     private let queue: Queue
@@ -96,6 +79,23 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         self.window?.toolbar = toolbar
 
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
+        let headerTooltips = [
+            "nameColumn": "Source filename.",
+            "containerColumn": "Container format readiness.",
+            "videoColumn": "Video format readiness.",
+            "audioColumn": "Audio format readiness.",
+            "textColumn": "Subtitle and text track readiness.",
+            "detailsReadinessColumn": "Metadata details readiness.",
+            "artworkReadinessColumn": "Artwork readiness.",
+            "formatColumn": "Choose whether this item is a TV show, movie, or video.",
+            "mediaNameColumn": "TV show or movie name.",
+            "seasonColumn": "Season number. Editable for TV shows.",
+            "episodeColumn": "Episode number. Editable for TV shows.",
+            "infoColumn": "Show item details and editing options."
+        ]
+        for column in table.tableColumns {
+            column.headerToolTip = headerTooltips[column.identifier.rawValue]
+        }
         progressBar.isHidden = true
 
         if #available(macOS 11, *) {
@@ -248,7 +248,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     internal func edit(item: QueueItem) {
         let originalStatus = item.status
-        item.status = .working
+        item.status = .editing
 
         updateUI(indexes: IndexSet(integer: queue.index(of: item)))
 
@@ -273,16 +273,32 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
 
                     if let doc = doc {
+                        doc.setQueueEditCallbacks(onSave: { [weak self, weak item] in
+                            DispatchQueue.main.async {
+                                guard let self, let item else { return }
+                                let index = self.queue.index(of: item)
+                                guard index >= 0 else { return }
+                                item.status = originalStatus
+                                self.remove(at: index)
+                                self.updateState()
+                            }
+                        }, onCloseWithoutSaving: { [weak self, weak item] in
+                            DispatchQueue.main.async {
+                                guard let self, let item else { return }
+                                let index = self.queue.index(of: item)
+                                guard index >= 0 else { return }
+                                item.status = originalStatus
+                                item.mp4File = nil
+                                self.updateUI(indexes: IndexSet(integer: index))
+                                try? self.saveToDisk()
+                            }
+                        })
+
                         NSDocumentController.shared.addDocument(doc)
                         doc.makeWindowControllers()
                         doc.showWindows()
 
                         self.itemPopover?.close()
-
-                        item.status = originalStatus
-                        let index = self.queue.index(of: item)
-                        self.remove(at: index)
-                        self.updateState()
                     }
                 } catch {
                     self.presentError(error)
@@ -773,34 +789,26 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private let nameColumn = NSUserInterfaceItemIdentifier(rawValue: "nameColumn")
+    private let containerColumn = NSUserInterfaceItemIdentifier(rawValue: "containerColumn")
+    private let videoColumn = NSUserInterfaceItemIdentifier(rawValue: "videoColumn")
+    private let audioColumn = NSUserInterfaceItemIdentifier(rawValue: "audioColumn")
+    private let textColumn = NSUserInterfaceItemIdentifier(rawValue: "textColumn")
+    private let detailsReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "detailsReadinessColumn")
+    private let artworkReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "artworkReadinessColumn")
     private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
+    private let mediaNameColumn = NSUserInterfaceItemIdentifier(rawValue: "mediaNameColumn")
     private let seasonColumn = NSUserInterfaceItemIdentifier(rawValue: "seasonColumn")
     private let episodeColumn = NSUserInterfaceItemIdentifier(rawValue: "episodeColumn")
     private let infoColumn = NSUserInterfaceItemIdentifier(rawValue: "infoColumn")
-    private let readinessIndicatorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "readinessIndicator")
     private let seasonEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "seasonEditor")
     private let episodeEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "episodeEditor")
-
-    private func conversionReadiness(for item: QueueItem) -> ConversionReadiness {
-        // TODO: Add the remaining metadata and conversion-readiness checks here.
-        switch item.format {
-        case .tv, .movie:
-            return .ready
-        case .video:
-            return .blocked
-        }
-    }
+    private let mediaNameEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "mediaNameEditor")
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableColumn?.identifier == nameColumn {
             let item = queue.item(at: row)
             let cell = tableView.makeView(withIdentifier: nameColumn, owner: self) as? NSTableCellView
             cell?.textField?.stringValue = item.fileURL.lastPathComponent
-            if let readinessIndicator = cell?.subviews.compactMap({ $0 as? NSImageView }).first(where: { $0.identifier == readinessIndicatorIdentifier }) {
-                readinessIndicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-                readinessIndicator.contentTintColor = conversionReadiness(for: item).color
-            }
-
             switch item.status {
             case .editing:
                 cell?.imageView?.image = NSImage(named: "EncodeWorking")
@@ -815,6 +823,40 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case .ready:
                 cell?.imageView?.image = docImg
             }
+            return cell
+        }
+        if let columnIdentifier = tableColumn?.identifier,
+           [containerColumn, videoColumn, audioColumn, textColumn, detailsReadinessColumn, artworkReadinessColumn].contains(columnIdentifier) {
+            let item = queue.item(at: row)
+            let cell = tableView.makeView(withIdentifier: columnIdentifier, owner: self) as? NSTableCellView
+            guard let cell else { return nil }
+
+            let indicator: NSImageView
+            if let existing = cell.subviews.compactMap({ $0 as? NSImageView }).first {
+                indicator = existing
+            } else {
+                indicator = NSImageView(frame: .zero)
+                indicator.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(indicator)
+                NSLayoutConstraint.activate([
+                    indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    indicator.widthAnchor.constraint(equalToConstant: 8),
+                    indicator.heightAnchor.constraint(equalToConstant: 8)
+                ])
+            }
+
+            let readiness: QueueItem.FormatReadiness
+            switch columnIdentifier {
+            case containerColumn: readiness = item.containerFormatReadiness
+            case videoColumn: readiness = item.videoFormatReadiness
+            case audioColumn: readiness = item.audioFormatReadiness
+            case textColumn: readiness = item.subtitleFormatReadiness
+            case detailsReadinessColumn: readiness = item.detailsReadiness
+            default: readiness = item.artworkReadiness
+            }
+            indicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+            indicator.contentTintColor = readiness.color
             return cell
         }
         if tableColumn?.identifier == formatColumn {
@@ -845,6 +887,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 popup.selectItem(withTag: item.format.rawValue)
                 popup.menu?.item(withTag: QueueItem.Format.video.rawValue)?.isEnabled = false
             }
+            return cell
+        }
+        if tableColumn?.identifier == mediaNameColumn {
+            let item = queue.item(at: row)
+            guard let cell = tableView.makeView(withIdentifier: mediaNameColumn, owner: self) as? NSTableCellView else { return nil }
+            configureTextEditor(in: cell, identifier: mediaNameEditorIdentifier, row: row, value: item.mediaName, isEditable: item.format != .video)
             return cell
         }
         if tableColumn?.identifier == seasonColumn {
@@ -893,6 +941,33 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         editor.isSelectable = isEditable
     }
 
+    private func configureTextEditor(in cell: NSTableCellView, identifier: NSUserInterfaceItemIdentifier, row: Int, value: String, isEditable: Bool) {
+        let editor: NSTextField
+        if let existingEditor = cell.subviews.compactMap({ $0 as? NSTextField }).first {
+            editor = existingEditor
+        } else {
+            editor = NSTextField(frame: .zero)
+            editor.identifier = identifier
+            editor.alignment = .left
+            editor.isBordered = false
+            editor.drawsBackground = false
+            editor.delegate = self
+            editor.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(editor)
+            NSLayoutConstraint.activate([
+                editor.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+                editor.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+                editor.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                editor.heightAnchor.constraint(equalToConstant: 18)
+            ])
+        }
+
+        editor.tag = row
+        editor.stringValue = value
+        editor.isEditable = isEditable
+        editor.isSelectable = true
+    }
+
     private func numberFormatter() -> NumberFormatter {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -905,8 +980,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let editor = notification.object as? NSTextField,
               editor.tag >= 0,
-              editor.tag < queue.count,
-              queue.item(at: editor.tag).format == .tv else { return }
+              editor.tag < queue.count else { return }
+
+        if editor.identifier == mediaNameEditorIdentifier {
+            queue.item(at: editor.tag).mediaName = editor.stringValue
+            try? saveToDisk()
+            return
+        }
+
+        guard queue.item(at: editor.tag).format == .tv else { return }
 
         let trimmedValue = editor.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let number = trimmedValue.isEmpty ? nil : Int(trimmedValue)

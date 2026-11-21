@@ -16,6 +16,20 @@ import MP42Foundation
         case video
     }
 
+    enum FormatReadiness {
+        case ready
+        case minorIssues
+        case blocked
+
+        var color: NSColor {
+            switch self {
+            case .ready: return .systemGreen
+            case .minorIssues: return .systemYellow
+            case .blocked: return .systemRed
+            }
+        }
+    }
+
     @objc enum Status: Int {
         case ready
         case editing
@@ -60,6 +74,7 @@ import MP42Foundation
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
     private static let episodeAttributeKey = "MooverQueueItemEpisode"
+    private static let mediaNameAttributeKey = "MooverQueueItemMediaName"
 
     private init(fileURL: URL, destURL: URL) {
         statusInternal = .ready
@@ -170,6 +185,40 @@ import MP42Foundation
             }
         }
     }
+
+    var mediaName: String {
+        get {
+            queue.sync { attributes[Self.mediaNameAttributeKey] as? String ?? "" }
+        }
+        set {
+            queue.sync {
+                let trimmedName = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmedName.isEmpty {
+                    attributes.removeValue(forKey: Self.mediaNameAttributeKey)
+                } else {
+                    attributes[Self.mediaNameAttributeKey] = trimmedName
+                }
+            }
+        }
+    }
+
+    // TODO: Inspect the actual file container and report its conversion readiness.
+    var containerFormatReadiness: FormatReadiness { .ready }
+
+    // TODO: Inspect video tracks and codecs before conversion.
+    var videoFormatReadiness: FormatReadiness { .ready }
+
+    // TODO: Inspect audio tracks and codecs before conversion.
+    var audioFormatReadiness: FormatReadiness { .ready }
+
+    // TODO: Inspect subtitle and text tracks before conversion.
+    var subtitleFormatReadiness: FormatReadiness { .ready }
+
+    // TODO: Check required metadata fields and report whether details are complete.
+    var detailsReadiness: FormatReadiness { .ready }
+
+    // TODO: Check for suitable embedded or downloadable artwork.
+    var artworkReadiness: FormatReadiness { .ready }
 
     // MARK: Actions
 

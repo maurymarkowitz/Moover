@@ -39,7 +39,7 @@
                                     <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                     <color key="gridColor" name="gridColor" catalog="System" colorSpace="catalog"/>
                                     <tableColumns>
-                                        <tableColumn identifier="nameColumn" editable="NO" width="362" minWidth="180" maxWidth="362" id="8">
+                                        <tableColumn identifier="nameColumn" editable="NO" width="262" minWidth="180" maxWidth="262" id="8">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Filename">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/>
@@ -52,11 +52,11 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="nameColumn" id="ofF-gY-wBR">
-                                                    <rect key="frame" x="1" y="2" width="361" height="19"/>
+                                                    <rect key="frame" x="1" y="2" width="261" height="19"/>
                                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                     <subviews>
                                                         <textField horizontalHuggingPriority="249" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="pjh-GC-aOA">
-                                                            <rect key="frame" x="51" y="2" width="303" height="16"/>
+                                                            <rect key="frame" x="29" y="2" width="225" height="16"/>
                                                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" sendsActionOnEndEditing="YES" title="Name" usesSingleLineMode="YES" id="srx-EJ-mK6">
                                                                 <font key="font" metaFont="system"/>
                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -67,17 +67,11 @@
                                                             <rect key="frame" x="7" y="2" width="16" height="16"/>
                                                             <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="EncodeComplete" id="uXb-c3-MQO"/>
                                                         </imageView>
-                                                        <imageView identifier="readinessIndicator" horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="readiness-indicator">
-                                                            <rect key="frame" x="28" y="6" width="8" height="8"/>
-                                                            <imageCell key="cell" refusesFirstResponder="YES" alignment="center" imageScaling="proportionallyDown" id="readiness-cell"/>
-                                                        </imageView>
                                                     </subviews>
                                                     <constraints>
                                                         <constraint firstItem="Xeb-eQ-90j" firstAttribute="centerY" secondItem="ofF-gY-wBR" secondAttribute="centerY" id="90b-BW-lff"/>
-                                                        <constraint firstItem="readiness-indicator" firstAttribute="leading" secondItem="Xeb-eQ-90j" secondAttribute="trailing" constant="5" id="readiness-leading"/>
-                                                        <constraint firstItem="readiness-indicator" firstAttribute="centerY" secondItem="ofF-gY-wBR" secondAttribute="centerY" id="readiness-center-y"/>
                                                         <constraint firstItem="Xeb-eQ-90j" firstAttribute="leading" secondItem="ofF-gY-wBR" secondAttribute="leading" constant="7" id="G9p-cq-HKH"/>
-                                                        <constraint firstItem="pjh-GC-aOA" firstAttribute="leading" secondItem="readiness-indicator" secondAttribute="trailing" constant="8" symbolic="YES" id="ZBk-XN-nd9"/>
+                                                        <constraint firstItem="pjh-GC-aOA" firstAttribute="leading" secondItem="Xeb-eQ-90j" secondAttribute="trailing" constant="8" symbolic="YES" id="ZBk-XN-nd9"/>
                                                         <constraint firstAttribute="trailing" secondItem="pjh-GC-aOA" secondAttribute="trailing" constant="7" id="mX3-LL-ent"/>
                                                         <constraint firstItem="pjh-GC-aOA" firstAttribute="centerY" secondItem="ofF-gY-wBR" secondAttribute="centerY" id="odE-Gg-80F"/>
                                                     </constraints>
@@ -87,6 +81,34 @@
                                                     </connections>
                                                 </tableCellView>
                                             </prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="containerColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="container-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="C">
+                                                <font key="font" metaFont="smallSystem"/>
+                                                <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/>
+                                            </tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="container-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="containerColumn" id="container-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="videoColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="video-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="V"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="video-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="videoColumn" id="video-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="audioColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="audio-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="A"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="audio-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="audioColumn" id="audio-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="textColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="text-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="T"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="text-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="textColumn" id="text-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
                                         <tableColumn identifier="formatColumn" editable="NO" width="100" minWidth="100" maxWidth="100" id="format-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Format">
@@ -107,6 +129,25 @@
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
+                                        <tableColumn identifier="mediaNameColumn" editable="NO" width="180" minWidth="180" maxWidth="180" id="media-name-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Name">
+                                                <font key="font" metaFont="smallSystem"/>
+                                                <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/>
+                                            </tableHeaderCell>
+                                            <textFieldCell key="dataCell" lineBreakMode="truncatingTail" selectable="YES" editable="YES" alignment="left" id="media-name-data-cell">
+                                                <font key="font" metaFont="system"/>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews>
+                                                <tableCellView identifier="mediaNameColumn" id="media-name-cell">
+                                                    <rect key="frame" x="487" y="2" width="179" height="19"/>
+                                                    <autoresizingMask key="autoresizingMask"/>
+                                                </tableCellView>
+                                            </prototypeCellViews>
+                                        </tableColumn>
                                         <tableColumn identifier="seasonColumn" editable="NO" width="64" minWidth="64" maxWidth="64" id="season-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="center" title="Season">
                                                 <font key="font" metaFont="smallSystem"/>
@@ -121,7 +162,7 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="seasonColumn" id="season-cell">
-                                                    <rect key="frame" x="468" y="2" width="63" height="19"/>
+                                                    <rect key="frame" x="651" y="2" width="63" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
@@ -140,10 +181,22 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="episodeColumn" id="episode-cell">
-                                                    <rect key="frame" x="535" y="2" width="63" height="19"/>
+                                                    <rect key="frame" x="718" y="2" width="63" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="detailsReadinessColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="details-readiness-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="D"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="details-readiness-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="detailsReadinessColumn" id="details-readiness-cell"><rect key="frame" x="785" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="artworkReadinessColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="artwork-readiness-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="A"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="artwork-readiness-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="artworkReadinessColumn" id="artwork-readiness-cell"><rect key="frame" x="812" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
                                         <tableColumn identifier="infoColumn" editable="NO" width="147" minWidth="147" maxWidth="3000" id="info-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Details">
@@ -158,7 +211,7 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="infoColumn" id="info-cell">
-                                                    <rect key="frame" x="602" y="2" width="146" height="19"/>
+                                                    <rect key="frame" x="839" y="2" width="146" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                     <subviews>
                                                         <button toolTip="Show item info" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="o98-wM-YAQ">

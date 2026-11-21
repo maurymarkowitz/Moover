@@ -90,6 +90,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
                                                using: update)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        doc.queueEditWindowDidClose()
+    }
+
     private static let splitViewResorationIdentifier = NSUserInterfaceItemIdentifier(rawValue: "splitViewSave")
     private static let splitViewResorationAutosaveName = "splitViewSave"
 
