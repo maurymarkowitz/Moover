@@ -26,12 +26,36 @@ class GeneralPrefsViewController: NSViewController {
     // MARK: Save As location popUp
 
     @IBOutlet var saveLocationPopUp: NSPopUpButton!
+    @IBOutlet var filenameParserPopUp: NSPopUpButton!
 
     private let customLocationTag = 2
 
     override func viewDidLoad() {
         super.viewDidLoad()
         prepareSaveLocationPopUp()
+        prepareFilenameParserPopUp()
+    }
+
+    private func prepareFilenameParserPopUp() {
+        if FilenameParserMode.appleIntelligenceAvailable {
+            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = true
+        } else {
+            Prefs.filenameParserMode = .classic
+            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = false
+        }
+        filenameParserPopUp.selectItem(at: Prefs.filenameParserMode.rawValue)
+    }
+
+    @IBAction func setFilenameParserMode(_ sender: NSPopUpButton) {
+        guard let mode = FilenameParserMode(rawValue: sender.indexOfSelectedItem) else { return }
+        if mode == .appleIntelligence {
+            guard FilenameParserMode.appleIntelligenceAvailable else {
+                Prefs.filenameParserMode = .classic
+                sender.selectItem(at: FilenameParserMode.classic.rawValue)
+                return
+            }
+        }
+        Prefs.filenameParserMode = mode
     }
 
     private func menuItem(url: URL) -> NSMenuItem {

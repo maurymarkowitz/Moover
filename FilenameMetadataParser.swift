@@ -8,6 +8,39 @@
 import Foundation
 import FoundationModels
 
+enum FilenameParserMode: Int {
+    case classic = 0
+    case appleIntelligence = 1
+
+    static var appleIntelligenceAvailable: Bool {
+        if #available(macOS 26.0, *), AppleIntelligenceFilenameParser.isAvailable {
+            return true
+        }
+        return false
+    }
+
+    static var defaultValue: FilenameParserMode {
+        appleIntelligenceAvailable ? .appleIntelligence : .classic
+    }
+}
+
+private final class LockedParserResult<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue: Value?
+
+    func set(_ value: Value?) {
+        lock.lock()
+        storedValue = value
+        lock.unlock()
+    }
+
+    func get() -> Value? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedValue
+    }
+}
+
 enum FilenameMetadataParser {
 
     /// Prints the parser result for a full path or a standalone filename.
@@ -26,7 +59,26 @@ enum FilenameMetadataParser {
         }
     }
 
-    static func parse(_ filename: String) -> MetadataSearchTerms {
+    static func parse(_ filename: String, contextURL: URL? = nil) -> MetadataSearchTerms {
+        if Prefs.filenameParserMode == .appleIntelligence,
+           #available(macOS 26.0, *),
+           AppleIntelligenceFilenameParser.isAvailable,
+           let identification = identifySynchronously(pathOrFilename: contextURL?.path ?? filename),
+           let candidate = identification.candidates.first {
+            switch candidate.mediaType {
+            case .movie:
+                return .movie(title: candidate.title)
+            case .tv:
+                return .tvShow(seriesName: candidate.title, season: candidate.season, episode: candidate.episode)
+            case .unknown:
+                break
+            }
+        }
+
+        return parseWithClassicParser(filename)
+    }
+
+    private static func parseWithClassicParser(_ filename: String) -> MetadataSearchTerms {
         if let animeTerms = parseAnimeFilename(filename) {
             return animeTerms
         }
@@ -34,6 +86,19 @@ enum FilenameMetadataParser {
             return filenameTerms
         }
         return .none
+    }
+
+    @available(macOS 26.0, *)
+    private static func identifySynchronously(pathOrFilename: String) -> AppleIntelligenceFilenameParser.Identification? {
+        let semaphore = DispatchSemaphore(value: 0)
+        let result = LockedParserResult<AppleIntelligenceFilenameParser.Identification>()
+        Task.detached(priority: .userInitiated) {
+            let identification = try? await AppleIntelligenceFilenameParser.identify(pathOrFilename: pathOrFilename)
+            result.set(identification)
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return result.get()
     }
 
     private static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
@@ -97,6 +162,13 @@ enum FilenameMetadataParser {
 
 @available(macOS 26.0, *)
 enum AppleIntelligenceFilenameParser {
+
+    static var isAvailable: Bool {
+        if case .available = SystemLanguageModel.default.availability {
+            return true
+        }
+        return false
+    }
 
     enum MediaType: String {
         case movie
@@ -297,43 +369,49 @@ enum AppleIntelligenceFilenameParser {
             .map(\.lastPathComponent)
             .sorted()
 
-        let textDocumentRoot = hasTextDocuments(directlyIn: directoryURL)
-            ? directoryURL
-            : directoryURL.deletingLastPathComponent()
-        let documentRoot = hasTextDocuments(directlyIn: textDocumentRoot) ? textDocumentRoot : directoryURL
+        // Keep document evidence scoped to the media's own folder. Releases
+        // often put notes in folders such as `orig-nfo`, `nfo-files`, or
+        // `video-info`; prefer matching note folders without walking the parent.
+        let childFolders = (try? FileManager.default.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        )) ?? []
+        let noteFolders = childFolders.filter { folderURL in
+            guard (try? folderURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+            let name = folderURL.lastPathComponent.lowercased()
+            return ["nfo", "info"].contains { name.hasPrefix($0) || name.hasSuffix($0) }
+        }
+        let documentRoots = noteFolders.isEmpty ? [directoryURL] : noteFolders.sorted {
+            $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending
+        }
 
         return FileContext(
             mediaFilename: targetURL.lastPathComponent,
             parentFolderName: directoryURL.lastPathComponent,
             siblingMediaFilenames: siblingMediaFilenames,
-            textDocuments: collectTextDocuments(under: documentRoot)
+            textDocuments: collectTextDocuments(under: documentRoots)
         )
     }
 
-    private static func hasTextDocuments(directlyIn directoryURL: URL) -> Bool {
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else { return false }
-        return urls.contains { ["nfo", "txt"].contains($0.pathExtension.lowercased()) }
-    }
-
-    private static func collectTextDocuments(under directoryURL: URL) -> [TextDocument] {
-        guard let enumerator = FileManager.default.enumerator(
-            at: directoryURL,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else { return [] }
-
+    private static func collectTextDocuments(under directoryURLs: [URL]) -> [TextDocument] {
         var documents: [TextDocument] = []
-        while let url = enumerator.nextObject() as? URL {
-            let ext = url.pathExtension.lowercased()
-            guard ext == "nfo" || ext == "txt",
-                  let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        for directoryURL in directoryURLs {
+            guard let enumerator = FileManager.default.enumerator(
+                at: directoryURL,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            ) else { continue }
 
-            let excerpt = summarizedText(content, fileExtension: ext)
-            documents.append(TextDocument(filename: url.lastPathComponent, excerpt: excerpt))
+            while let url = enumerator.nextObject() as? URL {
+                let ext = url.pathExtension.lowercased()
+                guard ext == "nfo" || ext == "txt",
+                      let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
+
+                let excerpt = summarizedText(content, fileExtension: ext)
+                documents.append(TextDocument(filename: url.lastPathComponent, excerpt: excerpt))
+                if documents.count == 20 { break }
+            }
             if documents.count == 20 { break }
         }
         return documents.sorted { $0.filename.localizedCaseInsensitiveCompare($1.filename) == .orderedAscending }

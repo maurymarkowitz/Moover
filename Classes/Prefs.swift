@@ -104,7 +104,7 @@ enum Prefs {
                                _audioBitrate, _audioDRC, _audioConvertAC3, _audioKeepAC3, _audioConvertDts,
                                _audioDtsOptions, _subtitleConvertBitmap, _ratingsCountry, _chaptersPreviewPosition,
                                _chaptersPreviewTrack, _mp464bitOffset, _mp464bitTimes, _mp4SaveAsOptimize, _forceHvc1,
-                               _logFormat, _saveAsLocation, _set4KHDVideoMetadata])
+                               _logFormat, _saveAsLocation, _set4KHDVideoMetadata, _filenameParserMode])
     }
 
     @Stored(key: "NSApplicationCrashOnException", defaultValue: true)
@@ -130,6 +130,9 @@ enum Prefs {
 
     @Stored(key: "SBInferMediaCharacteristics", defaultValue: true)
     static var inferMediaCharacteristics: Bool
+
+    @StoredEnum(key: "MooverFilenameParserMode", defaultValue: .defaultValue)
+    static var filenameParserMode: FilenameParserMode
 
     @Stored(key: "SBAudioMixdown", defaultValue: 3)
     static var audioMixdown: UInt

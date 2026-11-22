@@ -12,6 +12,7 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
     @IBOutlet weak var sendToExternalApp: NSButton!
     @IBOutlet var destButton: NSPopUpButton!
+    @IBOutlet var filenameParserPopUp: NSPopUpButton!
 
     @objc private dynamic let options: QueuePreferences
 
@@ -96,6 +97,27 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
         prepareDestinationPopUp()
         preparePresetsPopUp()
+        prepareFilenameParserPopUp()
+    }
+
+    private func prepareFilenameParserPopUp() {
+        if FilenameParserMode.appleIntelligenceAvailable {
+            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = true
+        } else {
+            Prefs.filenameParserMode = .classic
+            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = false
+        }
+        filenameParserPopUp.selectItem(at: Prefs.filenameParserMode.rawValue)
+    }
+
+    @IBAction func setFilenameParserMode(_ sender: NSPopUpButton) {
+        guard let mode = FilenameParserMode(rawValue: sender.indexOfSelectedItem) else { return }
+        if mode == .appleIntelligence && !FilenameParserMode.appleIntelligenceAvailable {
+            Prefs.filenameParserMode = .classic
+            sender.selectItem(at: FilenameParserMode.classic.rawValue)
+            return
+        }
+        Prefs.filenameParserMode = mode
     }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
