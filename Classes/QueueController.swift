@@ -84,7 +84,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "containerColumn": "Container format readiness.",
             "videoColumn": "Video format readiness.",
             "audioColumn": "Audio format readiness.",
-            "textColumn": "Subtitle and text track readiness.",
+            "textColumn": "Subtitle and text track format. A black ring means no text track is present.",
             "detailsReadinessColumn": "Metadata details readiness.",
             "artworkReadinessColumn": "Artwork readiness.",
             "formatColumn": "Choose whether this item is a TV show, movie, or video.",
@@ -854,12 +854,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case detailsReadinessColumn: readiness = item.detailsReadiness
             default: readiness = item.artworkReadiness
             }
-            indicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+            let symbolName = readiness == .notApplicable ? "circle" : "circle.fill"
+            indicator.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
             indicator.contentTintColor = readiness.color
             switch columnIdentifier {
             case containerColumn: indicator.toolTip = item.containerFormatTooltip
             case videoColumn: indicator.toolTip = item.videoFormatTooltip
             case audioColumn: indicator.toolTip = item.audioFormatTooltip
+            case textColumn: indicator.toolTip = item.subtitleFormatTooltip
             default: indicator.toolTip = nil
             }
             return cell

@@ -21,6 +21,7 @@ import MP42Foundation
         case ready
         case minorIssues
         case blocked
+        case notApplicable
 
         var color: NSColor {
             switch self {
@@ -28,6 +29,7 @@ import MP42Foundation
             case .ready: return .systemGreen
             case .minorIssues: return .systemYellow
             case .blocked: return .systemRed
+            case .notApplicable: return .black
             }
         }
     }
@@ -38,6 +40,11 @@ import MP42Foundation
     }
 
     private struct AudioFormatAnalysis {
+        let readiness: FormatReadiness
+        let tooltip: String
+    }
+
+    private struct SubtitleFormatAnalysis {
         let readiness: FormatReadiness
         let tooltip: String
     }
@@ -76,6 +83,9 @@ import MP42Foundation
             audioFormatAnalysisLock.lock()
             cachedAudioFormatAnalysis = nil
             audioFormatAnalysisLock.unlock()
+            subtitleFormatAnalysisLock.lock()
+            cachedSubtitleFormatAnalysis = nil
+            subtitleFormatAnalysisLock.unlock()
         }
     }
 
@@ -97,6 +107,8 @@ import MP42Foundation
     private var cachedVideoFormatAnalysis: VideoFormatAnalysis?
     private let audioFormatAnalysisLock = NSLock()
     private var cachedAudioFormatAnalysis: AudioFormatAnalysis?
+    private let subtitleFormatAnalysisLock = NSLock()
+    private var cachedSubtitleFormatAnalysis: SubtitleFormatAnalysis?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
@@ -410,7 +422,7 @@ import MP42Foundation
     }
 
     private func determineAudioFormatAnalysis() -> AudioFormatAnalysis {
-        let blockedTooltip = "Input: Unreadable audio format\\nOutput: No audio conversion available"
+        let blockedTooltip = "Input: Unreadable audio format\nOutput: No audio conversion available"
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
@@ -437,7 +449,7 @@ import MP42Foundation
 
         let audioTracks = tracks.compactMap { $0 as? MP42AudioTrack }
         guard !audioTracks.isEmpty else {
-            return AudioFormatAnalysis(readiness: .blocked, tooltip: "Input: No audio track\\nOutput: No audio conversion available")
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: "Input: No audio track\nOutput: No audio conversion available")
         }
 
         let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0) }
@@ -463,8 +475,79 @@ import MP42Foundation
         return AudioFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
     }
 
-    // TODO: Inspect subtitle and text tracks before conversion.
-    var subtitleFormatReadiness: FormatReadiness { .ready }
+    var subtitleFormatReadiness: FormatReadiness {
+        subtitleFormatAnalysis().readiness
+    }
+
+    var subtitleFormatTooltip: String {
+        subtitleFormatAnalysis().tooltip
+    }
+
+    private func subtitleFormatAnalysis() -> SubtitleFormatAnalysis {
+        subtitleFormatAnalysisLock.lock()
+        defer { subtitleFormatAnalysisLock.unlock() }
+        if let cachedSubtitleFormatAnalysis {
+            return cachedSubtitleFormatAnalysis
+        }
+
+        let analysis = determineSubtitleFormatAnalysis()
+        cachedSubtitleFormatAnalysis = analysis
+        return analysis
+    }
+
+    private func determineSubtitleFormatAnalysis() -> SubtitleFormatAnalysis {
+        let blockedTooltip = "Input: Unreadable subtitle format\nOutput: No subtitle conversion available"
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+        }
+
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
+
+        let tracks: [MP42Track]
+        if isExistingMP4Representation {
+            guard let file = try? MP42File(url: fileURL) else {
+                return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = file.tracks
+        } else {
+            guard let importer = try? MP42FileImporter(url: fileURL) else {
+                return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = importer.tracks
+        }
+
+        let subtitleTracks = tracks.compactMap { $0 as? MP42SubtitleTrack }
+        guard !subtitleTracks.isEmpty else {
+            return SubtitleFormatAnalysis(readiness: .notApplicable, tooltip: "Input: No text track\nOutput: No text track needed")
+        }
+
+        let plans = subtitleTracks.map { SubtitleFormatPolicy.plan(for: $0) }
+        func unique(_ values: [String]) -> [String] {
+            values.reduce(into: [String]()) { result, value in
+                if !result.contains(value) {
+                    result.append(value)
+                }
+            }
+        }
+        let inputFormats = unique(subtitleTracks.map(\.formatSummary))
+        let outputFormats = unique(plans.map(\.outputFormat))
+        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+
+        guard plans.allSatisfy(\.isSupported) else {
+            return SubtitleFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+        }
+        guard plans.contains(where: \.requiresConversion) else {
+            return SubtitleFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+        }
+
+        // Subtitle conversion requires rewriting the affected subtitle samples.
+        return SubtitleFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
+    }
 
     // TODO: Check required metadata fields and report whether details are complete.
     var detailsReadiness: FormatReadiness { .ready }
@@ -517,14 +600,7 @@ import MP42Foundation
     }
 
     private func configureSubtitles(track: MP42SubtitleTrack, mp4: MP42File) {
-        // VobSub -> only if specified in the prefs.
-        if track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap {
-            let settings = MP42ConversionSettings.subtitlesConversion()
-            track.conversionSettings = settings
-        } else if trackNeedConversion(track.format) {
-            let settings = MP42ConversionSettings.subtitlesConversion()
-            track.conversionSettings = settings
-        }
+        SubtitleFormatPolicy.configure(track: track)
     }
 
     func prepare() throws {

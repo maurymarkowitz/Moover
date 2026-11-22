@@ -149,6 +149,31 @@ enum AudioFormatPolicy {
     }
 }
 
+enum SubtitleFormatPolicy {
+    struct TrackPlan {
+        let outputFormat: String
+        let requiresConversion: Bool
+        let isSupported: Bool
+    }
+
+    static func plan(for track: MP42SubtitleTrack) -> TrackPlan {
+        let requiresConversion = (track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap) ||
+            trackNeedConversion(track.format)
+        return TrackPlan(
+            outputFormat: requiresConversion ? "Tx3g" : track.formatSummary,
+            requiresConversion: requiresConversion,
+            isSupported: isTrackMuxable(track.format) || trackNeedConversion(track.format)
+        )
+    }
+
+    static func configure(track: MP42SubtitleTrack) {
+        if (track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap) ||
+            trackNeedConversion(track.format) {
+            track.conversionSettings = MP42ConversionSettings.subtitlesConversion()
+        }
+    }
+}
+
 enum ContainerFormatPolicy {
     enum Readiness {
         case unchanged

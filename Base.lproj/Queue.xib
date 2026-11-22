@@ -105,7 +105,7 @@
                                             <prototypeCellViews><tableCellView identifier="audioColumn" id="audio-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
                                         <tableColumn identifier="textColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="text-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="T"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="S"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" white="0.33333298560000002" alpha="1" colorSpace="calibratedWhite"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="text-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="textColumn" id="text-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
