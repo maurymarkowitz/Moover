@@ -321,13 +321,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
         }
 
-        if let destination = prefs.destination {
-            return destination.appendingPathComponent(url.lastPathComponent).deletingPathExtension().appendingPathExtension(prefs.fileType)
-        } else if isMpeg4 {
-            return url
-        } else {
-            return url.deletingPathExtension().appendingPathExtension(prefs.fileType)
-        }
+        return ContainerFormatPolicy.outputURL(
+            for: url,
+            preferredFileType: prefs.fileType,
+            destination: prefs.destination,
+            isMPEG4Movie: isMpeg4
+        )
     }
 
     /// Creates a new QueueItem from an NSURL,
@@ -860,6 +859,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             switch columnIdentifier {
             case containerColumn: indicator.toolTip = item.containerFormatTooltip
             case videoColumn: indicator.toolTip = item.videoFormatTooltip
+            case audioColumn: indicator.toolTip = item.audioFormatTooltip
             default: indicator.toolTip = nil
             }
             return cell

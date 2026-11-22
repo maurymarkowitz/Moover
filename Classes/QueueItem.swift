@@ -37,6 +37,11 @@ import MP42Foundation
         let tooltip: String
     }
 
+    private struct AudioFormatAnalysis {
+        let readiness: FormatReadiness
+        let tooltip: String
+    }
+
     @objc enum Status: Int {
         case ready
         case editing
@@ -68,6 +73,9 @@ import MP42Foundation
             videoFormatAnalysisLock.lock()
             cachedVideoFormatAnalysis = nil
             videoFormatAnalysisLock.unlock()
+            audioFormatAnalysisLock.lock()
+            cachedAudioFormatAnalysis = nil
+            audioFormatAnalysisLock.unlock()
         }
     }
 
@@ -87,6 +95,8 @@ import MP42Foundation
     private var cachedContainerFormatReadiness: FormatReadiness?
     private let videoFormatAnalysisLock = NSLock()
     private var cachedVideoFormatAnalysis: VideoFormatAnalysis?
+    private let audioFormatAnalysisLock = NSLock()
+    private var cachedAudioFormatAnalysis: AudioFormatAnalysis?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
@@ -258,17 +268,18 @@ import MP42Foundation
         #endif
 
         let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let isExistingMP4Representation = typeIdentifier == "com.apple.m4a-audio" ||
-            typeIdentifier == "com.apple.m4v-video" ||
-            typeIdentifier == "public.mpeg-4"
+        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
 
         if isExistingMP4Representation {
             // Existing MPEG-4 files are edited in place when the output extension
             // stays the same. A different extension takes the copy-and-update path.
             guard (try? MP42File(url: fileURL)) != nil else { return .blocked }
-            return fileURL.pathExtension.caseInsensitiveCompare(destURL.pathExtension) == .orderedSame
-                ? .unchanged
-                : .ready
+            return queueReadiness(from: ContainerFormatPolicy.readiness(
+                isMP42Representation: true,
+                hasConvertibleTracks: true,
+                sourceURL: fileURL,
+                destinationURL: destURL
+            ))
         }
 
         // Other readable formats are imported into a new MP42File and written as
@@ -277,7 +288,21 @@ import MP42Foundation
         let convertibleTracks = importer.tracks.filter {
             isTrackMuxable($0.format) || trackNeedConversion($0.format)
         }
-        return convertibleTracks.isEmpty ? .blocked : .minorIssues
+        return queueReadiness(from: ContainerFormatPolicy.readiness(
+            isMP42Representation: false,
+            hasConvertibleTracks: !convertibleTracks.isEmpty,
+            sourceURL: fileURL,
+            destinationURL: destURL
+        ))
+    }
+
+    private func queueReadiness(from readiness: ContainerFormatPolicy.Readiness) -> FormatReadiness {
+        switch readiness {
+        case .unchanged: return .unchanged
+        case .simpleChange: return .ready
+        case .fullRewrite: return .minorIssues
+        case .unavailable: return .blocked
+        }
     }
 
     var videoFormatReadiness: FormatReadiness {
@@ -311,9 +336,7 @@ import MP42Foundation
         #endif
 
         let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let isExistingMP4Representation = typeIdentifier == "com.apple.m4a-audio" ||
-            typeIdentifier == "com.apple.m4v-video" ||
-            typeIdentifier == "public.mpeg-4"
+        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
 
         let tracks: [MP42Track]
         if isExistingMP4Representation {
@@ -366,8 +389,79 @@ import MP42Foundation
         )
     }
 
-    // TODO: Inspect audio tracks and codecs before conversion.
-    var audioFormatReadiness: FormatReadiness { .ready }
+    var audioFormatReadiness: FormatReadiness {
+        audioFormatAnalysis().readiness
+    }
+
+    var audioFormatTooltip: String {
+        audioFormatAnalysis().tooltip
+    }
+
+    private func audioFormatAnalysis() -> AudioFormatAnalysis {
+        audioFormatAnalysisLock.lock()
+        defer { audioFormatAnalysisLock.unlock() }
+        if let cachedAudioFormatAnalysis {
+            return cachedAudioFormatAnalysis
+        }
+
+        let analysis = determineAudioFormatAnalysis()
+        cachedAudioFormatAnalysis = analysis
+        return analysis
+    }
+
+    private func determineAudioFormatAnalysis() -> AudioFormatAnalysis {
+        let blockedTooltip = "Input: Unreadable audio format\\nOutput: No audio conversion available"
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+        }
+
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
+
+        let tracks: [MP42Track]
+        if isExistingMP4Representation {
+            guard let file = try? MP42File(url: fileURL) else {
+                return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = file.tracks
+        } else {
+            guard let importer = try? MP42FileImporter(url: fileURL) else {
+                return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = importer.tracks
+        }
+
+        let audioTracks = tracks.compactMap { $0 as? MP42AudioTrack }
+        guard !audioTracks.isEmpty else {
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: "Input: No audio track\\nOutput: No audio conversion available")
+        }
+
+        let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0) }
+        func unique(_ values: [String]) -> [String] {
+            values.reduce(into: [String]()) { result, value in
+                if !result.contains(value) {
+                    result.append(value)
+                }
+            }
+        }
+        let inputFormats = unique(audioTracks.map(\.formatSummary))
+        let outputFormats = unique(plans.flatMap(\.outputFormats))
+        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+
+        guard plans.allSatisfy(\.isSupported) else {
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+        }
+        guard plans.contains(where: \.requiresConversion) else {
+            return AudioFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+        }
+
+        // Audio codec changes require encoding samples and rewriting the output.
+        return AudioFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
+    }
 
     // TODO: Inspect subtitle and text tracks before conversion.
     var subtitleFormatReadiness: FormatReadiness { .ready }
@@ -419,71 +513,7 @@ import MP42Foundation
     }
 
     private func configureAudio(track: MP42AudioTrack, mp4: MP42File) {
-        var conversionNeeded = false
-
-        let bitrate = Prefs.audioBitrate
-        let drc = Prefs.audioDRC
-        let mixdown = MP42AudioMixdown(Prefs.audioMixdown)
-
-        // AC-3 track, we might need to do the aac + ac3 trick.
-        if track.format == kMP42AudioCodecType_AC3 ||
-            track.format == kMP42AudioCodecType_EnhancedAC3 {
-
-            if Prefs.audioConvertAC3 {
-                if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
-                    let copy = track.copy() as! MP42AudioTrack
-                    let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                    copy.conversionSettings = settings
-
-                    track.fallbackTrack = copy
-                    track.isEnabled = false
-
-                    mp4.addTrack(copy)
-                } else {
-                    conversionNeeded = true
-                }
-            }
-        }
-        // DTS -> convert only if specified in the prefs.
-        else if track.format ==  kMP42AudioCodecType_DTS {
-            if Prefs.audioConvertDts {
-                switch Prefs.audioDtsOptions {
-                case 1: // Convert to AC-3
-
-                    let copy = track.copy() as! MP42AudioTrack
-                    let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                    copy.conversionSettings = settings
-
-                    track.fallbackTrack = copy
-                    track.isEnabled = false
-
-                    // Wouldn't it be better to use pref settings too instead of 640/Multichannel and the drc from the prefs?
-                    track.conversionSettings = MP42AudioConversionSettings(format: kMP42AudioCodecType_AC3, bitRate: 640, mixDown: kMP42AudioMixdown_None, drc: drc)
-
-                    mp4.addTrack(copy)
-
-                case 2: // Keep DTS
-
-                    let copy = track.copy() as! MP42AudioTrack
-                    let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                    copy.conversionSettings = settings
-
-                    track.fallbackTrack = copy
-                    track.isEnabled = false
-
-                    mp4.addTrack(copy)
-
-                default:
-                    conversionNeeded = true
-                }
-            }
-        }
-
-        // If an audio track needs to be converted, apply the mixdown from the preferences.
-        if trackNeedConversion(track.format) || conversionNeeded {
-            let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-            track.conversionSettings = settings
-        }
+        AudioFormatPolicy.configure(track: track, in: mp4)
     }
 
     private func configureSubtitles(track: MP42SubtitleTrack, mp4: MP42File) {
@@ -515,7 +545,7 @@ import MP42Foundation
         if mp4File == nil {
             let value = try? fileURL.resourceValues(forKeys: [URLResourceKey.typeIdentifierKey])
 
-            if let type = value?.typeIdentifier, type == "com.apple.m4a-audio" || type == "com.apple.m4v-video" || type == "public.mpeg-4" {
+            if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: value?.typeIdentifier) {
                 mp4File = try MP42File(url: fileURL)
             } else {
                 let mp4 = MP42File()
@@ -580,10 +610,15 @@ import MP42Foundation
         }
 
         if cancelled == false {
-            if filePathURL == destURL && mp4.hasFileRepresentation {
+            switch ContainerFormatPolicy.saveOperation(
+                sourceURL: filePathURL,
+                destinationURL: destURL,
+                hasFileRepresentation: mp4.hasFileRepresentation
+            ) {
+            case .updateInPlace:
                 // We have an existing mp4 file, update it
                 try mp4.update(options: attributes)
-            } else {
+            case .copyAndUpdate, .importAndWrite:
                 // Write the new file to disk
                 try mp4.write(to: destURL, options: attributes)
             }

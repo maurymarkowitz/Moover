@@ -47,6 +47,167 @@ enum VideoFormatPolicy {
     }
 }
 
+enum AudioFormatPolicy {
+    struct TrackPlan {
+        let outputFormats: [String]
+        let requiresConversion: Bool
+        let isSupported: Bool
+    }
+
+    static func plan(for track: MP42AudioTrack) -> TrackPlan {
+        let inputFormat = track.formatSummary
+        let isSupported = isTrackMuxable(track.format) || trackNeedConversion(track.format)
+        var outputFormats = [inputFormat]
+        var requiresConversion = false
+
+        if track.format == kMP42AudioCodecType_AC3 ||
+            track.format == kMP42AudioCodecType_EnhancedAC3 {
+            if Prefs.audioConvertAC3 {
+                if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
+                    outputFormats = [inputFormat, "AAC"]
+                } else {
+                    outputFormats = ["AAC"]
+                }
+                requiresConversion = true
+            }
+        } else if track.format == kMP42AudioCodecType_DTS, Prefs.audioConvertDts {
+            switch Prefs.audioDtsOptions {
+            case 1:
+                outputFormats = ["AC-3", "AAC"]
+                requiresConversion = true
+            case 2:
+                outputFormats = [inputFormat, "AAC"]
+                requiresConversion = true
+            default:
+                outputFormats = ["AAC"]
+                requiresConversion = true
+            }
+        }
+
+        if trackNeedConversion(track.format) {
+            outputFormats = ["AAC"]
+            requiresConversion = true
+        }
+
+        return TrackPlan(
+            outputFormats: outputFormats,
+            requiresConversion: requiresConversion,
+            isSupported: isSupported
+        )
+    }
+
+    static func configure(track: MP42AudioTrack, in mp4: MP42File) {
+        var conversionNeeded = false
+        let bitrate = Prefs.audioBitrate
+        let drc = Prefs.audioDRC
+        let mixdown = MP42AudioMixdown(Prefs.audioMixdown)
+
+        if track.format == kMP42AudioCodecType_AC3 ||
+            track.format == kMP42AudioCodecType_EnhancedAC3 {
+            if Prefs.audioConvertAC3 {
+                if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
+                    let copy = track.copy() as! MP42AudioTrack
+                    let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
+                    copy.conversionSettings = settings
+                    track.fallbackTrack = copy
+                    track.isEnabled = false
+                    mp4.addTrack(copy)
+                } else {
+                    conversionNeeded = true
+                }
+            }
+        } else if track.format == kMP42AudioCodecType_DTS, Prefs.audioConvertDts {
+            switch Prefs.audioDtsOptions {
+            case 1:
+                let copy = track.copy() as! MP42AudioTrack
+                let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
+                copy.conversionSettings = settings
+                track.fallbackTrack = copy
+                track.isEnabled = false
+                track.conversionSettings = MP42AudioConversionSettings(format: kMP42AudioCodecType_AC3, bitRate: 640, mixDown: kMP42AudioMixdown_None, drc: drc)
+                mp4.addTrack(copy)
+            case 2:
+                let copy = track.copy() as! MP42AudioTrack
+                let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
+                copy.conversionSettings = settings
+                track.fallbackTrack = copy
+                track.isEnabled = false
+                mp4.addTrack(copy)
+            default:
+                conversionNeeded = true
+            }
+        }
+
+        if trackNeedConversion(track.format) || conversionNeeded {
+            track.conversionSettings = MP42AudioConversionSettings(
+                format: kMP42AudioCodecType_MPEG4AAC,
+                bitRate: bitrate,
+                mixDown: mixdown,
+                drc: drc
+            )
+        }
+    }
+}
+
+enum ContainerFormatPolicy {
+    enum Readiness {
+        case unchanged
+        case simpleChange
+        case fullRewrite
+        case unavailable
+    }
+
+    enum SaveOperation {
+        case updateInPlace
+        case copyAndUpdate
+        case importAndWrite
+    }
+
+    static func opensAsMP42Representation(typeIdentifier: String?) -> Bool {
+        typeIdentifier == "com.apple.m4a-audio" ||
+            typeIdentifier == "com.apple.m4v-video" ||
+            typeIdentifier == "public.mpeg-4"
+    }
+
+    static func outputURL(for sourceURL: URL,
+                          preferredFileType: String,
+                          destination: URL?,
+                          isMPEG4Movie: Bool) -> URL {
+        if let destination {
+            return destination.appendingPathComponent(sourceURL.lastPathComponent)
+                .deletingPathExtension()
+                .appendingPathExtension(preferredFileType)
+        } else if isMPEG4Movie {
+            return sourceURL
+        } else {
+            return sourceURL.deletingPathExtension().appendingPathExtension(preferredFileType)
+        }
+    }
+
+    static func saveOperation(sourceURL: URL, destinationURL: URL, hasFileRepresentation: Bool) -> SaveOperation {
+        if sourceURL == destinationURL && hasFileRepresentation {
+            return .updateInPlace
+        } else if hasFileRepresentation {
+            return .copyAndUpdate
+        } else {
+            return .importAndWrite
+        }
+    }
+
+    static func readiness(isMP42Representation: Bool,
+                          hasConvertibleTracks: Bool,
+                          sourceURL: URL,
+                          destinationURL: URL) -> Readiness {
+        guard hasConvertibleTracks else { return .unavailable }
+        guard !isMP42Representation else {
+            return sourceURL.pathExtension.caseInsensitiveCompare(destinationURL.pathExtension) == .orderedSame
+                ? .unchanged
+                : .simpleChange
+        }
+        return .fullRewrite
+    }
+}
+
 extension MP42File {
 
     enum TrackHDType : Int {
