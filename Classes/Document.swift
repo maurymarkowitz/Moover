@@ -97,9 +97,7 @@ final class Document: NSDocument {
             options[MP42ChaptersPreviewPosition] = Prefs.chaptersPreviewPosition
         }
 
-        if Prefs.forceHvc1 {
-            options[MP42ForceHvc1] = true
-        }
+        VideoFormatPolicy.applySaveOption(to: &options)
 
         if let accessoryViewController = accessoryViewController,
            saveOperation == .saveAsOperation || saveOperation == .saveToOperation {

@@ -857,7 +857,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             indicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
             indicator.contentTintColor = readiness.color
-            indicator.toolTip = columnIdentifier == containerColumn ? item.containerFormatTooltip : nil
+            switch columnIdentifier {
+            case containerColumn: indicator.toolTip = item.containerFormatTooltip
+            case videoColumn: indicator.toolTip = item.videoFormatTooltip
+            default: indicator.toolTip = nil
+            }
             return cell
         }
         if tableColumn?.identifier == formatColumn {

@@ -16,6 +16,37 @@ private extension String {
     }
 }
 
+enum VideoFormatPolicy {
+    static func preferredFormat(for sourceFormat: UInt32, forceHvc1: Bool = Prefs.forceHvc1) -> UInt32 {
+        guard forceHvc1 else { return sourceFormat }
+
+        switch sourceFormat {
+        case kMP42VideoCodecType_HEVC_PSinBitstream:
+            return kMP42VideoCodecType_HEVC
+        case kMP42VideoCodecType_DolbyVisionHEVC_PSinBitstream:
+            return kMP42VideoCodecType_DolbyVisionHEVC
+        default:
+            return sourceFormat
+        }
+    }
+
+    static func applySaveOption(to options: inout [String: Any]) {
+        if Prefs.forceHvc1 {
+            options[MP42ForceHvc1] = true
+        }
+    }
+
+    static func displayName(for format: UInt32, fallback: String) -> String {
+        switch format {
+        case kMP42VideoCodecType_HEVC: return "HEVC (hvc1)"
+        case kMP42VideoCodecType_HEVC_PSinBitstream: return "HEVC (hev1)"
+        case kMP42VideoCodecType_DolbyVisionHEVC: return "Dolby Vision HEVC (hvc1)"
+        case kMP42VideoCodecType_DolbyVisionHEVC_PSinBitstream: return "Dolby Vision HEVC (hev1)"
+        default: return fallback
+        }
+    }
+}
+
 extension MP42File {
 
     enum TrackHDType : Int {

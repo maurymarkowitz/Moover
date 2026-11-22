@@ -32,6 +32,11 @@ import MP42Foundation
         }
     }
 
+    private struct VideoFormatAnalysis {
+        let readiness: FormatReadiness
+        let tooltip: String
+    }
+
     @objc enum Status: Int {
         case ready
         case editing
@@ -60,6 +65,9 @@ import MP42Foundation
             containerReadinessLock.lock()
             cachedContainerFormatReadiness = nil
             containerReadinessLock.unlock()
+            videoFormatAnalysisLock.lock()
+            cachedVideoFormatAnalysis = nil
+            videoFormatAnalysisLock.unlock()
         }
     }
 
@@ -77,6 +85,8 @@ import MP42Foundation
     private let queue: DispatchQueue
     private let containerReadinessLock = NSLock()
     private var cachedContainerFormatReadiness: FormatReadiness?
+    private let videoFormatAnalysisLock = NSLock()
+    private var cachedVideoFormatAnalysis: VideoFormatAnalysis?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
@@ -114,9 +124,7 @@ import MP42Foundation
             attributes[MP42ChaptersPreviewPosition] = Prefs.chaptersPreviewPosition
         }
 
-        if Prefs.forceHvc1 {
-            attributes[MP42ForceHvc1] = true
-        }
+        VideoFormatPolicy.applySaveOption(to: &attributes)
     }
 
     convenience init(mp4: MP42File) {
@@ -272,8 +280,91 @@ import MP42Foundation
         return convertibleTracks.isEmpty ? .blocked : .minorIssues
     }
 
-    // TODO: Inspect video tracks and codecs before conversion.
-    var videoFormatReadiness: FormatReadiness { .ready }
+    var videoFormatReadiness: FormatReadiness {
+        videoFormatAnalysis().readiness
+    }
+
+    var videoFormatTooltip: String {
+        videoFormatAnalysis().tooltip
+    }
+
+    private func videoFormatAnalysis() -> VideoFormatAnalysis {
+        videoFormatAnalysisLock.lock()
+        defer { videoFormatAnalysisLock.unlock() }
+        if let cachedVideoFormatAnalysis {
+            return cachedVideoFormatAnalysis
+        }
+
+        let analysis = determineVideoFormatAnalysis()
+        cachedVideoFormatAnalysis = analysis
+        return analysis
+    }
+
+    private func determineVideoFormatAnalysis() -> VideoFormatAnalysis {
+        let blockedTooltip = "Input: Unreadable video format\nOutput: No video conversion available"
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+        }
+
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let isExistingMP4Representation = typeIdentifier == "com.apple.m4a-audio" ||
+            typeIdentifier == "com.apple.m4v-video" ||
+            typeIdentifier == "public.mpeg-4"
+
+        let tracks: [MP42Track]
+        if isExistingMP4Representation {
+            guard let file = try? MP42File(url: fileURL) else {
+                return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = file.tracks
+        } else {
+            guard let importer = try? MP42FileImporter(url: fileURL) else {
+                return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
+            }
+            tracks = importer.tracks
+        }
+
+        let videoTracks = tracks.compactMap { $0 as? MP42VideoTrack }
+        guard !videoTracks.isEmpty else {
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: "Input: No video track\nOutput: No video conversion available")
+        }
+
+        let unsupportedTracks = videoTracks.filter {
+            !isTrackMuxable($0.format) && !trackNeedConversion($0.format)
+        }
+        let inputFormats = videoTracks.map { $0.formatSummary }.reduce(into: [String]()) { result, format in
+            if !result.contains(format) { result.append(format) }
+        }
+        let outputFormats = videoTracks.map { track in
+            let preferredFormat = VideoFormatPolicy.preferredFormat(for: track.format)
+            return VideoFormatPolicy.displayName(for: preferredFormat, fallback: track.formatSummary)
+        }.reduce(into: [String]()) { result, format in
+            if !result.contains(format) { result.append(format) }
+        }
+        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+
+        guard unsupportedTracks.isEmpty else {
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+        }
+
+        let requiresPreferredFormatChange = videoTracks.contains {
+            VideoFormatPolicy.preferredFormat(for: $0.format) != $0.format
+        }
+        guard requiresPreferredFormatChange else {
+            return VideoFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+        }
+
+        // HEVC sample-entry normalization can happen during an in-place MP4
+        // update. Imported formats need a complete mux into the output container.
+        return VideoFormatAnalysis(
+            readiness: isExistingMP4Representation ? .ready : .minorIssues,
+            tooltip: tooltip
+        )
+    }
 
     // TODO: Inspect audio tracks and codecs before conversion.
     var audioFormatReadiness: FormatReadiness { .ready }
