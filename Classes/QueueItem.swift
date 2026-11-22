@@ -17,12 +17,14 @@ import MP42Foundation
     }
 
     enum FormatReadiness {
+        case unchanged
         case ready
         case minorIssues
         case blocked
 
         var color: NSColor {
             switch self {
+            case .unchanged: return .systemBlue
             case .ready: return .systemGreen
             case .minorIssues: return .systemYellow
             case .blocked: return .systemRed
@@ -55,6 +57,9 @@ import MP42Foundation
         }
         set (value) {
             queue.sync { destURLInternal = value }
+            containerReadinessLock.lock()
+            cachedContainerFormatReadiness = nil
+            containerReadinessLock.unlock()
         }
     }
 
@@ -70,6 +75,8 @@ import MP42Foundation
 
     private var cancelled: Bool
     private let queue: DispatchQueue
+    private let containerReadinessLock = NSLock()
+    private var cachedContainerFormatReadiness: FormatReadiness?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
@@ -202,8 +209,68 @@ import MP42Foundation
         }
     }
 
-    // TODO: Inspect the actual file container and report its conversion readiness.
-    var containerFormatReadiness: FormatReadiness { .ready }
+    var containerFormatReadiness: FormatReadiness {
+        containerReadinessLock.lock()
+        defer { containerReadinessLock.unlock() }
+        if let cachedContainerFormatReadiness {
+            return cachedContainerFormatReadiness
+        }
+
+        let readiness = determineContainerFormatReadiness()
+        cachedContainerFormatReadiness = readiness
+        return readiness
+    }
+
+    var containerFormatTooltip: String {
+        "Input: \(containerDescription(for: fileURL))\nOutput: \(containerDescription(for: destURL))"
+    }
+
+    private func containerDescription(for url: URL) -> String {
+        let extensionName = url.pathExtension.lowercased()
+        let containerName: String
+        switch extensionName {
+        case "mp4", "m4v": containerName = "MPEG-4"
+        case "m4a", "m4b", "m4r": containerName = "MPEG-4 Audio"
+        case "mov": containerName = "QuickTime"
+        case "mkv": containerName = "Matroska"
+        case "avi": containerName = "AVI"
+        case "webm": containerName = "WebM"
+        case "ts", "m2ts": containerName = "MPEG Transport Stream"
+        case "wmv": containerName = "Windows Media"
+        default: containerName = extensionName.isEmpty ? "Unknown container" : extensionName.uppercased()
+        }
+        return containerName
+    }
+
+    private func determineContainerFormatReadiness() -> FormatReadiness {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return .blocked }
+
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let isExistingMP4Representation = typeIdentifier == "com.apple.m4a-audio" ||
+            typeIdentifier == "com.apple.m4v-video" ||
+            typeIdentifier == "public.mpeg-4"
+
+        if isExistingMP4Representation {
+            // Existing MPEG-4 files are edited in place when the output extension
+            // stays the same. A different extension takes the copy-and-update path.
+            guard (try? MP42File(url: fileURL)) != nil else { return .blocked }
+            return fileURL.pathExtension.caseInsensitiveCompare(destURL.pathExtension) == .orderedSame
+                ? .unchanged
+                : .ready
+        }
+
+        // Other readable formats are imported into a new MP42File and written as
+        // a new container. The track checks mirror QueueItem.prepare().
+        guard let importer = try? MP42FileImporter(url: fileURL) else { return .blocked }
+        let convertibleTracks = importer.tracks.filter {
+            isTrackMuxable($0.format) || trackNeedConversion($0.format)
+        }
+        return convertibleTracks.isEmpty ? .blocked : .minorIssues
+    }
 
     // TODO: Inspect video tracks and codecs before conversion.
     var videoFormatReadiness: FormatReadiness { .ready }
