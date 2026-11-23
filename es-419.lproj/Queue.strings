@@ -4,8 +4,8 @@
 /* Class = "NSTableView"; ibExternalAccessibilityDescription = "Queue"; ObjectID = "7"; */
 "7.ibExternalAccessibilityDescription" = "Cola";
 
-/* Class = "NSTableColumn"; headerCell.title = "nameColumn"; ObjectID = "8"; */
-"8.headerCell.title" = "nameColumn";
+/* Class = "NSTableColumn"; headerCell.title = "Filename"; ObjectID = "8"; */
+"8.headerCell.title" = "Nombre de archivo";
 
 /* Class = "NSMenuItem"; title = "Reveal in Finder"; ObjectID = "8gi-57-i6u"; */
 "8gi-57-i6u.title" = "Mostrar en el Finder";

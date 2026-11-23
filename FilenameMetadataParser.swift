@@ -7,6 +7,7 @@
 
 import Foundation
 import FoundationModels
+import MP42Foundation
 
 enum FilenameParserMode: Int {
     case classic = 0
@@ -41,7 +42,119 @@ private final class LockedParserResult<Value>: @unchecked Sendable {
     }
 }
 
+enum MetadataCollectorSource: String, Hashable, Sendable {
+    case appleIntelligence
+    case classicFilename
+    case embeddedFile
+
+    var trustWeight: Int {
+        switch self {
+        case .appleIntelligence: return 300
+        case .classicFilename: return 200
+        case .embeddedFile: return 100
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .appleIntelligence: return "Apple Intelligence"
+        case .classicFilename: return "Filename parser"
+        case .embeddedFile: return "Embedded file metadata"
+        }
+    }
+}
+
+struct ParsedMediaMetadata: Hashable, Sendable {
+    enum MediaType: String, Sendable {
+        case movie
+        case tv
+        case unknown
+    }
+
+    enum Confidence: String, Sendable {
+        case high
+        case medium
+        case low
+
+        var rank: Int {
+            switch self {
+            case .high: return 0
+            case .medium: return 1
+            case .low: return 2
+            }
+        }
+    }
+
+    let originalFilename: String
+    let title: String?
+    let mediaType: MediaType
+    let year: Int?
+    let season: Int?
+    let episode: Int?
+    let confidence: Confidence
+    let collector: MetadataCollectorSource
+
+    var isSelectableCandidate: Bool {
+        guard let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return mediaType != .unknown
+    }
+
+    var menuTitle: String {
+        var details = title ?? "No title"
+        if let year {
+            details += " · \(year)"
+        }
+        if let season, let episode {
+            details += String(format: " · S%02dE%02d", season, episode)
+        }
+        return "\(details) (\(collector.displayName), \(confidence.rawValue))"
+    }
+}
+
+protocol MediaMetadataCollector: Sendable {
+    var source: MetadataCollectorSource { get }
+    func collect(from url: URL) async -> [ParsedMediaMetadata]
+}
+
 enum FilenameMetadataParser {
+
+    static func classicResults(for url: URL) -> [ParsedMediaMetadata] {
+        let filename = url.deletingPathExtension().lastPathComponent
+        let originalFilename = url.lastPathComponent
+        switch parseWithClassicParser(filename) {
+        case .movie(let title):
+            return [ParsedMediaMetadata(
+                originalFilename: originalFilename,
+                title: title,
+                mediaType: .movie,
+                year: nil,
+                season: nil,
+                episode: nil,
+                confidence: .high,
+                collector: .classicFilename
+            )]
+        case .tvShow(let seriesName, let season, let episode):
+            return [ParsedMediaMetadata(
+                originalFilename: originalFilename,
+                title: seriesName,
+                mediaType: .tv,
+                year: nil,
+                season: season,
+                episode: episode,
+                confidence: .high,
+                collector: .classicFilename
+            )]
+        case .none:
+            return []
+        }
+    }
+
+    static func isFilenameEcho(_ title: String, filename: String) -> Bool {
+        func normalized(_ value: String) -> String {
+            value.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        return normalized(title) == normalized(filename)
+    }
 
     /// Prints the parser result for a full path or a standalone filename.
     static func printParseResult(for pathOrFilename: String) {
@@ -157,6 +270,203 @@ enum FilenameMetadataParser {
             return .movie(title: title)
         }
         return nil
+    }
+}
+
+struct AppleIntelligenceMetadataCollector: MediaMetadataCollector {
+    let source: MetadataCollectorSource = .appleIntelligence
+
+    func collect(from url: URL) async -> [ParsedMediaMetadata] {
+        guard #available(macOS 26.0, *),
+              AppleIntelligenceFilenameParser.isAvailable,
+              let identification = try? await AppleIntelligenceFilenameParser.identify(pathOrFilename: url.path) else {
+            return []
+        }
+
+        return identification.candidates.map { candidate in
+            ParsedMediaMetadata(
+                originalFilename: url.lastPathComponent,
+                title: candidate.title,
+                mediaType: ParsedMediaMetadata.MediaType(rawValue: candidate.mediaType.rawValue) ?? .unknown,
+                year: candidate.year,
+                season: candidate.season,
+                episode: candidate.episode,
+                confidence: ParsedMediaMetadata.Confidence(rawValue: candidate.confidence) ?? .medium,
+                collector: source
+            )
+        }
+    }
+}
+
+struct ClassicFilenameMetadataCollector: MediaMetadataCollector {
+    let source: MetadataCollectorSource = .classicFilename
+
+    func collect(from url: URL) async -> [ParsedMediaMetadata] {
+        FilenameMetadataParser.classicResults(for: url)
+    }
+}
+
+struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
+    let source: MetadataCollectorSource = .embeddedFile
+
+    func collect(from url: URL) async -> [ParsedMediaMetadata] {
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: url as NSURL)
+        #endif
+
+        let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let metadata: MP42Metadata?
+        if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
+            metadata = (try? MP42File(url: url))?.metadata
+        } else {
+            metadata = (try? MP42FileImporter(url: url))?.metadata
+        }
+
+        guard let metadata else { return [] }
+
+        print("Embedded file metadata for \(url.lastPathComponent):")
+        if metadata.items.isEmpty {
+            print("  No embedded metadata items.")
+        } else {
+            for item in metadata.items {
+                let language = item.extendedLanguageTag.map { " [\($0)]" } ?? ""
+                print("  \(item.identifier)\(language) = \(Self.consoleValue(for: item))")
+            }
+        }
+
+        let tvShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
+            .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileTitle = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
+            .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = tvShow.flatMap { $0.isEmpty ? nil : $0 } ?? fileTitle.flatMap { $0.isEmpty ? nil : $0 }
+
+        let mediaKindValue = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
+            .first?.numberValue?.intValue
+        let mediaKind = mediaKindValue.flatMap(MediaKind.init(rawValue:))
+        let mediaType: ParsedMediaMetadata.MediaType
+        if tvShow?.isEmpty == false || mediaKind == .tvShow {
+            mediaType = .tv
+        } else if mediaKind == .movie {
+            mediaType = .movie
+        } else {
+            mediaType = .unknown
+        }
+
+        let releaseDate = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).first
+        let year = releaseDate?.dateValue.map {
+            Calendar(identifier: .gregorian).component(.year, from: $0)
+        } ?? releaseDate?.stringValue.flatMap(Self.year(in:))
+        let season = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason)
+            .first?.numberValue?.intValue
+        let episode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
+            .first?.numberValue?.intValue
+        guard title != nil || mediaType != .unknown || year != nil || season != nil || episode != nil else {
+            print("  No useful embedded media metadata found (the listed tags are technical or unrelated to identification).")
+            return []
+        }
+
+        return [ParsedMediaMetadata(
+            originalFilename: url.lastPathComponent,
+            title: title,
+            mediaType: mediaType,
+            year: year,
+            season: season,
+            episode: episode,
+            confidence: title == nil ? .low : .high,
+            collector: source
+        )]
+    }
+
+    private static func consoleValue(for item: MP42MetadataItem) -> String {
+        if item.imageValue != nil {
+            return "<image>"
+        }
+        if let data = item.value as? Data {
+            return "<data: \(data.count) bytes>"
+        }
+        if let string = item.stringValue {
+            return String(reflecting: string)
+        }
+        if let number = item.numberValue {
+            return number.stringValue
+        }
+        if let date = item.dateValue {
+            return ISO8601DateFormatter().string(from: date)
+        }
+        if let values = item.arrayValue {
+            return "[" + values.map { String(describing: $0) }.joined(separator: ", ") + "]"
+        }
+        if let value = item.value {
+            return String(describing: value)
+        }
+        return "<no value>"
+    }
+
+    private static func year(in value: String) -> Int? {
+        guard let range = value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) else {
+            return nil
+        }
+        return Int(value[range])
+    }
+}
+
+enum ParsedMediaMetadataCollectorPipeline {
+    private static let collectors: [any MediaMetadataCollector] = [
+        AppleIntelligenceMetadataCollector(),
+        ClassicFilenameMetadataCollector(),
+        EmbeddedFileMetadataCollector()
+    ]
+
+    static func collect(from url: URL) async -> [ParsedMediaMetadata] {
+        var results: [ParsedMediaMetadata] = []
+        for collector in collectors {
+            let collectorResults = await collector.collect(from: url)
+            if collectorResults.isEmpty {
+                let outcome = collector.source == .embeddedFile ? "no useful media metadata" : "no match"
+                print("Metadata collector \(collector.source.displayName): \(outcome) for \(url.lastPathComponent)")
+            }
+            results.append(contentsOf: collectorResults)
+        }
+
+        let filename = url.deletingPathExtension().lastPathComponent
+        let hasHighConfidenceAIResult = results.contains {
+            $0.collector == .appleIntelligence && $0.confidence == .high
+        }
+        if hasHighConfidenceAIResult {
+            results.removeAll {
+                $0.collector == .classicFilename &&
+                    $0.title.map { FilenameMetadataParser.isFilenameEcho($0, filename: filename) } == true
+            }
+        }
+
+        let rankedResults = results.enumerated()
+            .sorted {
+                if $0.element.collector.trustWeight != $1.element.collector.trustWeight {
+                    return $0.element.collector.trustWeight > $1.element.collector.trustWeight
+                }
+                if $0.element.confidence.rank != $1.element.confidence.rank {
+                    return $0.element.confidence.rank < $1.element.confidence.rank
+                }
+                return $0.offset < $1.offset
+            }
+            .map(\.element)
+
+        print("Metadata collector results for \(url.lastPathComponent):")
+        if rankedResults.isEmpty {
+            print("  No useful metadata candidates were found by any collector.")
+        }
+        for result in rankedResults {
+            let title = result.title ?? "(nil)"
+            let year = result.year.map(String.init) ?? "?"
+            let season = result.season.map(String.init) ?? "?"
+            let episode = result.episode.map(String.init) ?? "?"
+            print(
+                "  \(result.collector.displayName) [weight \(result.collector.trustWeight), \(result.confidence.rawValue)]: " +
+                "title=\(title) | type=\(result.mediaType.rawValue) | year=\(year) | " +
+                "season=\(season) | episode=\(episode)"
+            )
+        }
+        return rankedResults
     }
 }
 
@@ -287,6 +597,19 @@ enum AppleIntelligenceFilenameParser {
             options: GenerationOptions(maximumResponseTokens: 200)
         )
         let output = response.content
+        print("Apple Intelligence raw result for \(context.mediaFilename):")
+        for (index, candidate) in output.candidates.enumerated() {
+            print(
+                "  Candidate \(index + 1): title=\(candidate.title ?? "(nil)") | " +
+                "type=\(candidate.mediaType ?? "(nil)") | " +
+                "year=\(candidate.year ?? "(nil)") | " +
+                "season=\(candidate.season ?? "(nil)") | " +
+                "episode=\(candidate.episode ?? "(nil)") | " +
+                "confidence=\(candidate.confidence ?? "(nil)")"
+            )
+        }
+        print("  Document summary: \(output.documentSummary ?? "(nil)")")
+
         let filenameEpisodeNumbers = episodeNumbers(in: context.mediaFilename)
         let candidates = output.candidates.compactMap { candidate -> Candidate? in
             guard let title = candidate.title?.trimmingCharacters(in: .whitespacesAndNewlines),

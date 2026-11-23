@@ -22,6 +22,7 @@ import MP42Foundation
         case minorIssues
         case blocked
         case notApplicable
+        case unknown
 
         var color: NSColor {
             switch self {
@@ -29,7 +30,7 @@ import MP42Foundation
             case .ready: return .systemGreen
             case .minorIssues: return .systemYellow
             case .blocked: return .systemRed
-            case .notApplicable: return .black
+            case .notApplicable, .unknown: return .black
             }
         }
     }
@@ -47,6 +48,11 @@ import MP42Foundation
     private struct SubtitleFormatAnalysis {
         let readiness: FormatReadiness
         let tooltip: String
+    }
+
+    private struct ExistingMetadataAnalysis {
+        let hasDetails: Bool
+        let hasArtwork: Bool
     }
 
     @objc enum Status: Int {
@@ -98,6 +104,10 @@ import MP42Foundation
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
+    private var parsedMetadataResults: [ParsedMediaMetadata] = []
+    private(set) var selectedMetadataResultIndex: Int?
+    private(set) var isEditingMediaName = false
+    private var metadataWasManuallyEdited = false
 
     private var cancelled: Bool
     private let queue: DispatchQueue
@@ -109,8 +119,11 @@ import MP42Foundation
     private var cachedAudioFormatAnalysis: AudioFormatAnalysis?
     private let subtitleFormatAnalysisLock = NSLock()
     private var cachedSubtitleFormatAnalysis: SubtitleFormatAnalysis?
+    private let existingMetadataAnalysisLock = NSLock()
+    private var cachedExistingMetadataAnalysis: ExistingMetadataAnalysis?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
+    private static let yearAttributeKey = "MooverQueueItemYear"
     private static let seasonAttributeKey = "MooverQueueItemSeason"
     private static let episodeAttributeKey = "MooverQueueItemEpisode"
     private static let mediaNameAttributeKey = "MooverQueueItemMediaName"
@@ -193,6 +206,21 @@ import MP42Foundation
         }
     }
 
+    var yearNumber: Int? {
+        get {
+            queue.sync { (attributes[Self.yearAttributeKey] as? NSNumber)?.intValue }
+        }
+        set {
+            queue.sync {
+                if let newValue {
+                    attributes[Self.yearAttributeKey] = NSNumber(value: newValue)
+                } else {
+                    attributes.removeValue(forKey: Self.yearAttributeKey)
+                }
+            }
+        }
+    }
+
     var seasonNumber: Int? {
         get {
             queue.sync { (attributes[Self.seasonAttributeKey] as? NSNumber)?.intValue }
@@ -239,6 +267,94 @@ import MP42Foundation
         }
     }
 
+    var parsedMetadataResultCount: Int {
+        parsedMetadataResults.count
+    }
+
+    var hasHighConfidenceParsedMetadata: Bool {
+        parsedMetadataResults.contains { $0.isSelectableCandidate && $0.confidence == .high }
+    }
+
+    func parsedMetadataResult(at index: Int) -> ParsedMediaMetadata? {
+        guard parsedMetadataResults.indices.contains(index) else { return nil }
+        return parsedMetadataResults[index]
+    }
+
+    @discardableResult
+    func setParsedMetadataResults(_ results: [ParsedMediaMetadata]) -> Bool {
+        parsedMetadataResults = results
+
+        guard !metadataWasManuallyEdited else { return false }
+        if let preferredIndex = results.firstIndex(where: {
+            $0.isSelectableCandidate && $0.confidence == .high
+        }) {
+            applyParsedMetadata(results[preferredIndex], manuallySelected: false)
+            selectedMetadataResultIndex = preferredIndex
+            return true
+        }
+
+        let hasExistingMetadata = !mediaName.isEmpty || yearNumber != nil ||
+            seasonNumber != nil || episodeNumber != nil || format != .video
+        if hasExistingMetadata {
+            selectedMetadataResultIndex = results.firstIndex {
+                $0.isSelectableCandidate && $0.title?.localizedCaseInsensitiveCompare(mediaName) == .orderedSame
+            }
+            return false
+        }
+
+        selectedMetadataResultIndex = nil
+        return false
+    }
+
+    func selectParsedMetadataResult(at index: Int) {
+        guard let result = parsedMetadataResult(at: index), result.isSelectableCandidate else { return }
+        applyParsedMetadata(result, manuallySelected: true)
+        selectedMetadataResultIndex = index
+    }
+
+    private func applyParsedMetadata(_ result: ParsedMediaMetadata, manuallySelected: Bool) {
+        guard result.isSelectableCandidate, let title = result.title else { return }
+        switch result.mediaType {
+        case .tv:
+            format = .tv
+            seasonNumber = result.season
+            episodeNumber = result.episode
+        case .movie:
+            format = .movie
+            seasonNumber = nil
+            episodeNumber = nil
+        case .unknown:
+            return
+        }
+        mediaName = title
+        yearNumber = result.year
+        metadataWasManuallyEdited = manuallySelected
+    }
+
+    func beginMediaNameEditing() {
+        isEditingMediaName = true
+        metadataWasManuallyEdited = true
+    }
+
+    func finishMediaNameEditing(with value: String) {
+        mediaName = value
+        isEditingMediaName = false
+        metadataWasManuallyEdited = true
+    }
+
+    func setFormatManually(_ newFormat: Format) {
+        format = newFormat
+        if newFormat != .tv {
+            seasonNumber = nil
+            episodeNumber = nil
+        }
+        metadataWasManuallyEdited = true
+    }
+
+    func markMetadataAsManuallyEdited() {
+        metadataWasManuallyEdited = true
+    }
+
     var containerFormatReadiness: FormatReadiness {
         containerReadinessLock.lock()
         defer { containerReadinessLock.unlock() }
@@ -252,7 +368,50 @@ import MP42Foundation
     }
 
     var containerFormatTooltip: String {
-        "Input: \(containerDescription(for: fileURL))\nOutput: \(containerDescription(for: destURL))"
+        let input = containerDescription(for: fileURL)
+        let output = containerDescription(for: destURL)
+        let action: String
+        switch containerFormatReadiness {
+        case .unchanged:
+            action = "No container change required."
+        case .ready:
+            action = "Change the output container to \(output)."
+        case .minorIssues:
+            if usesAVFoundationFallback {
+                action = "Rewrite the MP4 through AVFoundation to bypass MP42's colr parser failure."
+            } else {
+                action = "Import the tracks and rewrite the file as \(output)."
+            }
+        case .blocked:
+            action = "The file could not be read or imported, so it cannot be processed."
+        case .notApplicable, .unknown:
+            action = "Container action could not be determined."
+        }
+        return "Input: \(input)\nOutput: \(output)\nAction: \(action)"
+    }
+
+    private var usesAVFoundationFallback: Bool {
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        guard ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier),
+              (try? MP42File(url: fileURL)) == nil else { return false }
+        return (try? MP42FileImporter(url: fileURL)) != nil
+    }
+
+    /// Reads tracks through MP42 when possible, then falls back to its
+    /// AVFoundation-backed importer for MP4s rejected by the atom parser.
+    private func tracksForFormatAnalysis() -> (tracks: [MP42Track], isDirectMP42File: Bool)? {
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        if let file = try? MP42File(url: fileURL) {
+            return (file.tracks, true)
+        }
+        guard let importer = try? MP42FileImporter(url: fileURL) else { return nil }
+        return (importer.tracks, false)
     }
 
     private func containerDescription(for url: URL) -> String {
@@ -285,9 +444,30 @@ import MP42Foundation
         if isExistingMP4Representation {
             // Existing MPEG-4 files are edited in place when the output extension
             // stays the same. A different extension takes the copy-and-update path.
-            guard (try? MP42File(url: fileURL)) != nil else { return .blocked }
+            if (try? MP42File(url: fileURL)) != nil {
+                return queueReadiness(from: ContainerFormatPolicy.readiness(
+                    isMP42Representation: true,
+                    hasConvertibleTracks: true,
+                    sourceURL: fileURL,
+                    destinationURL: destURL
+                ))
+            }
+
+            // MP42's direct reader can reject otherwise playable MP4s. If the
+            // AVFoundation importer can read the tracks, processing can continue,
+            // but it must write a complete replacement file.
+            guard let importer = try? MP42FileImporter(url: fileURL) else { return .blocked }
+            let convertibleTracks = importer.tracks.filter {
+                isTrackMuxable($0.format) || trackNeedConversion($0.format)
+            }
+            guard !convertibleTracks.isEmpty else { return .blocked }
+            // Keep the indicator green for a readable MP4 whose container stays
+            // MPEG-4; the tooltip explains that this fallback still rewrites it.
+            if fileURL.pathExtension.caseInsensitiveCompare(destURL.pathExtension) == .orderedSame {
+                return .ready
+            }
             return queueReadiness(from: ContainerFormatPolicy.readiness(
-                isMP42Representation: true,
+                isMP42Representation: false,
                 hasConvertibleTracks: true,
                 sourceURL: fileURL,
                 destinationURL: destURL
@@ -322,7 +502,20 @@ import MP42Foundation
     }
 
     var videoFormatTooltip: String {
-        videoFormatAnalysis().tooltip
+        let analysis = videoFormatAnalysis()
+        let action: String
+        switch analysis.readiness {
+        case .unchanged: action = "No video conversion required."
+        case .ready: action = "Normalize the video format during the MP4 update."
+        case .minorIssues: action = "Rewrite the video track in the output file."
+        case .blocked:
+            action = analysis.tooltip.contains("No video track")
+                ? "Add a video track or choose a file that contains one."
+                : "Resolve the unreadable or unsupported video track before processing."
+        case .notApplicable: action = "No video track requires action."
+        case .unknown: action = "Video action could not be determined."
+        }
+        return "\(analysis.tooltip)\nAction: \(action)"
     }
 
     private func videoFormatAnalysis() -> VideoFormatAnalysis {
@@ -347,21 +540,10 @@ import MP42Foundation
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
-
-        let tracks: [MP42Track]
-        if isExistingMP4Representation {
-            guard let file = try? MP42File(url: fileURL) else {
-                return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = file.tracks
-        } else {
-            guard let importer = try? MP42FileImporter(url: fileURL) else {
-                return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = importer.tracks
+        guard let trackRead = tracksForFormatAnalysis() else {
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
+        let tracks = trackRead.tracks
 
         let videoTracks = tracks.compactMap { $0 as? MP42VideoTrack }
         guard !videoTracks.isEmpty else {
@@ -396,7 +578,7 @@ import MP42Foundation
         // HEVC sample-entry normalization can happen during an in-place MP4
         // update. Imported formats need a complete mux into the output container.
         return VideoFormatAnalysis(
-            readiness: isExistingMP4Representation ? .ready : .minorIssues,
+            readiness: trackRead.isDirectMP42File ? .ready : .minorIssues,
             tooltip: tooltip
         )
     }
@@ -406,7 +588,20 @@ import MP42Foundation
     }
 
     var audioFormatTooltip: String {
-        audioFormatAnalysis().tooltip
+        let analysis = audioFormatAnalysis()
+        let action: String
+        switch analysis.readiness {
+        case .unchanged: action = "No audio conversion required."
+        case .ready: action = "Convert the audio track to the supported output format."
+        case .minorIssues: action = "Re-encode the audio track to the listed output format."
+        case .blocked:
+            action = analysis.tooltip.contains("No audio track")
+                ? "Add an audio track or choose a file that contains one."
+                : "Resolve the unreadable or unsupported audio track before processing."
+        case .notApplicable: action = "No audio track requires action."
+        case .unknown: action = "Audio action could not be determined."
+        }
+        return "\(analysis.tooltip)\nAction: \(action)"
     }
 
     private func audioFormatAnalysis() -> AudioFormatAnalysis {
@@ -431,21 +626,10 @@ import MP42Foundation
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
-
-        let tracks: [MP42Track]
-        if isExistingMP4Representation {
-            guard let file = try? MP42File(url: fileURL) else {
-                return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = file.tracks
-        } else {
-            guard let importer = try? MP42FileImporter(url: fileURL) else {
-                return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = importer.tracks
+        guard let trackRead = tracksForFormatAnalysis() else {
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
+        let tracks = trackRead.tracks
 
         let audioTracks = tracks.compactMap { $0 as? MP42AudioTrack }
         guard !audioTracks.isEmpty else {
@@ -480,7 +664,17 @@ import MP42Foundation
     }
 
     var subtitleFormatTooltip: String {
-        subtitleFormatAnalysis().tooltip
+        let analysis = subtitleFormatAnalysis()
+        let action: String
+        switch analysis.readiness {
+        case .unchanged: action = "No subtitle conversion required."
+        case .ready: action = "Convert the subtitle track to the supported output format."
+        case .minorIssues: action = "Convert and rewrite the subtitle track in the output file."
+        case .blocked: action = "Resolve the unreadable or unsupported subtitle track before processing."
+        case .notApplicable: action = "No text track is present; no subtitle action is needed."
+        case .unknown: action = "Subtitle action could not be determined."
+        }
+        return "\(analysis.tooltip)\nAction: \(action)"
     }
 
     private func subtitleFormatAnalysis() -> SubtitleFormatAnalysis {
@@ -505,21 +699,10 @@ import MP42Foundation
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let isExistingMP4Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
-
-        let tracks: [MP42Track]
-        if isExistingMP4Representation {
-            guard let file = try? MP42File(url: fileURL) else {
-                return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = file.tracks
-        } else {
-            guard let importer = try? MP42FileImporter(url: fileURL) else {
-                return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
-            }
-            tracks = importer.tracks
+        guard let trackRead = tracksForFormatAnalysis() else {
+            return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
+        let tracks = trackRead.tracks
 
         let subtitleTracks = tracks.compactMap { $0 as? MP42SubtitleTrack }
         guard !subtitleTracks.isEmpty else {
@@ -549,11 +732,83 @@ import MP42Foundation
         return SubtitleFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
     }
 
-    // TODO: Check required metadata fields and report whether details are complete.
-    var detailsReadiness: FormatReadiness { .ready }
+    var detailsReadiness: FormatReadiness {
+        existingMetadataAnalysis().hasDetails ? .ready : .unknown
+    }
 
-    // TODO: Check for suitable embedded or downloadable artwork.
-    var artworkReadiness: FormatReadiness { .ready }
+    var detailsReadinessTooltip: String {
+        detailsReadiness == .ready
+            ? "Metadata details are present.\nAction: No change is required unless you want to edit them."
+            : "Metadata details are missing.\nAction: Select a match or enter the title and episode details."
+    }
+
+    var artworkReadiness: FormatReadiness {
+        existingMetadataAnalysis().hasArtwork ? .ready : .unknown
+    }
+
+    var artworkReadinessTooltip: String {
+        artworkReadiness == .ready
+            ? "Artwork is present.\nAction: No change is required unless you want to replace it."
+            : "Artwork is missing.\nAction: Find or add artwork."
+    }
+
+    private func existingMetadataAnalysis() -> ExistingMetadataAnalysis {
+        existingMetadataAnalysisLock.lock()
+        defer { existingMetadataAnalysisLock.unlock() }
+        if let cachedExistingMetadataAnalysis {
+            return cachedExistingMetadataAnalysis
+        }
+
+        let analysis = determineExistingMetadataAnalysis()
+        cachedExistingMetadataAnalysis = analysis
+        return analysis
+    }
+
+    private func determineExistingMetadataAnalysis() -> ExistingMetadataAnalysis {
+        func presence(in metadata: MP42Metadata) -> ExistingMetadataAnalysis {
+            let hasName = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
+                .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let hasTVShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
+                .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
+            return ExistingMetadataAnalysis(hasDetails: hasName || hasTVShow, hasArtwork: hasArtwork)
+        }
+
+        if let mp4File {
+            return presence(in: mp4File.metadata)
+        }
+
+        var result = ExistingMetadataAnalysis(hasDetails: false, hasArtwork: false)
+        for url in [fileURL, destURL] where FileManager.default.fileExists(atPath: url.path) {
+            #if SB_SANDBOX
+            let fileToken = MP42SecurityAccessToken(object: url as NSURL)
+            #endif
+            let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+            let metadata: MP42Metadata?
+            if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
+                metadata = (try? MP42File(url: url))?.metadata
+            } else {
+                metadata = (try? MP42FileImporter(url: url))?.metadata
+            }
+            guard let metadata else { continue }
+
+            let current = presence(in: metadata)
+            result = ExistingMetadataAnalysis(
+                hasDetails: result.hasDetails || current.hasDetails,
+                hasArtwork: result.hasArtwork || current.hasArtwork
+            )
+            if result.hasDetails && result.hasArtwork {
+                break
+            }
+        }
+        return result
+    }
+
+    private func invalidateExistingMetadataAnalysis() {
+        existingMetadataAnalysisLock.lock()
+        cachedExistingMetadataAnalysis = nil
+        existingMetadataAnalysisLock.unlock()
+    }
 
     // MARK: Actions
 
@@ -603,6 +858,23 @@ import MP42Foundation
         SubtitleFormatPolicy.configure(track: track)
     }
 
+    private func makeMP42File(from importer: MP42FileImporter) -> MP42File {
+        let mp4 = MP42File()
+        let activeTracks = importer.tracks.filter { isTrackMuxable($0.format) || trackNeedConversion($0.format) }
+
+        mp4.metadata.merge(importer.metadata, overwrite: true)
+
+        for track in activeTracks {
+            if let track = track as? MP42AudioTrack {
+                configureAudio(track: track, mp4: mp4)
+            } else if let track = track as? MP42SubtitleTrack {
+                configureSubtitles(track: track, mp4: mp4)
+            }
+            mp4.addTrack(track)
+        }
+        return mp4
+    }
+
     func prepare() throws {
 
         defer {
@@ -622,25 +894,17 @@ import MP42Foundation
             let value = try? fileURL.resourceValues(forKeys: [URLResourceKey.typeIdentifierKey])
 
             if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: value?.typeIdentifier) {
-                mp4File = try MP42File(url: fileURL)
-            } else {
-                let mp4 = MP42File()
-                let importer = try MP42FileImporter(url: fileURL)
-                let activeTracks = importer.tracks.filter { isTrackMuxable($0.format) || trackNeedConversion($0.format) }
-
-                mp4.metadata.merge(importer.metadata, overwrite: true)
-
-                for track in activeTracks {
-
-                    if let track = track as? MP42AudioTrack {
-                        configureAudio(track: track, mp4: mp4)
-                    } else if let track = track as? MP42SubtitleTrack {
-                        configureSubtitles(track: track, mp4: mp4)
-                    }
-
-                    mp4.addTrack(track)
+                if let existingFile = try? MP42File(url: fileURL) {
+                    mp4File = existingFile
+                } else {
+                    // MP42's atom parser rejects some playable MP4s. The importer
+                    // factory falls through to its AVFoundation reader in that case.
+                    let importer = try MP42FileImporter(url: fileURL)
+                    mp4File = makeMP42File(from: importer)
                 }
-                mp4File = mp4
+            } else {
+                let importer = try MP42FileImporter(url: fileURL)
+                mp4File = makeMP42File(from: importer)
             }
         }
 
@@ -662,6 +926,7 @@ import MP42Foundation
         defer {
             mp4File?.progressHandler = nil
             mp4File = nil
+            invalidateExistingMetadataAnalysis()
         }
 
         // The file has been added directly to the queue
