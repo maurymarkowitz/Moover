@@ -412,6 +412,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 #endif
                 let results = await ParsedMediaMetadataCollectorPipeline.collect(from: item.fileURL)
                 item.setParsedMetadataResults(results)
+                self.verifyHighConfidenceAIMetadata(for: item, results: results)
                 let row = self.queue.index(of: item)
                 if row >= 0 && !item.isEditingMediaName {
                     self.updateUI(indexes: IndexSet(integer: row))
@@ -420,6 +421,176 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             filenameIdentificationTask = nil
         }
+    }
+
+    private func verifyHighConfidenceAIMetadata(for item: QueueItem, results: [ParsedMediaMetadata]) {
+        let candidates = results.filter {
+            $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
+        }
+        guard !candidates.isEmpty else { return }
+
+        let movieProvider = prefs.movieProvider
+        let movieLanguage = prefs.movieProviderLanguage
+        let tvProvider = prefs.tvShowProvider
+        let tvLanguage = prefs.tvShowProviderLanguage
+
+        DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
+            guard let self, let item else { return }
+            var detailLines: [String] = []
+            var artworkLines: [String] = []
+            var detailsMatch = true
+            var everyCandidateHasArtwork = true
+
+            for candidate in candidates {
+                let provider = candidate.mediaType == .movie ? movieProvider : tvProvider
+                let language = candidate.mediaType == .movie ? movieLanguage : tvLanguage
+                let service = MetadataSearch.service(name: provider)
+                let source = service.name
+                let searchLanguage = language
+
+                let search: MetadataSearch
+                switch candidate.mediaType {
+                case .movie:
+                    search = .movieSeach(
+                        service: service,
+                        movie: candidate.title ?? "",
+                        language: searchLanguage
+                    )
+                case .tv:
+                    search = .tvSearch(
+                        service: service,
+                        tvShow: candidate.title ?? "",
+                        season: candidate.season,
+                        episode: candidate.episode,
+                        language: searchLanguage
+                    )
+                case .unknown:
+                    continue
+                }
+
+                var searchResults: [MetadataResult] = []
+                _ = search.search { searchResults = $0 }.run()
+                guard let found = searchResults.max(by: {
+                    self.metadataMatchScore($0, candidate: candidate) < self.metadataMatchScore($1, candidate: candidate)
+                }) else {
+                    detailsMatch = false
+                    everyCandidateHasArtwork = false
+                    detailLines.append("No matching entry found on \(source) for “\(candidate.title ?? "unknown title")”.")
+                    artworkLines.append("No artwork could be checked because \(source) returned no matching entry.")
+                    continue
+                }
+
+                var loadedResult = found
+                _ = search.loadAdditionalMetadata(found) { loadedResult = $0 }.run()
+
+                let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
+                if issues.isEmpty {
+                    detailLines.append("\(source) matches “\(candidate.title ?? "unknown title")”.")
+                } else {
+                    detailsMatch = false
+                    detailLines.append(contentsOf: issues)
+                }
+
+                if loadedResult.remoteArtworks.isEmpty {
+                    everyCandidateHasArtwork = false
+                    artworkLines.append("No artwork found on \(source) for “\(candidate.title ?? "unknown title")”.")
+                } else {
+                    artworkLines.append("Artwork found on \(source).")
+                }
+            }
+
+            let detailsReadiness: QueueItem.FormatReadiness = detailsMatch ? .ready : .blocked
+            let artworkReadiness: QueueItem.FormatReadiness = everyCandidateHasArtwork ? .ready : .blocked
+            let validation = QueueItem.RemoteMetadataValidation(
+                detailsReadiness: detailsReadiness,
+                detailsTooltip: ((detailLines.isEmpty ? ["No high-confidence AI candidates could be checked."] : detailLines) +
+                    ["Action: Review the candidate and correct its title, type, year, season, or episode if needed."])
+                    .joined(separator: "\n"),
+                artworkReadiness: artworkReadiness,
+                artworkTooltip: ((artworkLines.isEmpty ? ["No high-confidence AI candidates could be checked for artwork."] : artworkLines) +
+                    ["Action: Find and add artwork for candidates with no result."])
+                    .joined(separator: "\n")
+            )
+
+            item.setRemoteMetadataValidation(validation)
+            DispatchQueue.main.async {
+                let row = self.queue.index(of: item)
+                if row >= 0 {
+                    self.updateUI(indexes: IndexSet(integer: row))
+                }
+            }
+        }
+    }
+
+    private func metadataMatchScore(_ result: MetadataResult, candidate: ParsedMediaMetadata) -> Int {
+        let sourceTitle = candidate.mediaType == .tv
+            ? (result[.seriesName] as? String ?? result[.name] as? String)
+            : result[.name] as? String
+        var score = 0
+        if let sourceTitle {
+            score += normalizedMetadataTitle(sourceTitle) == normalizedMetadataTitle(candidate.title ?? "") ? 100 : 0
+        }
+        let expectedKind: MediaKind = candidate.mediaType == .tv ? .tvShow : .movie
+        score += result.mediaKind == expectedKind ? 40 : -40
+        if let season = candidate.season, let sourceSeason = result[.season] as? Int {
+            score += season == sourceSeason ? 20 : -20
+        }
+        if let episode = candidate.episode, let sourceEpisode = result[.episodeNumber] as? Int {
+            score += episode == sourceEpisode ? 20 : -20
+        }
+        if let candidateYear = candidate.year, let sourceYear = metadataYear(result[.releaseDate]) {
+            score += candidateYear == sourceYear ? 10 : -10
+        }
+        return score
+    }
+
+    private func metadataMismatches(for result: MetadataResult, candidate: ParsedMediaMetadata, source: String) -> [String] {
+        var issues: [String] = []
+        let expectedTitle = candidate.title ?? "unknown title"
+        let sourceTitle = candidate.mediaType == .tv
+            ? (result[.seriesName] as? String ?? result[.name] as? String)
+            : result[.name] as? String
+
+        if let sourceTitle {
+            if normalizedMetadataTitle(sourceTitle) != normalizedMetadataTitle(expectedTitle) {
+                issues.append("Name differs on \(source): AI says “\(expectedTitle)”; source says “\(sourceTitle)”.")
+            }
+        } else {
+            issues.append("No title was returned by \(source) for “\(expectedTitle)”.")
+        }
+
+        let expectedKind: MediaKind = candidate.mediaType == .tv ? .tvShow : .movie
+        if result.mediaKind != expectedKind {
+            issues.append("Type differs on \(source): AI says \(expectedKind.description); source says \(result.mediaKind.description).")
+        }
+
+        if let expectedYear = candidate.year, let sourceYear = metadataYear(result[.releaseDate]), expectedYear != sourceYear {
+            issues.append("Year differs on \(source): AI says \(expectedYear); source says \(sourceYear). Is this correct?")
+        }
+        if let expectedSeason = candidate.season, let sourceSeason = result[.season] as? Int, expectedSeason != sourceSeason {
+            issues.append("Season is different on \(source): AI says \(expectedSeason); source says \(sourceSeason). Is this correct?")
+        }
+        if let expectedEpisode = candidate.episode, let sourceEpisode = result[.episodeNumber] as? Int, expectedEpisode != sourceEpisode {
+            issues.append("Episode is different on \(source): AI says \(expectedEpisode); source says \(sourceEpisode). Is this correct?")
+        }
+        return issues
+    }
+
+    private func normalizedMetadataTitle(_ title: String) -> String {
+        title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    private func metadataYear(_ value: Any?) -> Int? {
+        if let date = value as? Date {
+            return Calendar(identifier: .gregorian).component(.year, from: date)
+        }
+        if let value = value as? Int { return value }
+        if let value = value as? String,
+           let range = value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) {
+            return Int(value[range])
+        }
+        return nil
     }
 
     //MARK: Queue management
@@ -1048,7 +1219,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                   candidate.isSelectableCandidate && (!item.hasHighConfidenceParsedMetadata || candidate.confidence == .high) else {
                 continue
             }
-            let menuItem = NSMenuItem(title: candidate.menuTitle, action: nil, keyEquivalent: "")
+            // Keep the selected combo value focused on the parser's title field.
+            // The parser/source details remain available in the candidate list's ordering and logs.
+            let menuItem = NSMenuItem(title: candidate.title ?? "", action: nil, keyEquivalent: "")
             menuItem.tag = index
             popup.menu?.addItem(menuItem)
         }

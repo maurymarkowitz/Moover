@@ -55,6 +55,13 @@ import MP42Foundation
         let hasArtwork: Bool
     }
 
+    struct RemoteMetadataValidation {
+        let detailsReadiness: FormatReadiness
+        let detailsTooltip: String
+        let artworkReadiness: FormatReadiness
+        let artworkTooltip: String
+    }
+
     @objc enum Status: Int {
         case ready
         case editing
@@ -121,6 +128,8 @@ import MP42Foundation
     private var cachedSubtitleFormatAnalysis: SubtitleFormatAnalysis?
     private let existingMetadataAnalysisLock = NSLock()
     private var cachedExistingMetadataAnalysis: ExistingMetadataAnalysis?
+    private let remoteMetadataValidationLock = NSLock()
+    private var remoteMetadataValidation: RemoteMetadataValidation?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let yearAttributeKey = "MooverQueueItemYear"
@@ -733,23 +742,56 @@ import MP42Foundation
     }
 
     var detailsReadiness: FormatReadiness {
-        existingMetadataAnalysis().hasDetails ? .ready : .unknown
+        remoteMetadataValidationLock.lock()
+        let validation = remoteMetadataValidation
+        remoteMetadataValidationLock.unlock()
+        if let validation { return validation.detailsReadiness }
+        return existingMetadataAnalysis().hasDetails ? .ready : .unknown
     }
 
     var detailsReadinessTooltip: String {
-        detailsReadiness == .ready
+        remoteMetadataValidationLock.lock()
+        let validation = remoteMetadataValidation
+        remoteMetadataValidationLock.unlock()
+        if let validation { return validation.detailsTooltip }
+        return detailsReadiness == .ready
             ? "Metadata details are present.\nAction: No change is required unless you want to edit them."
             : "Metadata details are missing.\nAction: Select a match or enter the title and episode details."
     }
 
     var artworkReadiness: FormatReadiness {
-        existingMetadataAnalysis().hasArtwork ? .ready : .unknown
+        remoteMetadataValidationLock.lock()
+        let validation = remoteMetadataValidation
+        remoteMetadataValidationLock.unlock()
+        if let validation { return validation.artworkReadiness }
+        return existingMetadataAnalysis().hasArtwork ? .ready : .unknown
     }
 
     var artworkReadinessTooltip: String {
-        artworkReadiness == .ready
+        remoteMetadataValidationLock.lock()
+        let validation = remoteMetadataValidation
+        remoteMetadataValidationLock.unlock()
+        if let validation { return validation.artworkTooltip }
+        return artworkReadiness == .ready
             ? "Artwork is present.\nAction: No change is required unless you want to replace it."
             : "Artwork is missing.\nAction: Find or add artwork."
+    }
+
+    func setRemoteMetadataValidation(_ validation: RemoteMetadataValidation) {
+        let effectiveValidation: RemoteMetadataValidation
+        if existingMetadataAnalysis().hasArtwork && validation.artworkReadiness == .blocked {
+            effectiveValidation = RemoteMetadataValidation(
+                detailsReadiness: validation.detailsReadiness,
+                detailsTooltip: validation.detailsTooltip,
+                artworkReadiness: .ready,
+                artworkTooltip: "Artwork is already present in the file.\n\(validation.artworkTooltip)"
+            )
+        } else {
+            effectiveValidation = validation
+        }
+        remoteMetadataValidationLock.lock()
+        remoteMetadataValidation = effectiveValidation
+        remoteMetadataValidationLock.unlock()
     }
 
     private func existingMetadataAnalysis() -> ExistingMetadataAnalysis {
@@ -786,7 +828,7 @@ import MP42Foundation
             let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
             let metadata: MP42Metadata?
             if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
-                metadata = (try? MP42File(url: url))?.metadata
+                metadata = (try? MP42File(url: url))?.metadata ?? (try? MP42FileImporter(url: url))?.metadata
             } else {
                 metadata = (try? MP42FileImporter(url: url))?.metadata
             }
