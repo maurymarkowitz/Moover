@@ -362,6 +362,7 @@ import MP42Foundation
 
     func markMetadataAsManuallyEdited() {
         metadataWasManuallyEdited = true
+        invalidateExistingMetadataAnalysis()
     }
 
     var containerFormatReadiness: FormatReadiness {
@@ -917,7 +918,7 @@ import MP42Foundation
         return mp4
     }
 
-    func prepare() throws {
+    func prepare(runActions: Bool = true) throws {
 
         defer {
             localizedWorkingDescription = nil
@@ -950,10 +951,12 @@ import MP42Foundation
             }
         }
 
-        for action in actions.filter({ $0.type == .pre }) {
-            localizedWorkingDescription = action.localizedDescription
-            delegate?.updateProgress(0)
-            _ = action.runAction(self)
+        if runActions {
+            for action in actions.filter({ $0.type == .pre }) {
+                localizedWorkingDescription = action.localizedDescription
+                delegate?.updateProgress(0)
+                _ = action.runAction(self)
+            }
         }
     }
 

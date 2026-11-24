@@ -9,7 +9,7 @@ import Cocoa
 import UserNotifications
 import MP42Foundation
 
-final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations {
+final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations, ArtworkSelectorControllerDelegate {
 
     static let shared = QueueController()
 
@@ -20,6 +20,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let toolbarDelegate = QueueToolbarDelegate()
     private var pendingFilenameIdentificationItems: [QueueItem] = []
     private var filenameIdentificationTask: Task<Void, Never>?
+    private var artworkSearchSheet: NSWindow?
+    private var artworkSearchItem: QueueItem?
+    private var metadataEditorWindow: NSWindow?
+    private var metadataEditorItem: QueueItem?
+    private var metadataEditorOriginalStatus: QueueItem.Status?
 
     private lazy var docImg: NSImage = {
         // Load a generic movie icon to display in the table view
@@ -81,6 +86,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         self.window?.toolbar = toolbar
 
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
+        table.target = self
+        table.doubleAction = #selector(handleQueueDoubleClick(_:))
         let headerTooltips = [
             "nameColumn": "Source filename.",
             "containerColumn": "Container format readiness.",
@@ -193,6 +200,27 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
         }
         removeCompletedItems(self)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closedWindow = notification.object as? NSWindow,
+              closedWindow === metadataEditorWindow else { return }
+        let item = metadataEditorItem
+        let originalStatus = metadataEditorOriginalStatus
+        metadataEditorWindow = nil
+        metadataEditorItem = nil
+        metadataEditorOriginalStatus = nil
+
+        DispatchQueue.main.async { [weak self, weak item] in
+            guard let self, let item else { return }
+            item.markMetadataAsManuallyEdited()
+            if let originalStatus {
+                item.status = originalStatus
+            }
+            let row = self.queue.index(of: item)
+            if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+            try? self.saveToDisk()
+        }
     }
 
     //MARK: User Interface Validation
@@ -1100,6 +1128,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             indicator.toolTip = indicatorToolTip
             cell.toolTip = indicatorToolTip
+            if columnIdentifier == detailsReadinessColumn || columnIdentifier == artworkReadinessColumn {
+                cell.identifier = columnIdentifier
+            }
             return cell
         }
         if tableColumn?.identifier == formatColumn {
@@ -1412,6 +1443,211 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = queue.item(at: clickedRow)
             edit(item: item)
         }
+    }
+
+    @objc private func handleQueueDoubleClick(_ sender: Any?) {
+        let row = table.clickedRow
+        let column = table.clickedColumn
+        guard row >= 0, row < queue.count,
+              column >= 0, column < table.tableColumns.count else { return }
+
+        let item = queue.item(at: row)
+        switch table.tableColumns[column].identifier {
+        case detailsReadinessColumn:
+            showMetadataPane(for: item)
+        case artworkReadinessColumn:
+            showArtworkChooser(for: item)
+        default:
+            break
+        }
+    }
+
+    private func showArtworkChooser(for item: QueueItem) {
+        let candidate: ParsedMediaMetadata
+        switch item.format {
+        case .movie:
+            guard !item.mediaName.isEmpty else { return }
+            candidate = ParsedMediaMetadata(
+                originalFilename: item.fileURL.lastPathComponent,
+                title: item.mediaName,
+                mediaType: .movie,
+                year: item.yearNumber,
+                season: nil,
+                episode: nil,
+                confidence: .high,
+                collector: .appleIntelligence
+            )
+        case .tv:
+            guard !item.mediaName.isEmpty else { return }
+            candidate = ParsedMediaMetadata(
+                originalFilename: item.fileURL.lastPathComponent,
+                title: item.mediaName,
+                mediaType: .tv,
+                year: item.yearNumber,
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                confidence: .high,
+                collector: .appleIntelligence
+            )
+        case .video:
+            return
+        }
+
+        artworkSearchItem = item
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
+            guard let self, let item else { return }
+            let isMovie = candidate.mediaType == .movie
+            let provider = MetadataSearch.service(name: isMovie ? self.prefs.movieProvider : self.prefs.tvShowProvider)
+            let language = isMovie ? self.prefs.movieProviderLanguage : self.prefs.tvShowProviderLanguage
+            let search: MetadataSearch
+            if isMovie {
+                search = .movieSeach(service: provider, movie: candidate.title ?? "", language: language)
+            } else {
+                search = .tvSearch(service: provider,
+                                   tvShow: candidate.title ?? "",
+                                   season: candidate.season,
+                                   episode: candidate.episode,
+                                   language: language)
+            }
+
+            var results: [MetadataResult] = []
+            _ = search.search { results = $0 }.run()
+            guard let found = results.max(by: {
+                self.metadataMatchScore($0, candidate: candidate) < self.metadataMatchScore($1, candidate: candidate)
+            }) else { return }
+            var loadedResult = found
+            _ = search.loadAdditionalMetadata(found) { loadedResult = $0 }.run()
+
+            DispatchQueue.main.async {
+                guard let window = self.window, self.artworkSearchItem === item else { return }
+                let controller = ArtworkSelectorController(metadata: loadedResult, delegate: self)
+                let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                                     styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                sheet.title = "Choose Artwork"
+                sheet.contentViewController = controller
+                self.artworkSearchSheet = sheet
+                window.beginSheet(sheet)
+            }
+        }
+    }
+
+    private func showMetadataPane(for item: QueueItem) {
+        guard item.status != .working, item.status != .editing else { return }
+        if let existingWindow = metadataEditorWindow {
+            existingWindow.makeKeyAndOrderFront(self)
+            return
+        }
+
+        let originalStatus = item.status
+        metadataEditorOriginalStatus = originalStatus
+        metadataEditorItem = item
+        item.status = .editing
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+
+        let editorWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 825, height: 675),
+                                    styleMask: [.titled, .closable, .resizable],
+                                    backing: .buffered,
+                                    defer: false)
+        // This ARC-managed window is retained by metadataEditorWindow; prevent NSWindow from releasing itself on close.
+        editorWindow.isReleasedWhenClosed = false
+        editorWindow.title = "Metadata"
+        editorWindow.contentViewController = metadataLoadingController()
+        editorWindow.delegate = self
+        metadataEditorWindow = editorWindow
+        editorWindow.center()
+        editorWindow.makeKeyAndOrderFront(self)
+        NSApp.activate(ignoringOtherApps: true)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
+            guard let self, let item else { return }
+            do {
+                try item.prepare(runActions: false)
+                DispatchQueue.main.async {
+                    guard self.metadataEditorItem === item,
+                          let file = item.mp4File,
+                          let editorWindow = self.metadataEditorWindow else { return }
+                    let metadataController = MovieViewController(mp4: file, metadata: file.metadata, metadataOnly: true)
+                    editorWindow.contentViewController = metadataController
+                    // Assigning a content view controller sizes the window to the nib's original 769×184 view.
+                    editorWindow.setContentSize(NSSize(width: 825, height: 675))
+                    editorWindow.center()
+                    editorWindow.makeKeyAndOrderFront(self)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard self.metadataEditorItem === item else { return }
+                    let loadingWindow = self.metadataEditorWindow
+                    self.metadataEditorWindow = nil
+                    loadingWindow?.close()
+                    item.status = originalStatus
+                    self.metadataEditorItem = nil
+                    self.metadataEditorOriginalStatus = nil
+                    let row = self.queue.index(of: item)
+                    if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                    self.presentError(error)
+                }
+            }
+        }
+    }
+
+    private func metadataLoadingController() -> NSViewController {
+        let controller = NSViewController()
+        let loadingView = NSView(frame: NSRect(x: 0, y: 0, width: 825, height: 675))
+        let spinner = NSProgressIndicator(frame: .zero)
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = false
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.startAnimation(nil)
+
+        let label = NSTextField(labelWithString: "Reading media metadata…")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        loadingView.addSubview(spinner)
+        loadingView.addSubview(label)
+        NSLayoutConstraint.activate([
+            spinner.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: loadingView.centerYAnchor, constant: -16),
+            label.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
+            label.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 12)
+        ])
+        controller.view = loadingView
+        return controller
+    }
+
+    func didAddArtworks(metadata: MetadataResult) {
+        guard let item = artworkSearchItem else {
+            closeArtworkSearchSheet()
+            return
+        }
+
+        let artworkMetadata = MP42Metadata()
+        artworkMetadata.addItems(metadata.artworks.map {
+            MP42MetadataItem(identifier: MP42MetadataKeyCoverArt,
+                             value: $0,
+                             dataType: .image,
+                             extendedLanguageTag: nil)
+        })
+        if !metadata.artworks.isEmpty {
+            let preset = MetadataPreset(title: "Selected Artwork",
+                                        metadata: artworkMetadata,
+                                        replaceArtworks: true,
+                                        replaceAnnotations: false)
+            item.addAction(QueueSetAction(preset: preset))
+            try? saveToDisk()
+            let row = queue.index(of: item)
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        }
+        closeArtworkSearchSheet()
+    }
+
+    private func closeArtworkSearchSheet() {
+        if let sheet = artworkSearchSheet, let window {
+            window.endSheet(sheet)
+        }
+        artworkSearchSheet = nil
+        artworkSearchItem = nil
     }
 
     @IBAction func showInFinder(_ sender: Any?) {

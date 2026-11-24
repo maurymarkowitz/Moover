@@ -445,7 +445,9 @@ final class MetadataSearchController: NSViewController, NSTableViewDataSource, N
             case .none, .searching, .additionalSearch, .closing:
                 break
             case .completed(let search, let results, _):
-                state = .completed(search: search, results: results, selectedResult: results[resultsTable.selectedRow])
+                let selectedRow = resultsTable.selectedRow
+                guard results.indices.contains(selectedRow) else { return }
+                state = .completed(search: search, results: results, selectedResult: results[selectedRow])
                 metadataTable.reloadData()
             }
         }

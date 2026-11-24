@@ -29,6 +29,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     private var file: MP42File?
+    private let metadataOnly: Bool
 
     // Metadata tab
     private var tags: [MP42MetadataItem]
@@ -75,9 +76,10 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         return "MovieView"
     }
 
-    init(mp4: MP42File?, metadata: MP42Metadata) {
+    init(mp4: MP42File?, metadata: MP42Metadata, metadataOnly: Bool = false) {
         self.file = mp4
         self.metadata = metadata
+        self.metadataOnly = metadataOnly
         self.tags = []
         self.artworks = []
 
@@ -101,13 +103,17 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     deinit {
-        artworksView.delegate = nil
-        artworksView.dataSource = nil
+        artworksView?.delegate = nil
+        artworksView?.dataSource = nil
         NotificationCenter.default.removeObserver(self)
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+
+        if metadataOnly {
+            moveMetadataEditorToRoot()
+        }
 
         updateSetsMenu(self)
 
@@ -144,6 +150,27 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         artworksView.setDraggingSourceOperationMask([.copy, .delete], forLocal: false)
 
         reloadData()
+    }
+
+    private func moveMetadataEditorToRoot() {
+        guard let tabView,
+              let metadataView = tabView.tabViewItem(at: 0).view else { return }
+
+        for constraint in view.constraints where
+            (constraint.firstItem as AnyObject?) === tabView || (constraint.secondItem as AnyObject?) === tabView {
+            view.removeConstraint(constraint)
+        }
+        metadataView.removeFromSuperview()
+        tabView.removeFromSuperview()
+        metadataView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(metadataView)
+        NSLayoutConstraint.activate([
+            metadataView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            metadataView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            metadataView.topAnchor.constraint(equalTo: view.topAnchor),
+            metadataView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        self.tabView = nil
     }
 
     override func viewWillAppear() {
