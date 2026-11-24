@@ -490,7 +490,6 @@ final public class TheTVDBService {
             let responseToken = try JSONDecoder().decode(Wrapper<TokenWrapper>.self, from: response)
             return Token(key: responseToken.data.token, timestamp: Date.timeIntervalSinceReferenceDate)
         } catch {
-            print("\(error)")
         }
 
         return nil
@@ -544,7 +543,6 @@ final public class TheTVDBService {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            print(error)
         }
 
         return nil

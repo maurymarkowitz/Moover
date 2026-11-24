@@ -39,6 +39,12 @@
                                     <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                     <color key="gridColor" name="gridColor" catalog="System" colorSpace="catalog"/>
                                     <tableColumns>
+                                        <tableColumn identifier="statusColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="status-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title=""/>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="status-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="statusColumn" id="status-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
                                         <tableColumn identifier="nameColumn" editable="NO" width="262" minWidth="180" maxWidth="3000" id="8">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Filename">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
@@ -56,27 +62,20 @@
                                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                     <subviews>
                                                         <textField horizontalHuggingPriority="249" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="pjh-GC-aOA">
-                                                            <rect key="frame" x="29" y="2" width="225" height="16"/>
+                                                            <rect key="frame" x="7" y="2" width="247" height="16"/>
                                                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" sendsActionOnEndEditing="YES" title="Name" usesSingleLineMode="YES" id="srx-EJ-mK6">
                                                                 <font key="font" metaFont="system"/>
                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                                 <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                                             </textFieldCell>
                                                         </textField>
-                                                        <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="Xeb-eQ-90j">
-                                                            <rect key="frame" x="7" y="2" width="16" height="16"/>
-                                                            <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="EncodeComplete" id="uXb-c3-MQO"/>
-                                                        </imageView>
                                                     </subviews>
                                                     <constraints>
-                                                        <constraint firstItem="Xeb-eQ-90j" firstAttribute="centerY" secondItem="ofF-gY-wBR" secondAttribute="centerY" id="90b-BW-lff"/>
-                                                        <constraint firstItem="Xeb-eQ-90j" firstAttribute="leading" secondItem="ofF-gY-wBR" secondAttribute="leading" constant="7" id="G9p-cq-HKH"/>
-                                                        <constraint firstItem="pjh-GC-aOA" firstAttribute="leading" secondItem="Xeb-eQ-90j" secondAttribute="trailing" constant="8" symbolic="YES" id="ZBk-XN-nd9"/>
+                                                        <constraint firstItem="pjh-GC-aOA" firstAttribute="leading" secondItem="ofF-gY-wBR" secondAttribute="leading" constant="7" id="ZBk-XN-nd9"/>
                                                         <constraint firstAttribute="trailing" secondItem="pjh-GC-aOA" secondAttribute="trailing" constant="7" id="mX3-LL-ent"/>
                                                         <constraint firstItem="pjh-GC-aOA" firstAttribute="centerY" secondItem="ofF-gY-wBR" secondAttribute="centerY" id="odE-Gg-80F"/>
                                                     </constraints>
                                                     <connections>
-                                                        <outlet property="imageView" destination="Xeb-eQ-90j" id="Q6V-gj-mwY"/>
                                                         <outlet property="textField" destination="pjh-GC-aOA" id="PQK-Y7-IFu"/>
                                                     </connections>
                                                 </tableCellView>
@@ -128,6 +127,12 @@
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="metadataStatusColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="metadata-status-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title=""/>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="metadata-status-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="metadataStatusColumn" id="metadata-status-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
                                         <tableColumn identifier="mediaNameColumn" editable="NO" width="180" minWidth="120" maxWidth="3000" id="media-name-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Name">

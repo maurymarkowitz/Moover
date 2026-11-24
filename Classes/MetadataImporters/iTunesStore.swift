@@ -193,7 +193,6 @@ public struct iTunesStore: MetadataService {
             let result = try JSONDecoder().decode(type, from: data)
             return result
         } catch {
-            print("error: \(error)")
         }
 
         return nil

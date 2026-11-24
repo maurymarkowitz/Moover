@@ -168,7 +168,7 @@ private extension MetadataResult {
             self.remoteArtworks = Artwork.unique(artworks: self.remoteArtworks)
 
         default:
-            print(content.type)
+            break
         }
     }
 
@@ -517,7 +517,6 @@ public struct AppleTVv3: MetadataService {
             guard let data = URLSession.data(from: url) else { return nil }
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            print(error)
             return nil
         }
     }

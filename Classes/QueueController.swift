@@ -11,6 +11,29 @@ import MP42Foundation
 
 final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations, ArtworkSelectorControllerDelegate {
 
+    private enum MetadataLookupStatus {
+        case waiting
+        case parsing
+        case searching
+        case complete
+
+        var tooltip: String {
+            switch self {
+            case .waiting: return "Waiting to parse"
+            case .parsing: return "Parsing filename and file metadata"
+            case .searching: return "Searching providers and downloading metadata"
+            case .complete: return "Parsing and provider lookup complete"
+            }
+        }
+
+        var isActive: Bool {
+            switch self {
+            case .parsing, .searching: return true
+            case .waiting, .complete: return false
+            }
+        }
+    }
+
     static let shared = QueueController()
 
     private let queue: Queue
@@ -20,6 +43,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let toolbarDelegate = QueueToolbarDelegate()
     private var pendingFilenameIdentificationItems: [QueueItem] = []
     private var filenameIdentificationTask: Task<Void, Never>?
+    private var metadataLookupStatuses: [ObjectIdentifier: MetadataLookupStatus] = [:]
     private var artworkSearchSheet: NSWindow?
     private var artworkSearchItem: QueueItem?
     private var metadataEditorWindow: NSWindow?
@@ -97,6 +121,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "detailsReadinessColumn": "Metadata details readiness.",
             "artworkReadinessColumn": "Artwork readiness.",
             "formatColumn": "Choose whether this item is a TV show, movie, or video.",
+            "metadataStatusColumn": "Parsing and online metadata lookup status.",
             "mediaNameColumn": "TV show or movie name.",
             "yearColumn": "Release year from the filename identification results.",
             "seasonColumn": "Season number. Editable for TV shows.",
@@ -427,25 +452,64 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return item
     }
 
+    private func updateMetadataStatusCell(for item: QueueItem) {
+        let row = queue.index(of: item)
+        guard row >= 0,
+              let column = table.tableColumns.firstIndex(where: { $0.identifier == metadataStatusColumn }) else {
+            return
+        }
+        table.reloadData(
+            forRowIndexes: IndexSet(integer: row),
+            columnIndexes: IndexSet(integer: column)
+        )
+    }
+
     private func scheduleFilenameIdentification(for item: QueueItem) {
+        metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
+        updateMetadataStatusCell(for: item)
         pendingFilenameIdentificationItems.append(item)
         guard filenameIdentificationTask == nil else { return }
 
         filenameIdentificationTask = Task { [weak self] in
             guard let self else { return }
+            await Task.yield()
             while !pendingFilenameIdentificationItems.isEmpty {
-                let item = pendingFilenameIdentificationItems.removeFirst()
-                #if SB_SANDBOX
-                let fileToken = MP42SecurityAccessToken(object: item.fileURL as NSURL)
-                #endif
-                let results = await ParsedMediaMetadataCollectorPipeline.collect(from: item.fileURL)
-                item.setParsedMetadataResults(results)
-                self.verifyHighConfidenceAIMetadata(for: item, results: results)
-                let row = self.queue.index(of: item)
-                if row >= 0 && !item.isEditingMediaName {
-                    self.updateUI(indexes: IndexSet(integer: row))
+                let itemsToIdentify = pendingFilenameIdentificationItems
+                pendingFilenameIdentificationItems.removeAll()
+
+                let identifiedItems = await withTaskGroup(of: (Int, [ParsedMediaMetadata]).self) { group in
+                    for (index, item) in itemsToIdentify.enumerated() {
+                        let url = item.fileURL
+                        group.addTask {
+                            #if SB_SANDBOX
+                            let fileToken = MP42SecurityAccessToken(object: url as NSURL)
+                            #endif
+                            return (index, await ParsedMediaMetadataCollectorPipeline.collect(from: url))
+                        }
+                    }
+
+                    var results: [(Int, [ParsedMediaMetadata])] = []
+                    for await result in group {
+                        results.append(result)
+                    }
+                    return results
                 }
-                try? self.saveToDisk()
+
+                for (index, results) in identifiedItems.sorted(by: { $0.0 < $1.0 }) {
+                    let item = itemsToIdentify[index]
+                    item.setParsedMetadataResults(results)
+                    let hasHighConfidenceAIResult = results.contains {
+                        $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
+                    }
+                    metadataLookupStatuses[ObjectIdentifier(item)] = hasHighConfidenceAIResult ? .searching : .complete
+                    updateMetadataStatusCell(for: item)
+                    self.verifyHighConfidenceAIMetadata(for: item, results: results)
+                    let row = self.queue.index(of: item)
+                    if row >= 0 && !item.isEditingMediaName {
+                        self.updateUI(indexes: IndexSet(integer: row))
+                    }
+                    try? self.saveToDisk()
+                }
             }
             filenameIdentificationTask = nil
         }
@@ -542,6 +606,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
             item.setRemoteMetadataValidation(validation)
             DispatchQueue.main.async {
+                self.metadataLookupStatuses[ObjectIdentifier(item)] = .complete
+                self.updateMetadataStatusCell(for: item)
                 let row = self.queue.index(of: item)
                 if row >= 0 {
                     self.updateUI(indexes: IndexSet(integer: row))
@@ -1020,6 +1086,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return queue.count
     }
 
+    private let statusColumn = NSUserInterfaceItemIdentifier(rawValue: "statusColumn")
     private let nameColumn = NSUserInterfaceItemIdentifier(rawValue: "nameColumn")
     private let containerColumn = NSUserInterfaceItemIdentifier(rawValue: "containerColumn")
     private let videoColumn = NSUserInterfaceItemIdentifier(rawValue: "videoColumn")
@@ -1028,6 +1095,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let detailsReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "detailsReadinessColumn")
     private let artworkReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "artworkReadinessColumn")
     private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
+    private let metadataStatusColumn = NSUserInterfaceItemIdentifier(rawValue: "metadataStatusColumn")
     private let mediaNameColumn = NSUserInterfaceItemIdentifier(rawValue: "mediaNameColumn")
     private let yearColumn = NSUserInterfaceItemIdentifier(rawValue: "yearColumn")
     private let seasonColumn = NSUserInterfaceItemIdentifier(rawValue: "seasonColumn")
@@ -1039,26 +1107,110 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let mediaNameEditorIdentifier = NSUserInterfaceItemIdentifier(rawValue: "mediaNameEditor")
     private let mediaNameCandidatePopupIdentifier = NSUserInterfaceItemIdentifier(rawValue: "mediaNameCandidatePopup")
 
+    private func setStatusIndicatorImage(
+        _ imageView: NSImageView,
+        in cell: NSTableCellView,
+        image: NSImage?,
+        spins: Bool
+    ) {
+        imageView.image = image
+
+        let spinner: NSProgressIndicator
+        if let existingSpinner = cell.subviews.compactMap({ $0 as? NSProgressIndicator }).first {
+            spinner = existingSpinner
+        } else {
+            spinner = NSProgressIndicator(frame: .zero)
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.isIndeterminate = true
+            spinner.isDisplayedWhenStopped = false
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                spinner.widthAnchor.constraint(equalToConstant: 16),
+                spinner.heightAnchor.constraint(equalToConstant: 16)
+            ])
+        }
+
+        if spins {
+            imageView.isHidden = true
+            spinner.isHidden = false
+            spinner.startAnimation(nil)
+        } else {
+            spinner.stopAnimation(nil)
+            spinner.isHidden = true
+            imageView.isHidden = false
+        }
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if tableColumn?.identifier == statusColumn {
+            let item = queue.item(at: row)
+            guard let cell = tableView.makeView(withIdentifier: statusColumn, owner: self) as? NSTableCellView else {
+                return nil
+            }
+
+            let statusImage: NSImage?
+            let statusDescription: String
+            let isSpinning: Bool
+            switch item.status {
+            case .ready:
+                statusImage = docImg
+                statusDescription = "Idle"
+                isSpinning = false
+            case .editing:
+                statusImage = NSImage(named: "EncodeWorking")
+                statusDescription = "Reading"
+                isSpinning = true
+            case .working:
+                statusImage = NSImage(named: "EncodeWorking")
+                statusDescription = "Writing"
+                isSpinning = true
+            case .completed:
+                statusImage = NSImage(named: "EncodeComplete")
+                statusDescription = "Complete"
+                isSpinning = false
+            case .failed:
+                statusImage = NSImage(named: "EncodeCanceled")
+                statusDescription = "Failed"
+                isSpinning = false
+            case .cancelled:
+                statusImage = NSImage(named: "EncodeCanceled")
+                statusDescription = "Cancelled"
+                isSpinning = false
+            }
+
+            let indicator: NSImageView
+            if let existing = cell.subviews.compactMap({ $0 as? NSImageView }).first {
+                indicator = existing
+            } else {
+                indicator = NSImageView(frame: .zero)
+                cell.addSubview(indicator)
+            }
+            indicator.translatesAutoresizingMaskIntoConstraints = false
+            indicator.imageAlignment = .alignCenter
+            indicator.imageScaling = .scaleProportionallyDown
+            if !isSpinning { indicator.contentTintColor = nil }
+            setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: isSpinning)
+            indicator.toolTip = statusDescription
+            cell.toolTip = statusDescription
+            if !cell.constraints.contains(where: { $0.firstItem === indicator && $0.firstAttribute == .centerX }) {
+                NSLayoutConstraint.activate([
+                    indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    indicator.widthAnchor.constraint(equalToConstant: 16),
+                    indicator.heightAnchor.constraint(equalToConstant: 16)
+                ])
+            }
+            return cell
+        }
         if tableColumn?.identifier == nameColumn {
             let item = queue.item(at: row)
             let cell = tableView.makeView(withIdentifier: nameColumn, owner: self) as? NSTableCellView
             cell?.textField?.stringValue = item.fileURL.lastPathComponent
             cell?.toolTip = "Original filename: \(item.fileURL.lastPathComponent)"
-            switch item.status {
-            case .editing:
-                cell?.imageView?.image = NSImage(named: "EncodeWorking")
-            case .working:
-                cell?.imageView?.image = NSImage(named: "EncodeWorking")
-            case .completed:
-                cell?.imageView?.image = NSImage(named: "EncodeComplete")
-            case .failed:
-                cell?.imageView?.image = NSImage(named: "EncodeCanceled")
-            case .cancelled:
-                cell?.imageView?.image = NSImage(named: "EncodeCanceled")
-            case .ready:
-                cell?.imageView?.image = docImg
-            }
             return cell
         }
         if let columnIdentifier = tableColumn?.identifier,
@@ -1162,6 +1314,47 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 popup.isEnabled = true
                 popup.selectItem(withTag: item.format.rawValue)
                 popup.menu?.item(withTag: QueueItem.Format.video.rawValue)?.isEnabled = false
+            }
+            return cell
+        }
+        if tableColumn?.identifier == metadataStatusColumn {
+            guard let cell = tableView.makeView(withIdentifier: metadataStatusColumn, owner: self) as? NSTableCellView else {
+                return nil
+            }
+
+            let status = metadataLookupStatuses[ObjectIdentifier(queue.item(at: row))] ?? .waiting
+            let indicator: NSImageView
+            if let existing = cell.subviews.compactMap({ $0 as? NSImageView }).first {
+                indicator = existing
+            } else {
+                indicator = NSImageView(frame: .zero)
+                cell.addSubview(indicator)
+            }
+            indicator.translatesAutoresizingMaskIntoConstraints = false
+            indicator.imageAlignment = .alignCenter
+            indicator.imageScaling = .scaleProportionallyDown
+            let statusImage: NSImage?
+            switch status {
+            case .waiting:
+                statusImage = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+                indicator.contentTintColor = .secondaryLabelColor
+            case .parsing, .searching:
+                statusImage = NSImage(named: "EncodeWorking")
+                indicator.contentTintColor = nil
+            case .complete:
+                statusImage = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+                indicator.contentTintColor = .systemGreen
+            }
+            setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: status.isActive)
+            indicator.toolTip = status.tooltip
+            cell.toolTip = status.tooltip
+            if !cell.constraints.contains(where: { $0.firstItem === indicator && $0.firstAttribute == .centerX }) {
+                NSLayoutConstraint.activate([
+                    indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    indicator.widthAnchor.constraint(equalToConstant: 16),
+                    indicator.heightAnchor.constraint(equalToConstant: 16)
+                ])
             }
             return cell
         }

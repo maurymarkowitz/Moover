@@ -279,7 +279,7 @@ struct AppleIntelligenceMetadataCollector: MediaMetadataCollector {
     func collect(from url: URL) async -> [ParsedMediaMetadata] {
         guard #available(macOS 26.0, *),
               AppleIntelligenceFilenameParser.isAvailable,
-              let identification = try? await AppleIntelligenceFilenameParser.identify(pathOrFilename: url.path) else {
+              let identification = await AppleIntelligenceFilenameParser.identifyWithTimeout(pathOrFilename: url.path) else {
             return []
         }
 
@@ -324,16 +324,6 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
 
         guard let metadata else { return [] }
 
-        print("Embedded file metadata for \(url.lastPathComponent):")
-        if metadata.items.isEmpty {
-            print("  No embedded metadata items.")
-        } else {
-            for item in metadata.items {
-                let language = item.extendedLanguageTag.map { " [\($0)]" } ?? ""
-                print("  \(item.identifier)\(language) = \(Self.consoleValue(for: item))")
-            }
-        }
-
         let tvShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
             .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         let fileTitle = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
@@ -361,7 +351,6 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
         let episode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
             .first?.numberValue?.intValue
         guard title != nil || mediaType != .unknown || year != nil || season != nil || episode != nil else {
-            print("  No useful embedded media metadata found (the listed tags are technical or unrelated to identification).")
             return []
         }
 
@@ -375,31 +364,6 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
             confidence: title == nil ? .low : .high,
             collector: source
         )]
-    }
-
-    private static func consoleValue(for item: MP42MetadataItem) -> String {
-        if item.imageValue != nil {
-            return "<image>"
-        }
-        if let data = item.value as? Data {
-            return "<data: \(data.count) bytes>"
-        }
-        if let string = item.stringValue {
-            return String(reflecting: string)
-        }
-        if let number = item.numberValue {
-            return number.stringValue
-        }
-        if let date = item.dateValue {
-            return ISO8601DateFormatter().string(from: date)
-        }
-        if let values = item.arrayValue {
-            return "[" + values.map { String(describing: $0) }.joined(separator: ", ") + "]"
-        }
-        if let value = item.value {
-            return String(describing: value)
-        }
-        return "<no value>"
     }
 
     private static func year(in value: String) -> Int? {
@@ -421,10 +385,6 @@ enum ParsedMediaMetadataCollectorPipeline {
         var results: [ParsedMediaMetadata] = []
         for collector in collectors {
             let collectorResults = await collector.collect(from: url)
-            if collectorResults.isEmpty {
-                let outcome = collector.source == .embeddedFile ? "no useful media metadata" : "no match"
-                print("Metadata collector \(collector.source.displayName): \(outcome) for \(url.lastPathComponent)")
-            }
             results.append(contentsOf: collectorResults)
         }
 
@@ -451,21 +411,6 @@ enum ParsedMediaMetadataCollectorPipeline {
             }
             .map(\.element)
 
-        print("Metadata collector results for \(url.lastPathComponent):")
-        if rankedResults.isEmpty {
-            print("  No useful metadata candidates were found by any collector.")
-        }
-        for result in rankedResults {
-            let title = result.title ?? "(nil)"
-            let year = result.year.map(String.init) ?? "?"
-            let season = result.season.map(String.init) ?? "?"
-            let episode = result.episode.map(String.init) ?? "?"
-            print(
-                "  \(result.collector.displayName) [weight \(result.collector.trustWeight), \(result.confidence.rawValue)]: " +
-                "title=\(title) | type=\(result.mediaType.rawValue) | year=\(year) | " +
-                "season=\(season) | episode=\(episode)"
-            )
-        }
         return rankedResults
     }
 }
@@ -562,6 +507,30 @@ enum AppleIntelligenceFilenameParser {
         case invalidMediaType(String)
     }
 
+    /// Returns nil if Apple Intelligence fails or does not respond within 90 seconds.
+    static func identifyWithTimeout(
+        pathOrFilename: String,
+        timeout: Duration = .seconds(90)
+    ) async -> Identification? {
+        await withTaskGroup(of: Identification?.self) { group in
+            group.addTask {
+                try? await identify(pathOrFilename: pathOrFilename)
+            }
+            group.addTask {
+                do {
+                    try await Task.sleep(for: timeout)
+                } catch {
+                    return nil
+                }
+                return nil
+            }
+
+            let identification = await group.next() ?? nil
+            group.cancelAll()
+            return identification
+        }
+    }
+
     static func identify(pathOrFilename: String) async throws -> Identification {
         let model = SystemLanguageModel.default
         guard case .available = model.availability else {
@@ -597,21 +566,24 @@ enum AppleIntelligenceFilenameParser {
             options: GenerationOptions(maximumResponseTokens: 200)
         )
         let output = response.content
-        print("Apple Intelligence raw result for \(context.mediaFilename):")
-        for (index, candidate) in output.candidates.enumerated() {
-            print(
-                "  Candidate \(index + 1): title=\(candidate.title ?? "(nil)") | " +
-                "type=\(candidate.mediaType ?? "(nil)") | " +
-                "year=\(candidate.year ?? "(nil)") | " +
-                "season=\(candidate.season ?? "(nil)") | " +
-                "episode=\(candidate.episode ?? "(nil)") | " +
-                "confidence=\(candidate.confidence ?? "(nil)")"
-            )
+        let identification = makeIdentification(
+            candidates: output.candidates,
+            mediaFilename: context.mediaFilename,
+            documentSummary: output.documentSummary
+        )
+        guard !identification.candidates.isEmpty else {
+            throw IdentificationError.invalidMediaType("No valid search candidates")
         }
-        print("  Document summary: \(output.documentSummary ?? "(nil)")")
+        return identification
+    }
 
-        let filenameEpisodeNumbers = episodeNumbers(in: context.mediaFilename)
-        let candidates = output.candidates.compactMap { candidate -> Candidate? in
+    private static func makeIdentification(
+        candidates candidateOutputs: [CandidateOutput],
+        mediaFilename: String,
+        documentSummary: String?
+    ) -> Identification {
+        let filenameEpisodeNumbers = episodeNumbers(in: mediaFilename)
+        let candidates = candidateOutputs.compactMap { candidate -> Candidate? in
             guard let title = candidate.title?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !title.isEmpty,
                   let mediaTypeValue = candidate.mediaType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -634,13 +606,9 @@ enum AppleIntelligenceFilenameParser {
             return seenCandidates.insert(key).inserted
         }
 
-        guard !rankedUniqueCandidates.isEmpty else {
-            throw IdentificationError.invalidMediaType("No valid search candidates")
-        }
-
         return Identification(
             candidates: rankedUniqueCandidates,
-            documentSummary: output.documentSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            documentSummary: documentSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         )
     }
 

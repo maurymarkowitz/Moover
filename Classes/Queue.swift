@@ -58,7 +58,10 @@ final class Queue {
             items = []
         }
 
-        items.filter { $0.status == .working } .forEach { $0.status = .failed }
+        // A queue write may preserve transient UI state if the app exits while an editor is open.
+        // Editor windows are not restored with the queue, so those items should return to idle.
+        items.filter { $0.status == .editing }.forEach { $0.status = .ready }
+        items.filter { $0.status == .working }.forEach { $0.status = .failed }
     }
 
     func saveToDisk() throws {
