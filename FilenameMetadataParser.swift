@@ -99,6 +99,22 @@ struct ParsedMediaMetadata: Hashable, Sendable {
         return mediaType != .unknown
     }
 
+    /// Embedded metadata is complete enough to trust when it identifies both the
+    /// media kind and its required title and episode/year fields.
+    var isCompleteEmbeddedMediaMetadata: Bool {
+        guard collector == .embeddedFile,
+              isSelectableCandidate,
+              confidence == .high else { return false }
+        switch mediaType {
+        case .movie:
+            return year != nil
+        case .tv:
+            return season != nil && episode != nil
+        case .unknown:
+            return false
+        }
+    }
+
     var menuTitle: String {
         var details = title ?? "No title"
         if let year {
@@ -328,8 +344,6 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
             .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         let fileTitle = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
             .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = tvShow.flatMap { $0.isEmpty ? nil : $0 } ?? fileTitle.flatMap { $0.isEmpty ? nil : $0 }
-
         let mediaKindValue = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
             .first?.numberValue?.intValue
         let mediaKind = mediaKindValue.flatMap(MediaKind.init(rawValue:))
@@ -340,6 +354,16 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
             mediaType = .movie
         } else {
             mediaType = .unknown
+        }
+
+        let title: String?
+        switch mediaType {
+        case .tv:
+            title = tvShow.flatMap { $0.isEmpty ? nil : $0 }
+        case .movie:
+            title = fileTitle.flatMap { $0.isEmpty ? nil : $0 }
+        case .unknown:
+            title = tvShow.flatMap { $0.isEmpty ? nil : $0 } ?? fileTitle.flatMap { $0.isEmpty ? nil : $0 }
         }
 
         let releaseDate = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).first
@@ -361,7 +385,7 @@ struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
             year: year,
             season: season,
             episode: episode,
-            confidence: title == nil ? .low : .high,
+            confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow) ? .low : .high,
             collector: source
         )]
     }
@@ -382,11 +406,17 @@ enum ParsedMediaMetadataCollectorPipeline {
     ]
 
     static func collect(from url: URL) async -> [ParsedMediaMetadata] {
+        let embeddedResults = await EmbeddedFileMetadataCollector().collect(from: url)
+        if embeddedResults.contains(where: \.isCompleteEmbeddedMediaMetadata) {
+            return embeddedResults
+        }
+
         var results: [ParsedMediaMetadata] = []
-        for collector in collectors {
+        for collector in collectors where collector.source != .embeddedFile {
             let collectorResults = await collector.collect(from: url)
             results.append(contentsOf: collectorResults)
         }
+        results.append(contentsOf: embeddedResults)
 
         let filename = url.deletingPathExtension().lastPathComponent
         let hasHighConfidenceAIResult = results.contains {

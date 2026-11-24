@@ -747,7 +747,7 @@ import MP42Foundation
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
         if let validation { return validation.detailsReadiness }
-        return existingMetadataAnalysis().hasDetails ? .ready : .unknown
+        return existingMetadataAnalysis().hasDetails ? .unchanged : .unknown
     }
 
     var detailsReadinessTooltip: String {
@@ -755,7 +755,7 @@ import MP42Foundation
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
         if let validation { return validation.detailsTooltip }
-        return detailsReadiness == .ready
+        return detailsReadiness == .unchanged || detailsReadiness == .ready
             ? "Metadata details are present.\nAction: No change is required unless you want to edit them."
             : "Metadata details are missing.\nAction: Select a match or enter the title and episode details."
     }
@@ -765,7 +765,7 @@ import MP42Foundation
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
         if let validation { return validation.artworkReadiness }
-        return existingMetadataAnalysis().hasArtwork ? .ready : .unknown
+        return existingMetadataAnalysis().hasArtwork ? .unchanged : .unknown
     }
 
     var artworkReadinessTooltip: String {
@@ -773,7 +773,7 @@ import MP42Foundation
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
         if let validation { return validation.artworkTooltip }
-        return artworkReadiness == .ready
+        return artworkReadiness == .unchanged || artworkReadiness == .ready
             ? "Artwork is present.\nAction: No change is required unless you want to replace it."
             : "Artwork is missing.\nAction: Find or add artwork."
     }
@@ -795,6 +795,12 @@ import MP42Foundation
         remoteMetadataValidationLock.unlock()
     }
 
+    func clearRemoteMetadataValidation() {
+        remoteMetadataValidationLock.lock()
+        remoteMetadataValidation = nil
+        remoteMetadataValidationLock.unlock()
+    }
+
     private func existingMetadataAnalysis() -> ExistingMetadataAnalysis {
         existingMetadataAnalysisLock.lock()
         defer { existingMetadataAnalysisLock.unlock() }
@@ -813,8 +819,28 @@ import MP42Foundation
                 .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let hasTVShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
                 .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let mediaKind = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
+                .first?.numberValue?.intValue
+            let hasYear = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).contains { item in
+                if item.dateValue != nil { return true }
+                guard let value = item.stringValue else { return false }
+                return value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) != nil
+            }
+            let hasSeason = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason)
+                .contains { $0.numberValue != nil }
+            let hasEpisode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
+                .contains { $0.numberValue != nil }
+            let hasCompleteDetails: Bool
+            switch mediaKind {
+            case MediaKind.movie.rawValue:
+                hasCompleteDetails = hasName && hasYear
+            case MediaKind.tvShow.rawValue:
+                hasCompleteDetails = hasTVShow && hasSeason && hasEpisode
+            default:
+                hasCompleteDetails = false
+            }
             let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
-            return ExistingMetadataAnalysis(hasDetails: hasName || hasTVShow, hasArtwork: hasArtwork)
+            return ExistingMetadataAnalysis(hasDetails: hasCompleteDetails, hasArtwork: hasArtwork)
         }
 
         if let mp4File {

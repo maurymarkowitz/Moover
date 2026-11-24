@@ -466,7 +466,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private func scheduleFilenameIdentification(for item: QueueItem) {
         metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
+        item.setRemoteMetadataValidation(QueueItem.RemoteMetadataValidation(
+            detailsReadiness: .unknown,
+            detailsTooltip: "Checking metadata against online sources.\nAction: Wait for the lookup to finish.",
+            artworkReadiness: .unknown,
+            artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
+        ))
         updateMetadataStatusCell(for: item)
+        let row = queue.index(of: item)
+        if row >= 0 {
+            updateUI(indexes: IndexSet(integer: row))
+        }
         pendingFilenameIdentificationItems.append(item)
         guard filenameIdentificationTask == nil else { return }
 
@@ -501,6 +511,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     let hasHighConfidenceAIResult = results.contains {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
                     }
+                    if !hasHighConfidenceAIResult {
+                        item.clearRemoteMetadataValidation()
+                    }
                     metadataLookupStatuses[ObjectIdentifier(item)] = hasHighConfidenceAIResult ? .searching : .complete
                     updateMetadataStatusCell(for: item)
                     self.verifyHighConfidenceAIMetadata(for: item, results: results)
@@ -520,6 +533,21 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
         }
         guard !candidates.isEmpty else { return }
+
+        let pendingValidation = QueueItem.RemoteMetadataValidation(
+            detailsReadiness: .unknown,
+            detailsTooltip: "Checking metadata against online sources.\nAction: Wait for the lookup to finish.",
+            artworkReadiness: .unknown,
+            artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
+        )
+        item.setRemoteMetadataValidation(pendingValidation)
+        DispatchQueue.main.async { [weak self, weak item] in
+            guard let self, let item else { return }
+            let row = self.queue.index(of: item)
+            if row >= 0 {
+                self.updateUI(indexes: IndexSet(integer: row))
+            }
+        }
 
         let movieProvider = prefs.movieProvider
         let movieLanguage = prefs.movieProviderLanguage
