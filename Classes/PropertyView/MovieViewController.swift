@@ -30,6 +30,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     private var file: MP42File?
     private let metadataOnly: Bool
+    private(set) var hasMetadataChanges = false
 
     // Metadata tab
     private var tags: [MP42MetadataItem]
@@ -213,6 +214,8 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     private func add(metadataItems items: [MP42MetadataItem]) {
+        guard !items.isEmpty else { return }
+        hasMetadataChanges = true
         for item in items {
             metadata.addItem(item)
             rowHeights[item.identifier] = nil
@@ -222,6 +225,8 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     private func remove(metadataItems items: [MP42MetadataItem]) {
+        guard !items.isEmpty else { return }
+        hasMetadataChanges = true
         for item in items {
             metadata.removeItem(item)
         }
@@ -235,6 +240,15 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     private func replace(metadataItem item: MP42MetadataItem, withItem newItem: MP42MetadataItem) {
+        if item.identifier == newItem.identifier,
+           item.dataType == newItem.dataType,
+           let oldValue = item.value as? NSObject,
+           let newValue = newItem.value as? NSObject,
+           oldValue.isEqual(newValue) {
+            return
+        }
+
+        hasMetadataChanges = true
         metadata.removeItem(item)
         metadata.addItem(newItem)
 

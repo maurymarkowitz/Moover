@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		1DDD582D0DA1D0D100B32029 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 1DDD582A0DA1D0D100B32029 /* MainMenu.xib */; };
 		4AFFB6D22DF751110099E229 /* Moover.sdef in Resources */ = {isa = PBXBuildFile; fileRef = 4AFFB6D12DF751110099E229 /* Moover.sdef */; };
-		55EC8EE530B1DBE4007CBE34 /* FilenameMetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55EC8EE430B1DBE4007CBE34 /* FilenameMetadataParser.swift */; };
+		558295D630B712E500305248 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 558295D530B712E500305248 /* README.md */; };
 		61CEC0CE1E7569E4000FECC1 /* MultiSelectView.xib in Resources */ = {isa = PBXBuildFile; fileRef = 61CEC0CC1E7569E4000FECC1 /* MultiSelectView.xib */; };
 		8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 2A37F4B9FDCFA73011CA2CEA /* Credits.rtf */; };
 		8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165FFE840EACC02AAC07 /* InfoPlist.strings */; };
@@ -198,7 +198,7 @@
 		1058C7A7FEA54F5311CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		2A37F4C5FDCFA73011CA2CEA /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = /System/Library/Frameworks/Foundation.framework; sourceTree = "<absolute>"; };
 		4AFFB6D12DF751110099E229 /* Moover.sdef */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Moover.sdef; sourceTree = "<group>"; };
-		55EC8EE430B1DBE4007CBE34 /* FilenameMetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameMetadataParser.swift; sourceTree = "<group>"; };
+		558295D530B712E500305248 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		610362271E76D66A000DAE60 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = Classes/PropertyView/it.lproj/MultiSelectView.strings; sourceTree = "<group>"; };
 		61CEC0CD1E7569E4000FECC1 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Classes/PropertyView/Base.lproj/MultiSelectView.xib; sourceTree = "<group>"; };
 		8D15AC360486D014006FF6A4 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -519,6 +519,8 @@
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		554B886B30AF344400589E37 /* Plans 2 */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "Plans 2"; sourceTree = "<group>"; };
+		558295E130B889EC00305248 /* Parsers */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Parsers; sourceTree = "<group>"; };
+		558295E230B88AA400305248 /* Documentation */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Documentation; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -557,6 +559,7 @@
 		2A37F4AAFDCFA73011CA2CEA /* MP4Sub */ = {
 			isa = PBXGroup;
 			children = (
+				558295D530B712E500305248 /* README.md */,
 				4AFFB6D12DF751110099E229 /* Moover.sdef */,
 				A9B4EE4E1643EBF3009AF6BC /* Moover.entitlements */,
 				2A37F4ABFDCFA73011CA2CEA /* Classes */,
@@ -565,6 +568,7 @@
 				2A37F4C3FDCFA73011CA2CEA /* Frameworks */,
 				19C28FB0FE9D524F11CA2CBB /* Products */,
 				554B886B30AF344400589E37 /* Plans 2 */,
+				558295E230B88AA400305248 /* Documentation */,
 			);
 			name = MP4Sub;
 			sourceTree = "<group>";
@@ -584,6 +588,7 @@
 				A947218D1D49D9F700858DD8 /* Preferences */,
 				CD71FF1A12F1C46900F0A98D /* MetadataImporters */,
 				A95688AC1B91B35A004456A6 /* Activity Log */,
+				558295E130B889EC00305248 /* Parsers */,
 			);
 			name = Classes;
 			sourceTree = "<group>";
@@ -799,7 +804,6 @@
 				A9433A8C1F2F5C3600BB38CA /* ChapterResult.swift */,
 				A9433A901F2F5D8A00BB38CA /* ChapterDB.swift */,
 				A92AD0151F3482350082892E /* NetworkUtilities.swift */,
-				55EC8EE430B1DBE4007CBE34 /* FilenameMetadataParser.swift */,
 			);
 			name = MetadataImporters;
 			sourceTree = "<group>";
@@ -824,6 +828,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				554B886B30AF344400589E37 /* Plans 2 */,
+				558295E130B889EC00305248 /* Parsers */,
+				558295E230B88AA400305248 /* Documentation */,
 			);
 			name = Moover;
 			packageProductDependencies = (
@@ -919,6 +925,7 @@
 				8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */,
 				A9ECA05A2029A10F00D5F30C /* TracksViewController.xib in Resources */,
 				A9AB486717F0AEFD000AA72E /* SoundView.xib in Resources */,
+				558295D630B712E500305248 /* README.md in Resources */,
 				A9F5820C1DCC861F005F3E92 /* Assets.xcassets in Resources */,
 				8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */,
 				A93105391F9758EC00605146 /* FileImportController.xib in Resources */,
@@ -995,7 +1002,6 @@
 				A9915AC31F4B293B003C57D1 /* PresetManager.swift in Sources */,
 				A90BC5E31F3A139700F9F3F3 /* MetadataResult.swift in Sources */,
 				A99189CD1F2F87EC00623ED7 /* ChapterImporter.swift in Sources */,
-				55EC8EE530B1DBE4007CBE34 /* FilenameMetadataParser.swift in Sources */,
 				A99D23212029CD32002E7F27 /* PrefsWindow.swift in Sources */,
 				A9915ABF1F4B26CF003C57D1 /* MetadataPreset.swift in Sources */,
 				A956C1E4202F1B170050C5E2 /* Document.swift in Sources */,

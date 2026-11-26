@@ -271,7 +271,8 @@ extension MP42File {
             return MetadataSearchTerms.movie(title: title)
         }
         else if let url = firstSourceURL ?? fallbackURL {
-            let parsed = FilenameMetadataParser.parse(url.deletingPathExtension().lastPathComponent, contextURL: url)
+            let candidates = MetadataParser.parseCandidates(url.deletingPathExtension().lastPathComponent, contextURL: url)
+            let parsed = MetadataParser.bestSearchTerms(from: candidates)
 
             switch parsed {
             case .none:

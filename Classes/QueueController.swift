@@ -16,20 +16,22 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         case parsing
         case searching
         case complete
+        case needsReview
 
         var tooltip: String {
             switch self {
             case .waiting: return "Waiting to parse"
-            case .parsing: return "Parsing filename and file metadata"
-            case .searching: return "Searching providers and downloading metadata"
-            case .complete: return "Parsing and provider lookup complete"
+            case .parsing: return "Parsing filename"
+            case .searching: return "Downloading metadata"
+            case .complete: return "Successful lookup"
+            case .needsReview: return "No match; review the title and details"
             }
         }
 
         var isActive: Bool {
             switch self {
             case .parsing, .searching: return true
-            case .waiting, .complete: return false
+            case .waiting, .complete, .needsReview: return false
             }
         }
     }
@@ -120,7 +122,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "textColumn": "Subtitle and text track format. A black ring means no text track is present.",
             "detailsReadinessColumn": "Metadata details readiness.",
             "artworkReadinessColumn": "Artwork readiness.",
-            "formatColumn": "Choose whether this item is a TV show, movie, or video.",
+            "formatColumn": "Media type: TV, Movie, or Video.",
             "metadataStatusColumn": "Parsing and online metadata lookup status.",
             "mediaNameColumn": "TV show or movie name.",
             "yearColumn": "Release year from the filename identification results.",
@@ -216,14 +218,20 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             self.presentError(error)
         }
 
-        // Update the UI and reload parser candidates for any restored queue rows.
-        updateUI()
+        // Start every restored row with neutral readiness indicators. Active rows
+        // will reveal their current analysis after their startup scan completes.
+        for index in 0..<queue.count {
+            let item = queue.item(at: index)
+            item.beginReadinessIndicatorCheck()
+            scheduleFileReadinessAnalysis(for: item)
+        }
         for index in 0..<queue.count {
             let item = queue.item(at: index)
             if item.status != .completed {
                 scheduleFilenameIdentification(for: item)
             }
         }
+        updateUI()
         removeCompletedItems(self)
     }
 
@@ -232,13 +240,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
               closedWindow === metadataEditorWindow else { return }
         let item = metadataEditorItem
         let originalStatus = metadataEditorOriginalStatus
+        let metadataWasChanged = (metadataEditorWindow?.contentViewController as? MovieViewController)?.hasMetadataChanges ?? false
         metadataEditorWindow = nil
         metadataEditorItem = nil
         metadataEditorOriginalStatus = nil
 
         DispatchQueue.main.async { [weak self, weak item] in
             guard let self, let item else { return }
-            item.markMetadataAsManuallyEdited()
+            if metadataWasChanged {
+                item.markMetadataAsManuallyEdited()
+            }
             if let originalStatus {
                 item.status = originalStatus
             }
@@ -397,7 +408,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let destURL = destination(for: url)
         let item = QueueItem(fileURL: url, destination: destURL)
-        item.setParsedMetadataResults(FilenameMetadataParser.classicResults(for: url))
+        item.beginReadinessIndicatorCheck()
+        scheduleFileReadinessAnalysis(for: item)
+        item.setParsedMetadataResults(SublerFilenameParser.parse(from: url))
         scheduleFilenameIdentification(for: item)
 
         if prefs.clearExistingMetadata {
@@ -464,6 +477,20 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         )
     }
 
+    private func scheduleFileReadinessAnalysis(for item: QueueItem) {
+        DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
+            guard let item else { return }
+            item.analyzeFileReadinessForStartup()
+            DispatchQueue.main.async { [weak self, weak item] in
+                guard let self, let item else { return }
+                let row = self.queue.index(of: item)
+                if row >= 0 {
+                    self.updateUI(indexes: IndexSet(integer: row))
+                }
+            }
+        }
+    }
+
     private func scheduleFilenameIdentification(for item: QueueItem) {
         metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
         item.setRemoteMetadataValidation(QueueItem.RemoteMetadataValidation(
@@ -490,11 +517,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 let identifiedItems = await withTaskGroup(of: (Int, [ParsedMediaMetadata]).self) { group in
                     for (index, item) in itemsToIdentify.enumerated() {
                         let url = item.fileURL
+                        let isFirstQueueItem = queue.index(of: item) == 0
                         group.addTask {
                             #if SB_SANDBOX
                             let fileToken = MP42SecurityAccessToken(object: url as NSURL)
                             #endif
-                            return (index, await ParsedMediaMetadataCollectorPipeline.collect(from: url))
+                            let results = isFirstQueueItem
+                                ? await MetadataParser.collectAllForDiagnostics(from: url)
+                                : await MetadataParser.collect(from: url)
+                            return (index, results)
                         }
                     }
 
@@ -507,6 +538,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 for (index, results) in identifiedItems.sorted(by: { $0.0 < $1.0 }) {
                     let item = itemsToIdentify[index]
+                    if queue.index(of: item) == 0 {
+                        print("All parser results for first queue item (\(item.fileURL.lastPathComponent)):")
+                        dump(results)
+                    }
                     item.setParsedMetadataResults(results)
                     let hasHighConfidenceAIResult = results.contains {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
@@ -514,6 +549,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     if !hasHighConfidenceAIResult {
                         item.clearRemoteMetadataValidation()
                     }
+                    item.finishMetadataReadinessIndicatorCheck()
                     metadataLookupStatuses[ObjectIdentifier(item)] = hasHighConfidenceAIResult ? .searching : .complete
                     updateMetadataStatusCell(for: item)
                     self.verifyHighConfidenceAIMetadata(for: item, results: results)
@@ -532,7 +568,50 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let candidates = results.filter {
             $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
         }
+        lookupMetadataCandidates(for: item, candidates: candidates, isManualLookup: false)
+    }
+
+    private func scheduleManualMetadataLookup(for item: QueueItem) {
+        let row = queue.index(of: item)
+        guard let candidate = item.manualMetadataCandidate,
+              let title = candidate.title,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            metadataLookupStatuses[ObjectIdentifier(item)] = .waiting
+            updateMetadataStatusCell(for: item)
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+            return
+        }
+
+        let requiredFieldsArePresent: Bool
+        switch candidate.mediaType {
+        case .movie:
+            requiredFieldsArePresent = true
+        case .tv:
+            requiredFieldsArePresent = candidate.season != nil && candidate.episode != nil
+        case .unknown:
+            requiredFieldsArePresent = false
+        }
+
+        guard requiredFieldsArePresent else {
+            metadataLookupStatuses[ObjectIdentifier(item)] = .waiting
+            updateMetadataStatusCell(for: item)
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+            return
+        }
+
+        metadataLookupStatuses[ObjectIdentifier(item)] = .searching
+        updateMetadataStatusCell(for: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        lookupMetadataCandidates(for: item, candidates: [candidate], isManualLookup: true)
+    }
+
+    private func lookupMetadataCandidates(
+        for item: QueueItem,
+        candidates: [ParsedMediaMetadata],
+        isManualLookup: Bool
+    ) {
         guard !candidates.isEmpty else { return }
+        item.clearFetchedMetadataForEditor()
 
         let pendingValidation = QueueItem.RemoteMetadataValidation(
             detailsReadiness: .unknown,
@@ -540,7 +619,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             artworkReadiness: .unknown,
             artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
         )
-        item.setRemoteMetadataValidation(pendingValidation)
+        item.setRemoteMetadataValidation(pendingValidation, forManualNameChange: isManualLookup)
         DispatchQueue.main.async { [weak self, weak item] in
             guard let self, let item else { return }
             let row = self.queue.index(of: item)
@@ -560,6 +639,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             var artworkLines: [String] = []
             var detailsMatch = true
             var everyCandidateHasArtwork = true
+            var selectedFetchedMetadata: (candidate: ParsedMediaMetadata, metadata: MP42Metadata)?
 
             for candidate in candidates {
                 let provider = candidate.mediaType == .movie ? movieProvider : tvProvider
@@ -603,6 +683,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 var loadedResult = found
                 _ = search.loadAdditionalMetadata(found) { loadedResult = $0 }.run()
 
+                if candidate == item.selectedParsedMetadataResult {
+                    let map = loadedResult.mediaKind == .movie
+                        ? MetadataPrefs.movieResultMap
+                        : MetadataPrefs.tvShowResultMap
+                    selectedFetchedMetadata = (
+                        candidate,
+                        loadedResult.mappedMetadata(to: map, keepEmptyKeys: MetadataPrefs.keepEmptyAnnotations)
+                    )
+                }
+
                 let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
                 if issues.isEmpty {
                     detailLines.append("\(source) matches “\(candidate.title ?? "unknown title")”.")
@@ -632,9 +722,33 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     .joined(separator: "\n")
             )
 
-            item.setRemoteMetadataValidation(validation)
+            if isManualLookup {
+                guard item.manualMetadataCandidate == candidates.first else { return }
+            } else if item.manualMetadataCandidate != nil {
+                return
+            }
+            let metadataToCache: MP42Metadata?
+            if let selectedFetchedMetadata,
+               selectedFetchedMetadata.candidate == item.selectedParsedMetadataResult {
+                metadataToCache = selectedFetchedMetadata.metadata
+            } else {
+                metadataToCache = nil
+            }
+            item.setRemoteMetadataValidation(validation, forManualNameChange: isManualLookup)
             DispatchQueue.main.async {
-                self.metadataLookupStatuses[ObjectIdentifier(item)] = .complete
+                if isManualLookup, item.manualMetadataCandidate != candidates.first { return }
+                if !isManualLookup, item.manualMetadataCandidate != nil { return }
+                if let metadataToCache {
+                    item.cacheFetchedMetadataForEditor(metadataToCache)
+                    if self.metadataEditorItem === item,
+                       let file = item.mp4File,
+                       let editor = self.metadataEditorWindow?.contentViewController as? MovieViewController,
+                       let fetchedMetadata = item.takeFetchedMetadataForEditor() {
+                        file.metadata.merge(fetchedMetadata, overwrite: MetadataPrefs.overwriteExistingAnnotations)
+                        editor.metadata = file.metadata
+                    }
+                }
+                self.metadataLookupStatuses[ObjectIdentifier(item)] = detailsMatch ? .complete : .needsReview
                 self.updateMetadataStatusCell(for: item)
                 let row = self.queue.index(of: item)
                 if row >= 0 {
@@ -1322,10 +1436,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     popup = existingPopup
                 } else {
                     popup = NSPopUpButton(frame: .zero, pullsDown: false)
+                    popup.addItem(withTitle: "-")
+                    popup.lastItem?.tag = -1
+                    popup.lastItem?.isEnabled = false
                     popup.addItems(withTitles: ["TV", "Movie", "Video"])
-                    popup.menu?.items.enumerated().forEach { index, menuItem in
-                        menuItem.tag = index
-                    }
+                    popup.item(withTitle: "TV")?.tag = QueueItem.Format.tv.rawValue
+                    popup.item(withTitle: "Movie")?.tag = QueueItem.Format.movie.rawValue
+                    popup.item(withTitle: "Video")?.tag = QueueItem.Format.video.rawValue
+                    popup.autoenablesItems = false
                     popup.target = self
                     popup.action = #selector(changeFormat(_:))
                     popup.translatesAutoresizingMaskIntoConstraints = false
@@ -1333,15 +1451,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     NSLayoutConstraint.activate([
                         popup.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
                         popup.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                        popup.widthAnchor.constraint(equalToConstant: 88)
+                        popup.widthAnchor.constraint(equalToConstant: 65)
                     ])
                 }
                 popup.tag = row
-                popup.toolTip = "Select whether this item is a TV show or movie. Video is not ready for the TV app."
+                popup.toolTip = "Select the media type: TV, Movie, or Video."
                 cell.toolTip = popup.toolTip
                 popup.isEnabled = true
-                popup.selectItem(withTag: item.format.rawValue)
-                popup.menu?.item(withTag: QueueItem.Format.video.rawValue)?.isEnabled = false
+                if item.hasFormat {
+                    popup.selectItem(withTag: item.format.rawValue)
+                } else {
+                    popup.selectItem(withTag: -1)
+                }
             }
             return cell
         }
@@ -1372,6 +1493,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case .complete:
                 statusImage = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
                 indicator.contentTintColor = .systemGreen
+            case .needsReview:
+                statusImage = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil)
+                indicator.contentTintColor = .systemOrange
             }
             setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: status.isActive)
             indicator.toolTip = status.tooltip
@@ -1460,7 +1584,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         popup.select(nil)
 
         if !item.hasHighConfidenceParsedMetadata {
-            let placeholder = NSMenuItem(title: "No good match — select one", action: nil, keyEquivalent: "")
+            let placeholder = NSMenuItem(title: "None", action: nil, keyEquivalent: "")
             placeholder.tag = -1
             placeholder.isEnabled = false
             popup.menu?.addItem(placeholder)
@@ -1505,24 +1629,29 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         switch sender.selectedTag() {
         case -2:
-            item.beginMediaNameEditing()
-            updateUI(indexes: IndexSet(integer: sender.tag))
-            DispatchQueue.main.async { [weak self] in
-                guard let self,
-                      let column = self.table.tableColumns.firstIndex(where: { $0.identifier == self.mediaNameColumn }),
-                      let cell = self.table.view(atColumn: column, row: sender.tag, makeIfNecessary: true) as? NSTableCellView,
-                      let editor = cell.subviews.compactMap({ $0 as? NSTextField })
-                        .first(where: { $0.identifier == self.mediaNameEditorIdentifier }) else {
-                    return
-                }
-                self.window?.makeFirstResponder(editor)
-            }
+            beginEditingMediaName(for: sender.tag)
         case -1:
             return
         default:
             item.selectParsedMetadataResult(at: sender.selectedTag())
             updateUI(indexes: IndexSet(integer: sender.tag))
             try? saveToDisk()
+        }
+    }
+
+    private func beginEditingMediaName(for row: Int) {
+        guard row >= 0, row < queue.count else { return }
+        queue.item(at: row).beginMediaNameEditing()
+        updateUI(indexes: IndexSet(integer: row))
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  let column = self.table.tableColumns.firstIndex(where: { $0.identifier == self.mediaNameColumn }),
+                  let cell = self.table.view(atColumn: column, row: row, makeIfNecessary: true) as? NSTableCellView,
+                  let editor = cell.subviews.compactMap({ $0 as? NSTextField })
+                    .first(where: { $0.identifier == self.mediaNameEditorIdentifier }) else {
+                return
+            }
+            self.window?.makeFirstResponder(editor)
         }
     }
 
@@ -1597,7 +1726,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         if editor.identifier == mediaNameEditorIdentifier {
             let item = queue.item(at: editor.tag)
-            item.finishMediaNameEditing(with: editor.stringValue)
+            if item.finishMediaNameEditing(with: editor.stringValue) {
+                scheduleManualMetadataLookup(for: item)
+            }
             updateUI(indexes: IndexSet(integer: editor.tag))
             try? saveToDisk()
             return
@@ -1611,6 +1742,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         item.markMetadataAsManuallyEdited()
         if editor.identifier == yearEditorIdentifier {
             item.yearNumber = number
+            item.refreshManualMetadataCandidate()
+            scheduleManualMetadataLookup(for: item)
             updateUI(indexes: IndexSet(integer: editor.tag))
             try? saveToDisk()
             return
@@ -1625,6 +1758,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         }
 
+        item.refreshManualMetadataCandidate()
+        scheduleManualMetadataLookup(for: item)
+        updateUI(indexes: IndexSet(integer: editor.tag))
         try? saveToDisk()
     }
 
@@ -1634,6 +1770,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let item = queue.item(at: sender.tag)
         item.setFormatManually(format)
+        scheduleManualMetadataLookup(for: item)
         updateUI(indexes: IndexSet(integer: sender.tag))
         try? saveToDisk()
     }
@@ -1674,6 +1811,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let item = queue.item(at: row)
         switch table.tableColumns[column].identifier {
+        case mediaNameColumn:
+            beginEditingMediaName(for: row)
         case detailsReadinessColumn:
             showMetadataPane(for: item)
         case artworkReadinessColumn:
@@ -1788,6 +1927,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     guard self.metadataEditorItem === item,
                           let file = item.mp4File,
                           let editorWindow = self.metadataEditorWindow else { return }
+                    if let fetchedMetadata = item.takeFetchedMetadataForEditor() {
+                        file.metadata.merge(fetchedMetadata, overwrite: MetadataPrefs.overwriteExistingAnnotations)
+                    }
                     let metadataController = MovieViewController(mp4: file, metadata: file.metadata, metadataOnly: true)
                     editorWindow.contentViewController = metadataController
                     // Assigning a content view controller sizes the window to the nib's original 769×184 view.

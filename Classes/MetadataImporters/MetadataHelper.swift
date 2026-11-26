@@ -34,7 +34,11 @@ public enum MetadataSearchTerms {
 extension String {
 
     func parsedAsFilename() -> MetadataSearchTerms {
-        FilenameMetadataParser.parse(self)
+        MetadataParser.parse(self)
+    }
+
+    func parsedFilenameCandidates() -> [ParsedMediaMetadata] {
+        MetadataParser.parseCandidates(self)
     }
 
     func trimmingWhitespacesAndNewlinews() -> String {

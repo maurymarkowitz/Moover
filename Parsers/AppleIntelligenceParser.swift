@@ -1,20 +1,15 @@
-//
-//  FilenameMetadataParser.swift
-//  Moover
-//
-//  Keeps filename interpretation separate from metadata lookup and file handling.
-//
+// Apple Intelligence based media identification and local context collection.
+// The common ParsedMediaMetadata output type is defined in MetadataParser.swift.
 
 import Foundation
 import FoundationModels
-import MP42Foundation
 
 enum FilenameParserMode: Int {
     case classic = 0
     case appleIntelligence = 1
 
     static var appleIntelligenceAvailable: Bool {
-        if #available(macOS 26.0, *), AppleIntelligenceFilenameParser.isAvailable {
+        if #available(macOS 26.0, *), AppleIntelligenceParser.isAvailable {
             return true
         }
         return false
@@ -42,417 +37,48 @@ private final class LockedParserResult<Value>: @unchecked Sendable {
     }
 }
 
-enum MetadataCollectorSource: String, Hashable, Sendable {
-    case appleIntelligence
-    case classicFilename
-    case embeddedFile
-
-    var trustWeight: Int {
-        switch self {
-        case .appleIntelligence: return 300
-        case .classicFilename: return 200
-        case .embeddedFile: return 100
-        }
-    }
-
-    var displayName: String {
-        switch self {
-        case .appleIntelligence: return "Apple Intelligence"
-        case .classicFilename: return "Filename parser"
-        case .embeddedFile: return "Embedded file metadata"
-        }
-    }
-}
-
-struct ParsedMediaMetadata: Hashable, Sendable {
-    enum MediaType: String, Sendable {
-        case movie
-        case tv
-        case unknown
-    }
-
-    enum Confidence: String, Sendable {
-        case high
-        case medium
-        case low
-
-        var rank: Int {
-            switch self {
-            case .high: return 0
-            case .medium: return 1
-            case .low: return 2
-            }
-        }
-    }
-
-    let originalFilename: String
-    let title: String?
-    let mediaType: MediaType
-    let year: Int?
-    let season: Int?
-    let episode: Int?
-    let confidence: Confidence
-    let collector: MetadataCollectorSource
-
-    var isSelectableCandidate: Bool {
-        guard let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        return mediaType != .unknown
-    }
-
-    /// Embedded metadata is complete enough to trust when it identifies both the
-    /// media kind and its required title and episode/year fields.
-    var isCompleteEmbeddedMediaMetadata: Bool {
-        guard collector == .embeddedFile,
-              isSelectableCandidate,
-              confidence == .high else { return false }
-        switch mediaType {
-        case .movie:
-            return year != nil
-        case .tv:
-            return season != nil && episode != nil
-        case .unknown:
-            return false
-        }
-    }
-
-    var menuTitle: String {
-        var details = title ?? "No title"
-        if let year {
-            details += " · \(year)"
-        }
-        if let season, let episode {
-            details += String(format: " · S%02dE%02d", season, episode)
-        }
-        return "\(details) (\(collector.displayName), \(confidence.rawValue))"
-    }
-}
-
-protocol MediaMetadataCollector: Sendable {
-    var source: MetadataCollectorSource { get }
-    func collect(from url: URL) async -> [ParsedMediaMetadata]
-}
-
-enum FilenameMetadataParser {
-
-    static func classicResults(for url: URL) -> [ParsedMediaMetadata] {
-        let filename = url.deletingPathExtension().lastPathComponent
-        let originalFilename = url.lastPathComponent
-        switch parseWithClassicParser(filename) {
-        case .movie(let title):
-            return [ParsedMediaMetadata(
-                originalFilename: originalFilename,
-                title: title,
-                mediaType: .movie,
-                year: nil,
-                season: nil,
-                episode: nil,
-                confidence: .high,
-                collector: .classicFilename
-            )]
-        case .tvShow(let seriesName, let season, let episode):
-            return [ParsedMediaMetadata(
-                originalFilename: originalFilename,
-                title: seriesName,
-                mediaType: .tv,
-                year: nil,
-                season: season,
-                episode: episode,
-                confidence: .high,
-                collector: .classicFilename
-            )]
-        case .none:
-            return []
-        }
-    }
-
-    static func isFilenameEcho(_ title: String, filename: String) -> Bool {
-        func normalized(_ value: String) -> String {
-            value.lowercased().filter { $0.isLetter || $0.isNumber }
-        }
-        return normalized(title) == normalized(filename)
-    }
-
-    /// Prints the parser result for a full path or a standalone filename.
-    static func printParseResult(for pathOrFilename: String) {
-        let url = URL(fileURLWithPath: pathOrFilename)
-        let filename = url.deletingPathExtension().lastPathComponent
-
-        print("Input: \(pathOrFilename)")
-        switch parse(filename) {
-        case .none:
-            print("Result: no match")
-        case .movie(let title):
-            print("Result: movie | title=\(title)")
-        case .tvShow(let seriesName, let season, let episode):
-            print("Result: TV | series=\(seriesName) | season=\(season.map(String.init) ?? "?") | episode=\(episode.map(String.init) ?? "?")")
-        }
-    }
-
-    static func parse(_ filename: String, contextURL: URL? = nil) -> MetadataSearchTerms {
-        if Prefs.filenameParserMode == .appleIntelligence,
-           #available(macOS 26.0, *),
-           AppleIntelligenceFilenameParser.isAvailable,
-           let identification = identifySynchronously(pathOrFilename: contextURL?.path ?? filename),
-           let candidate = identification.candidates.first {
-            switch candidate.mediaType {
-            case .movie:
-                return .movie(title: candidate.title)
-            case .tv:
-                return .tvShow(seriesName: candidate.title, season: candidate.season, episode: candidate.episode)
-            case .unknown:
-                break
-            }
-        }
-
-        return parseWithClassicParser(filename)
-    }
-
-    private static func parseWithClassicParser(_ filename: String) -> MetadataSearchTerms {
-        if let animeTerms = parseAnimeFilename(filename) {
-            return animeTerms
-        }
-        if let filenameTerms = parseWithBundledParser(filename) {
-            return filenameTerms
-        }
-        return .none
-    }
-
-    @available(macOS 26.0, *)
-    private static func identifySynchronously(pathOrFilename: String) -> AppleIntelligenceFilenameParser.Identification? {
-        let semaphore = DispatchSemaphore(value: 0)
-        let result = LockedParserResult<AppleIntelligenceFilenameParser.Identification>()
-        Task.detached(priority: .userInitiated) {
-            let identification = try? await AppleIntelligenceFilenameParser.identify(pathOrFilename: pathOrFilename)
-            result.set(identification)
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return result.get()
-    }
-
-    private static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
-        guard let regex = try? NSRegularExpression(
-            pattern: "^\\[(.+)\\](?:(?:\\s|_)+)?([^()]+)(?:(?:\\s|_)+)(?:(?:-\\s|-_|Ep)+)([0-9]+)",
-            options: [.caseInsensitive]
-        ) else { return nil }
-
-        var result: MetadataSearchTerms?
-        regex.enumerateMatches(in: filename, range: NSRange(filename.startIndex..., in: filename)) { match, _, _ in
-            guard let match,
-                  let seriesRange = Range(match.range(at: 2), in: filename),
-                  let episodeRange = Range(match.range(at: 3), in: filename) else { return }
-
-            let seriesName = String(filename[seriesRange])
-            guard !seriesName.isEmpty else { return }
-            result = .tvShow(seriesName: seriesName, season: 1, episode: Int(filename[episodeRange]))
-        }
-        return result
-    }
-
-    private static func parseWithBundledParser(_ filename: String) -> MetadataSearchTerms? {
-        guard let path = Bundle.main.path(forResource: "ParseFilename", ofType: "") else { return nil }
-
-        let stdout = Pipe()
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        task.arguments = ["-I\(path)/lib", "\(path)/ParseFilename.pl", filename]
-        task.standardOutput = stdout
-
-        do {
-            try task.run()
-        } catch {
-            return nil
-        }
-        task.waitUntilExit()
-
-        guard task.terminationStatus == 0,
-              let output = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) else {
-            return nil
-        }
-
-        let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
-        if lines.count >= 4, lines[0] == "tv" {
-            let seriesName = lines[1].isEmpty ? filename : lines[1].replacingOccurrences(of: ".", with: " ")
-            return .tvShow(seriesName: seriesName, season: Int(lines[2]), episode: Int(lines[3]))
-        }
-        if lines.count >= 2, lines[0] == "movie" {
-            let title = lines[1]
-                .replacingOccurrences(of: ".", with: " ")
-                .replacingOccurrences(of: "(", with: " ")
-                .replacingOccurrences(of: ")", with: " ")
-                .replacingOccurrences(of: "[", with: " ")
-                .replacingOccurrences(of: "]", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return .movie(title: title)
-        }
-        return nil
-    }
-}
-
-struct AppleIntelligenceMetadataCollector: MediaMetadataCollector {
-    let source: MetadataCollectorSource = .appleIntelligence
-
-    func collect(from url: URL) async -> [ParsedMediaMetadata] {
-        guard #available(macOS 26.0, *),
-              AppleIntelligenceFilenameParser.isAvailable,
-              let identification = await AppleIntelligenceFilenameParser.identifyWithTimeout(pathOrFilename: url.path) else {
-            return []
-        }
-
-        return identification.candidates.map { candidate in
-            ParsedMediaMetadata(
-                originalFilename: url.lastPathComponent,
-                title: candidate.title,
-                mediaType: ParsedMediaMetadata.MediaType(rawValue: candidate.mediaType.rawValue) ?? .unknown,
-                year: candidate.year,
-                season: candidate.season,
-                episode: candidate.episode,
-                confidence: ParsedMediaMetadata.Confidence(rawValue: candidate.confidence) ?? .medium,
-                collector: source
-            )
-        }
-    }
-}
-
-struct ClassicFilenameMetadataCollector: MediaMetadataCollector {
-    let source: MetadataCollectorSource = .classicFilename
-
-    func collect(from url: URL) async -> [ParsedMediaMetadata] {
-        FilenameMetadataParser.classicResults(for: url)
-    }
-}
-
-struct EmbeddedFileMetadataCollector: MediaMetadataCollector {
-    let source: MetadataCollectorSource = .embeddedFile
-
-    func collect(from url: URL) async -> [ParsedMediaMetadata] {
-        #if SB_SANDBOX
-        let fileToken = MP42SecurityAccessToken(object: url as NSURL)
-        #endif
-
-        let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let metadata: MP42Metadata?
-        if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
-            metadata = (try? MP42File(url: url))?.metadata
-        } else {
-            metadata = (try? MP42FileImporter(url: url))?.metadata
-        }
-
-        guard let metadata else { return [] }
-
-        let tvShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
-            .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fileTitle = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
-            .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let mediaKindValue = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
-            .first?.numberValue?.intValue
-        let mediaKind = mediaKindValue.flatMap(MediaKind.init(rawValue:))
-        let mediaType: ParsedMediaMetadata.MediaType
-        if tvShow?.isEmpty == false || mediaKind == .tvShow {
-            mediaType = .tv
-        } else if mediaKind == .movie {
-            mediaType = .movie
-        } else {
-            mediaType = .unknown
-        }
-
-        let title: String?
-        switch mediaType {
-        case .tv:
-            title = tvShow.flatMap { $0.isEmpty ? nil : $0 }
-        case .movie:
-            title = fileTitle.flatMap { $0.isEmpty ? nil : $0 }
-        case .unknown:
-            title = tvShow.flatMap { $0.isEmpty ? nil : $0 } ?? fileTitle.flatMap { $0.isEmpty ? nil : $0 }
-        }
-
-        let releaseDate = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).first
-        let year = releaseDate?.dateValue.map {
-            Calendar(identifier: .gregorian).component(.year, from: $0)
-        } ?? releaseDate?.stringValue.flatMap(Self.year(in:))
-        let season = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason)
-            .first?.numberValue?.intValue
-        let episode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
-            .first?.numberValue?.intValue
-        guard title != nil || mediaType != .unknown || year != nil || season != nil || episode != nil else {
-            return []
-        }
-
-        return [ParsedMediaMetadata(
-            originalFilename: url.lastPathComponent,
-            title: title,
-            mediaType: mediaType,
-            year: year,
-            season: season,
-            episode: episode,
-            confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow) ? .low : .high,
-            collector: source
-        )]
-    }
-
-    private static func year(in value: String) -> Int? {
-        guard let range = value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) else {
-            return nil
-        }
-        return Int(value[range])
-    }
-}
-
-enum ParsedMediaMetadataCollectorPipeline {
-    private static let collectors: [any MediaMetadataCollector] = [
-        AppleIntelligenceMetadataCollector(),
-        ClassicFilenameMetadataCollector(),
-        EmbeddedFileMetadataCollector()
-    ]
-
-    static func collect(from url: URL) async -> [ParsedMediaMetadata] {
-        let embeddedResults = await EmbeddedFileMetadataCollector().collect(from: url)
-        if embeddedResults.contains(where: \.isCompleteEmbeddedMediaMetadata) {
-            return embeddedResults
-        }
-
-        var results: [ParsedMediaMetadata] = []
-        for collector in collectors where collector.source != .embeddedFile {
-            let collectorResults = await collector.collect(from: url)
-            results.append(contentsOf: collectorResults)
-        }
-        results.append(contentsOf: embeddedResults)
-
-        let filename = url.deletingPathExtension().lastPathComponent
-        let hasHighConfidenceAIResult = results.contains {
-            $0.collector == .appleIntelligence && $0.confidence == .high
-        }
-        if hasHighConfidenceAIResult {
-            results.removeAll {
-                $0.collector == .classicFilename &&
-                    $0.title.map { FilenameMetadataParser.isFilenameEcho($0, filename: filename) } == true
-            }
-        }
-
-        let rankedResults = results.enumerated()
-            .sorted {
-                if $0.element.collector.trustWeight != $1.element.collector.trustWeight {
-                    return $0.element.collector.trustWeight > $1.element.collector.trustWeight
-                }
-                if $0.element.confidence.rank != $1.element.confidence.rank {
-                    return $0.element.confidence.rank < $1.element.confidence.rank
-                }
-                return $0.offset < $1.offset
-            }
-            .map(\.element)
-
-        return rankedResults
-    }
-}
-
 @available(macOS 26.0, *)
-enum AppleIntelligenceFilenameParser {
+enum AppleIntelligenceParser {
 
     static var isAvailable: Bool {
         if case .available = SystemLanguageModel.default.availability {
             return true
         }
         return false
+    }
+
+    static func parse(from url: URL) async -> [ParsedMediaMetadata] {
+        guard isAvailable,
+              let identification = await identifyWithTimeout(pathOrFilename: url.path) else { return [] }
+        return metadataCandidates(from: identification, originalFilename: url.lastPathComponent)
+    }
+
+    static func parseSynchronously(pathOrFilename: String, originalFilename: String) -> [ParsedMediaMetadata] {
+        let semaphore = DispatchSemaphore(value: 0)
+        let result = LockedParserResult<Identification>()
+        Task.detached(priority: .userInitiated) {
+            let identification = try? await identify(pathOrFilename: pathOrFilename)
+            result.set(identification)
+            semaphore.signal()
+        }
+        semaphore.wait()
+        guard let identification = result.get() else { return [] }
+        return metadataCandidates(from: identification, originalFilename: originalFilename)
+    }
+
+    private static func metadataCandidates(from identification: Identification, originalFilename: String) -> [ParsedMediaMetadata] {
+        identification.candidates.map { candidate in
+            ParsedMediaMetadata(
+                originalFilename: originalFilename,
+                title: candidate.title,
+                mediaType: ParsedMediaMetadata.MediaType(rawValue: candidate.mediaType.rawValue) ?? .unknown,
+                year: candidate.year,
+                season: candidate.season,
+                episode: candidate.episode,
+                confidence: ParsedMediaMetadata.Confidence(rawValue: candidate.confidence) ?? .medium,
+                collector: .appleIntelligence
+            )
+        }
     }
 
     enum MediaType: String {

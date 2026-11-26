@@ -108,6 +108,8 @@ import MP42Foundation
     weak var delegate: Queue?
 
     private var statusInternal: Status
+    private var fileReadinessIndicatorsPending = false
+    private var metadataReadinessIndicatorsPending = false
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
@@ -130,6 +132,8 @@ import MP42Foundation
     private var cachedExistingMetadataAnalysis: ExistingMetadataAnalysis?
     private let remoteMetadataValidationLock = NSLock()
     private var remoteMetadataValidation: RemoteMetadataValidation?
+    private let fetchedMetadataForEditorLock = NSLock()
+    private var fetchedMetadataForEditor: MP42Metadata?
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let yearAttributeKey = "MooverQueueItemYear"
@@ -215,6 +219,10 @@ import MP42Foundation
         }
     }
 
+    var hasFormat: Bool {
+        queue.sync { attributes[Self.formatAttributeKey] != nil }
+    }
+
     var yearNumber: Int? {
         get {
             queue.sync { (attributes[Self.yearAttributeKey] as? NSNumber)?.intValue }
@@ -284,6 +292,15 @@ import MP42Foundation
         parsedMetadataResults.contains { $0.isSelectableCandidate && $0.confidence == .high }
     }
 
+    var manualMetadataCandidate: ParsedMediaMetadata? {
+        parsedMetadataResults.first { $0.collector == .manual }
+    }
+
+    var selectedParsedMetadataResult: ParsedMediaMetadata? {
+        guard let selectedMetadataResultIndex else { return nil }
+        return parsedMetadataResult(at: selectedMetadataResultIndex)
+    }
+
     func parsedMetadataResult(at index: Int) -> ParsedMediaMetadata? {
         guard parsedMetadataResults.indices.contains(index) else { return nil }
         return parsedMetadataResults[index]
@@ -291,6 +308,13 @@ import MP42Foundation
 
     @discardableResult
     func setParsedMetadataResults(_ results: [ParsedMediaMetadata]) -> Bool {
+        if metadataWasManuallyEdited,
+           let manualResult = parsedMetadataResults.first(where: { $0.collector == .manual }) {
+            parsedMetadataResults = [manualResult]
+            selectedMetadataResultIndex = 0
+            return false
+        }
+
         parsedMetadataResults = results
 
         guard !metadataWasManuallyEdited else { return false }
@@ -317,6 +341,7 @@ import MP42Foundation
 
     func selectParsedMetadataResult(at index: Int) {
         guard let result = parsedMetadataResult(at: index), result.isSelectableCandidate else { return }
+        clearFetchedMetadataForEditor()
         applyParsedMetadata(result, manuallySelected: true)
         selectedMetadataResultIndex = index
     }
@@ -342,13 +367,26 @@ import MP42Foundation
 
     func beginMediaNameEditing() {
         isEditingMediaName = true
-        metadataWasManuallyEdited = true
     }
 
-    func finishMediaNameEditing(with value: String) {
-        mediaName = value
+    @discardableResult
+    func finishMediaNameEditing(with value: String) -> Bool {
+        let updatedName = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nameChanged = updatedName.localizedCaseInsensitiveCompare(mediaName) != .orderedSame
+        mediaName = updatedName
         isEditingMediaName = false
+        guard nameChanged else { return false }
+
         metadataWasManuallyEdited = true
+        yearNumber = nil
+        seasonNumber = nil
+        episodeNumber = nil
+
+        updateManualMetadataResult(year: nil, season: nil, episode: nil)
+
+        invalidateExistingMetadataAnalysis()
+        invalidateMetadataValidationForManualEdit()
+        return true
     }
 
     func setFormatManually(_ newFormat: Format) {
@@ -358,14 +396,60 @@ import MP42Foundation
             episodeNumber = nil
         }
         metadataWasManuallyEdited = true
+        updateManualMetadataResult(year: yearNumber, season: seasonNumber, episode: episodeNumber)
+        invalidateMetadataValidationForManualEdit()
+    }
+
+    private func updateManualMetadataResult(year: Int?, season: Int?, episode: Int?) {
+        let mediaType: ParsedMediaMetadata.MediaType
+        switch format {
+        case .tv: mediaType = .tv
+        case .movie: mediaType = .movie
+        case .video: mediaType = .unknown
+        }
+
+        guard !mediaName.isEmpty else {
+            parsedMetadataResults = []
+            selectedMetadataResultIndex = nil
+            return
+        }
+
+        let manualResult = ParsedMediaMetadata(
+            originalFilename: fileURL.lastPathComponent,
+            title: mediaName,
+            mediaType: mediaType,
+            year: year,
+            season: season,
+            episode: episode,
+            confidence: .high,
+            collector: .manual
+        )
+        parsedMetadataResults = [manualResult]
+        selectedMetadataResultIndex = 0
     }
 
     func markMetadataAsManuallyEdited() {
         metadataWasManuallyEdited = true
         invalidateExistingMetadataAnalysis()
+        invalidateMetadataValidationForManualEdit()
+    }
+
+    func refreshManualMetadataCandidate() {
+        updateManualMetadataResult(year: yearNumber, season: seasonNumber, episode: episodeNumber)
+    }
+
+    private func invalidateMetadataValidationForManualEdit() {
+        clearFetchedMetadataForEditor()
+        setRemoteMetadataValidation(RemoteMetadataValidation(
+            detailsReadiness: .unknown,
+            detailsTooltip: "Metadata was changed manually.\nAction: Search again to verify these details.",
+            artworkReadiness: .unknown,
+            artworkTooltip: "Metadata was changed manually.\nAction: Search for artwork for this title."
+        ), forManualNameChange: true)
     }
 
     var containerFormatReadiness: FormatReadiness {
+        if fileReadinessIndicatorsArePending { return .unknown }
         containerReadinessLock.lock()
         defer { containerReadinessLock.unlock() }
         if let cachedContainerFormatReadiness {
@@ -378,6 +462,9 @@ import MP42Foundation
     }
 
     var containerFormatTooltip: String {
+        if fileReadinessIndicatorsArePending {
+            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+        }
         let input = containerDescription(for: fileURL)
         let output = containerDescription(for: destURL)
         let action: String
@@ -385,10 +472,14 @@ import MP42Foundation
         case .unchanged:
             action = "No container change required."
         case .ready:
-            action = "Change the output container to \(output)."
+            if usesAVFoundationFallback {
+                action = "Rewrite through AVFoundation because MP42 could not read the file directly; the output remains \(output)."
+            } else {
+                action = "Change the output container to \(output)."
+            }
         case .minorIssues:
             if usesAVFoundationFallback {
-                action = "Rewrite the MP4 through AVFoundation to bypass MP42's colr parser failure."
+                action = "Rewrite the MP4 through AVFoundation because MP42 could not read the file directly."
             } else {
                 action = "Import the tracks and rewrite the file as \(output)."
             }
@@ -508,10 +599,14 @@ import MP42Foundation
     }
 
     var videoFormatReadiness: FormatReadiness {
-        videoFormatAnalysis().readiness
+        if fileReadinessIndicatorsArePending { return .unknown }
+        return videoFormatAnalysis().readiness
     }
 
     var videoFormatTooltip: String {
+        if fileReadinessIndicatorsArePending {
+            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+        }
         let analysis = videoFormatAnalysis()
         let action: String
         switch analysis.readiness {
@@ -594,10 +689,14 @@ import MP42Foundation
     }
 
     var audioFormatReadiness: FormatReadiness {
-        audioFormatAnalysis().readiness
+        if fileReadinessIndicatorsArePending { return .unknown }
+        return audioFormatAnalysis().readiness
     }
 
     var audioFormatTooltip: String {
+        if fileReadinessIndicatorsArePending {
+            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+        }
         let analysis = audioFormatAnalysis()
         let action: String
         switch analysis.readiness {
@@ -670,10 +769,14 @@ import MP42Foundation
     }
 
     var subtitleFormatReadiness: FormatReadiness {
-        subtitleFormatAnalysis().readiness
+        if fileReadinessIndicatorsArePending { return .unknown }
+        return subtitleFormatAnalysis().readiness
     }
 
     var subtitleFormatTooltip: String {
+        if fileReadinessIndicatorsArePending {
+            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+        }
         let analysis = subtitleFormatAnalysis()
         let action: String
         switch analysis.readiness {
@@ -743,6 +846,7 @@ import MP42Foundation
     }
 
     var detailsReadiness: FormatReadiness {
+        if metadataReadinessIndicatorsArePending { return .unknown }
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
@@ -751,6 +855,9 @@ import MP42Foundation
     }
 
     var detailsReadinessTooltip: String {
+        if metadataReadinessIndicatorsArePending {
+            return "Metadata details have not been checked yet.\nAction: Wait for the initial metadata check."
+        }
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
@@ -761,6 +868,7 @@ import MP42Foundation
     }
 
     var artworkReadiness: FormatReadiness {
+        if metadataReadinessIndicatorsArePending { return .unknown }
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
@@ -769,6 +877,9 @@ import MP42Foundation
     }
 
     var artworkReadinessTooltip: String {
+        if metadataReadinessIndicatorsArePending {
+            return "Artwork has not been checked yet.\nAction: Wait for the initial metadata check."
+        }
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
@@ -778,9 +889,12 @@ import MP42Foundation
             : "Artwork is missing.\nAction: Find or add artwork."
     }
 
-    func setRemoteMetadataValidation(_ validation: RemoteMetadataValidation) {
+    func setRemoteMetadataValidation(_ validation: RemoteMetadataValidation, forManualNameChange: Bool = false) {
+        if metadataWasManuallyEdited && !forManualNameChange { return }
         let effectiveValidation: RemoteMetadataValidation
-        if existingMetadataAnalysis().hasArtwork && validation.artworkReadiness == .blocked {
+        if !forManualNameChange,
+           existingMetadataAnalysis().hasArtwork,
+           validation.artworkReadiness == .blocked {
             effectiveValidation = RemoteMetadataValidation(
                 detailsReadiness: validation.detailsReadiness,
                 detailsTooltip: validation.detailsTooltip,
@@ -799,6 +913,59 @@ import MP42Foundation
         remoteMetadataValidationLock.lock()
         remoteMetadataValidation = nil
         remoteMetadataValidationLock.unlock()
+    }
+
+    func cacheFetchedMetadataForEditor(_ metadata: MP42Metadata?) {
+        fetchedMetadataForEditorLock.lock()
+        fetchedMetadataForEditor = metadata
+        fetchedMetadataForEditorLock.unlock()
+    }
+
+    func takeFetchedMetadataForEditor() -> MP42Metadata? {
+        fetchedMetadataForEditorLock.lock()
+        defer { fetchedMetadataForEditorLock.unlock() }
+        let metadata = fetchedMetadataForEditor
+        fetchedMetadataForEditor = nil
+        return metadata
+    }
+
+    func clearFetchedMetadataForEditor() {
+        cacheFetchedMetadataForEditor(nil)
+    }
+
+    func beginReadinessIndicatorCheck() {
+        queue.sync {
+            fileReadinessIndicatorsPending = true
+            metadataReadinessIndicatorsPending = true
+        }
+    }
+
+    func finishFileReadinessIndicatorCheck() {
+        queue.sync { fileReadinessIndicatorsPending = false }
+    }
+
+    func finishMetadataReadinessIndicatorCheck() {
+        queue.sync { metadataReadinessIndicatorsPending = false }
+    }
+
+    func analyzeFileReadinessForStartup() {
+        containerReadinessLock.lock()
+        if cachedContainerFormatReadiness == nil {
+            cachedContainerFormatReadiness = determineContainerFormatReadiness()
+        }
+        containerReadinessLock.unlock()
+        _ = videoFormatAnalysis()
+        _ = audioFormatAnalysis()
+        _ = subtitleFormatAnalysis()
+        finishFileReadinessIndicatorCheck()
+    }
+
+    private var fileReadinessIndicatorsArePending: Bool {
+        queue.sync { fileReadinessIndicatorsPending }
+    }
+
+    private var metadataReadinessIndicatorsArePending: Bool {
+        queue.sync { metadataReadinessIndicatorsPending }
     }
 
     private func existingMetadataAnalysis() -> ExistingMetadataAnalysis {
