@@ -171,27 +171,9 @@ enum MetadataParser {
         source: MetadataCollectorSource
     ) -> [ParsedMediaMetadata] {
         guard fields["didParse"] != nil else { return [] }
-        var season = fields["season"].flatMap(Int.init)
-        var episode = fields["episode"].flatMap { Int($0) ?? Double($0).map(Int.init) }
-        var year = fields["year"].flatMap(Int.init)
-
-        // A compact "season/episode" parse can mistake a bare release year such
-        // as 1981 for S19E81. Confirm the original filename contains that exact
-        // four-digit token, then treat it as a year unless the digits are
-        // explicitly marked as an episode pattern (for example, S19E81 or 19x81).
-        if let parsedSeason = season, let parsedEpisode = episode,
-           let combinedYear = Int(String(format: "%02d%02d", parsedSeason, parsedEpisode)),
-           (1900...2099).contains(combinedYear),
-           originalFilename.range(of: "\\b\(combinedYear)\\b", options: .regularExpression) != nil,
-           originalFilename.range(
-                of: #"(?i)(?:s|season)\s*\d{1,2}\s*e\s*\d{1,2}|\b\d{1,2}x\d{1,2}\b"#,
-                options: .regularExpression
-           ) == nil
-        {
-            year = year ?? combinedYear
-            season = nil
-            episode = nil
-        }
+        let season = fields["season"].flatMap(Int.init)
+        let episode = fields["episode"].flatMap { Int($0) ?? Double($0).map(Int.init) }
+        let year = fields["year"].flatMap(Int.init)
 
         let isTV = (fields["isTV"] == "1" || fields["type"] == "episode")
             && !(season == nil && episode == nil && year != nil)

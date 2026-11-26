@@ -613,11 +613,41 @@ struct RulesBasedFilenameParser {
         )
 
         if prepared.result["didParse"] != nil {
+            reinterpretCompactYearAsYear(in: &prepared.result, filename: prepared.normalized)
             for (key, value) in defaults where prepared.result[key] == nil {
                 prepared.result[key] = value
             }
         }
         return prepared.result
+    }
+
+    /// The compact SEE pattern can split a bare year such as 1981 into season 19
+    /// and episode 81. Correct that parse here, before it enters the shared model.
+    private static func reinterpretCompactYearAsYear(in fields: inout [String: String], filename: String) {
+        guard let season = fields["season"].flatMap(Int.init) else { return }
+
+        let yearTokenPattern = try? NSRegularExpression(pattern: #"(?<!\d)((?:19|20)\d{2})(?!\d)"#)
+        let fullRange = NSRange(filename.startIndex..., in: filename)
+        guard let match = yearTokenPattern?.firstMatch(in: filename, range: fullRange),
+              let yearRange = Range(match.range(at: 1), in: filename),
+              let year = Int(filename[yearRange]) else { return }
+
+        let episodeMatchesYear = fields["episode"].flatMap(Int.init).map {
+            Int(String(format: "%02d%02d", season, $0)) == year
+        } ?? false
+        let seasonMatchesYearPrefix = fields["episode"] == nil && year / 100 == season
+        guard episodeMatchesYear || seasonMatchesYearPrefix else { return }
+
+        let explicitSeasonPattern = "(?i)\\b(?:s|se|season|series)\\s*0?\(season)\\b"
+        let explicitEpisodePattern = "(?i)\\b(?:s|se|season)\\s*0?\(season)\\s*(?:e|ep|episode)\\s*\\d{1,3}\\b|\\b\(season)x\\d{1,3}\\b"
+        if episodeMatchesYear,
+           filename.range(of: explicitEpisodePattern, options: .regularExpression) != nil { return }
+        if seasonMatchesYearPrefix,
+           filename.range(of: explicitSeasonPattern, options: .regularExpression) != nil { return }
+
+        fields["year"] = fields["year"] ?? String(year)
+        fields.removeValue(forKey: "season")
+        fields.removeValue(forKey: "episode")
     }
 
     private static func prepareInput(_ filename: String) -> PreparedParseInput? {
