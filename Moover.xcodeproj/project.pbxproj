@@ -652,7 +652,8 @@
 				55E9955E30B8B221006E048F /* RulesBasedFilenameParser.swift */,
 				55E9955F30B8B221006E048F /* SublerFilenameParser.swift */,
 			);
-			path = Parsers;
+			name = Parsers;
+			path = Classes/Parsers;
 			sourceTree = "<group>";
 		};
 		A909440E1DD4C85B00E9F89C /* Table View */ = {
