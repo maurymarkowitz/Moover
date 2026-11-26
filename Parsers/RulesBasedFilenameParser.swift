@@ -638,6 +638,9 @@ struct RulesBasedFilenameParser {
         file = (filename as NSString).deletingPathExtension
         let unstrippedFile = file
 
+        // Pattern rules operate on the file name. PathMarkerRule still receives
+        // the full path through unstrippedFile for directory context.
+        file = (file as NSString).lastPathComponent
         file = file.replacingOccurrences(of: "480p", with: "")
         file = file.replacingOccurrences(of: "720p", with: "")
         file = file.replacingOccurrences(of: "1080p", with: "")
