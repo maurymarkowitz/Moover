@@ -185,6 +185,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return true
     }
 
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        let acceptedAllFiles = filenames
+            .map { QueueController.shared.enqueueOpenedFile(URL(fileURLWithPath: $0)) }
+            .allSatisfy { $0 }
+        sender.reply(toOpenOrPrint: acceptedAllFiles ? .success : .failure)
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         Prefs.register()
         MetadataPrefs.register()

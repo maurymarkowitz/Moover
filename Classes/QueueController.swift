@@ -1020,7 +1020,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let value = try? url.resourceValues(forKeys: [URLResourceKey.isDirectoryKey])
 
         if let isDirectory = value?.isDirectory, isDirectory == true,
-            let directoryEnumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [URLResourceKey.nameKey, URLResourceKey.isDirectoryKey], options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles], errorHandler: nil) {
+            let directoryEnumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [URLResourceKey.nameKey, URLResourceKey.isDirectoryKey], options: [.skipsHiddenFiles], errorHandler: nil) {
 
             for fileURL in directoryEnumerator {
 
@@ -1049,7 +1049,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     @discardableResult
     func enqueueOpenedFile(_ url: URL) -> Bool {
-        guard MP42FileImporter.supportedFileFormats().contains(url.pathExtension.lowercased()) else { return false }
+        let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        let isSupportedFile = MP42FileImporter.supportedFileFormats().contains(url.pathExtension.lowercased())
+        guard isDirectory || isSupportedFile else { return false }
+
         showWindow(self)
         insert(contentOf: [url], at: queue.count)
         return true
