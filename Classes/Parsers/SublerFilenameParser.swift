@@ -22,7 +22,7 @@ enum SublerFilenameParser {
         )
     }
 
-    private static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
+    static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
         guard let regex = try? NSRegularExpression(
             pattern: "^\\[(.+)\\](?:(?:\\s|_)+)?([^()]+)(?:(?:\\s|_)+)(?:(?:-\\s|-_|Ep)+)([0-9]+)",
             options: [.caseInsensitive]

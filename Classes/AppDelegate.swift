@@ -40,7 +40,7 @@ final class DocumentController : NSDocumentController {
 
     override func openDocument(withContentsOf url: URL, display displayDocument: Bool, completionHandler: @escaping (NSDocument?, Bool, Error?) -> Void) {
         guard QueueController.shared.enqueueOpenedFile(url) else {
-            completionHandler(nil, false, NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("This file format cannot be added to the queue.", comment: "Open file error")]))
+            completionHandler(nil, false, NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("Moover can only queue supported video files or folders containing them.", comment: "Open file error")]))
             return
         }
 

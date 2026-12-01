@@ -22,7 +22,7 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
         if itemIdentifier == .queueAdd {
             return ButtonToolbarItem(itemIdentifier: itemIdentifier,
                                      label: NSLocalizedString("Add Item", comment: "Toolbar"),
-                                     toolTip: NSLocalizedString("Add an item to the queue", comment: "Toolbar"),
+                                     toolTip: NSLocalizedString("Add supported video files or folders to the queue", comment: "Toolbar"),
                                      image: "NSAddTemplate",
                                      symbolName: "doc.badge.plus",
                                      target: target,

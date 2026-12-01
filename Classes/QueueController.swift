@@ -517,14 +517,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 let identifiedItems = await withTaskGroup(of: (Int, [ParsedMediaMetadata]).self) { group in
                     for (index, item) in itemsToIdentify.enumerated() {
                         let url = item.fileURL
-                        let isFirstQueueItem = queue.index(of: item) == 0
                         group.addTask {
                             #if SB_SANDBOX
                             let fileToken = MP42SecurityAccessToken(object: url as NSURL)
                             #endif
-                            let results = isFirstQueueItem
-                                ? await MetadataParser.collectAllForDiagnostics(from: url)
-                                : await MetadataParser.collect(from: url)
+                            let results = await MetadataParser.collect(from: url)
                             return (index, results)
                         }
                     }
@@ -538,21 +535,27 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 for (index, results) in identifiedItems.sorted(by: { $0.0 < $1.0 }) {
                     let item = itemsToIdentify[index]
-                    if queue.index(of: item) == 0 {
-                        print("All parser results for first queue item (\(item.fileURL.lastPathComponent)):")
-                        dump(results)
-                    }
                     item.setParsedMetadataResults(results)
-                    let hasHighConfidenceAIResult = results.contains {
+                    let highConfidenceAIResults = results.filter {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
                     }
-                    if !hasHighConfidenceAIResult {
+                    let lookupCandidates: [ParsedMediaMetadata]
+                    if !highConfidenceAIResults.isEmpty {
+                        lookupCandidates = highConfidenceAIResults
+                    } else if let selectedCandidate = item.selectedParsedMetadataResult,
+                              selectedCandidate.isConfidentIdentification {
+                        lookupCandidates = [selectedCandidate]
+                    } else {
+                        lookupCandidates = []
+                    }
+
+                    if lookupCandidates.isEmpty {
                         item.clearRemoteMetadataValidation()
                     }
                     item.finishMetadataReadinessIndicatorCheck()
-                    metadataLookupStatuses[ObjectIdentifier(item)] = hasHighConfidenceAIResult ? .searching : .complete
+                    metadataLookupStatuses[ObjectIdentifier(item)] = lookupCandidates.isEmpty ? .complete : .searching
                     updateMetadataStatusCell(for: item)
-                    self.verifyHighConfidenceAIMetadata(for: item, results: results)
+                    self.lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
                     let row = self.queue.index(of: item)
                     if row >= 0 && !item.isEditingMediaName {
                         self.updateUI(indexes: IndexSet(integer: row))
@@ -562,13 +565,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             filenameIdentificationTask = nil
         }
-    }
-
-    private func verifyHighConfidenceAIMetadata(for item: QueueItem, results: [ParsedMediaMetadata]) {
-        let candidates = results.filter {
-            $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
-        }
-        lookupMetadataCandidates(for: item, candidates: candidates, isManualLookup: false)
     }
 
     private func scheduleManualMetadataLookup(for item: QueueItem) {
@@ -713,11 +709,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let artworkReadiness: QueueItem.FormatReadiness = everyCandidateHasArtwork ? .ready : .blocked
             let validation = QueueItem.RemoteMetadataValidation(
                 detailsReadiness: detailsReadiness,
-                detailsTooltip: ((detailLines.isEmpty ? ["No high-confidence AI candidates could be checked."] : detailLines) +
+                detailsTooltip: ((detailLines.isEmpty ? ["No confident metadata candidates were available for online verification."] : detailLines) +
                     ["Action: Review the candidate and correct its title, type, year, season, or episode if needed."])
                     .joined(separator: "\n"),
                 artworkReadiness: artworkReadiness,
-                artworkTooltip: ((artworkLines.isEmpty ? ["No high-confidence AI candidates could be checked for artwork."] : artworkLines) +
+                artworkTooltip: ((artworkLines.isEmpty ? ["No confident metadata candidates were available for artwork lookup."] : artworkLines) +
                     ["Action: Find and add artwork for candidates with no result."])
                     .joined(separator: "\n")
             )

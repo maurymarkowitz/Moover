@@ -25,3 +25,6 @@ Pods
 
 # Project planning documents
 Plans/
+
+# Local parser analysis tools
+/Tools/

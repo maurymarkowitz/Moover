@@ -3,24 +3,32 @@ Moover
 
 Moover is a macOS app that converts video files like movies and TV shows into a format that plays well with Apple's Home Sharing. Among its features, it:
 
-* Uses Apple Intelligence to figure out the file called `NGE x23.mkv` means the 23rd episode of *Neon Genesis Evangelion*.
+* Uses Apple Intelligence to figure out, for instance, `NGE x23.mkv` is the 23rd episode of *Neon Genesis Evangelion*.
 - Uses that information to look up the artwork, episode information, chapters and subtitles from various internet sites.
 - Automatically fixes minor issues like converting .mkv files to .mp4.
 - Lets you know graphically if anything important is missing.
-- Saves it all back out in an Apple-happy QuickTime file...
-- ...and even updates the filename to something a human can read, like `Neon Genesis Evangelion S01E23.m4v`.
+- Saves it all back out in an Apple-happy m4v file with a useful name like `Neon Genesis Evangelion S01E23.m4v`.
+- Sends it to the TV app, ready to play on all your devices.
 
-In most cases, you simply drop your files on Moover, wait a few seconds for it to find the information, and then click the "Play" button to write it back out. It can even drop the resulting file into the TV app to make it immediately available on your home network.
+In most cases, you simply drop supported video files or folders on the Moover icon, or drop them into the queue window. Moover scans folders, including nested folders, and adds supported videos to the queue. Wait a few seconds for it to find the information, then click the "Play" button to write the files out. It can even drop the resulting file into the TV app to make it immediately available on your home network.
 
 ## Credits
 
-Moover is written by Maury Markowitz. The primary way to get in touch is through the project's GitHub page, where you can file an Issue (see items at the top) for bug reports or feature requests. Pull's are greatfully accepted!
+Moover was originally written by Maury Markowitz. The primary way to get in touch is through the [project's GitHub page](https://github.com/MooverApp/Moover), where you can file an [Issue](https://github.com/MooverApp/Moover/issues) for bug reports or feature requests. Pull's are greatfully accepted!
 
-Moover is a fork of the fantastic Subler program by Damiano Galassi. In essence, Moover is Subler turned upside-down; Subler normally starts in the track listing but allows you to move to the Queue, but Moover starts in the Queue and allows you to move to the track listing. This may sound like a minor change, but give them both a whirl and see what you think.
+Moover is a fork of the fantastic [Subler](https://subler.org/) program by Damiano Galassi. Moover is essentially Subler turned upside-down; Subler normally starts in the track listing and allows you to move to the Queue, but Moover starts in the Queue and allows you to move to the track listing. This may sound like a minor change, but give them both a whirl and see what you think.
+
+## Getting Moover
+
+Moover is available from the [Releases](https://github.com/MooverApp/Moover/releases) page, or you can [click here](https://github.com/MooverApp/Moover/releases/latest) to go directly to the latest version.
+
+When you first open Moover, Gatekeeper may block it because it has not been notarized. To allow Moover to run, first try opening it, then open **System Settings** and choose **Privacy & Security**. In the **Security** section, click **Open Anyway** next to the Moover message, confirm that you want to open it, and enter your password if prompted. This allows Moover as an exception; you do not need to turn off Gatekeeper for other apps.
 
 ## Using Moover
 
-The main window that appears when you open Moover shows a list of media files you dropped on the Moover application, or added through the menus or on-screen `+` button. The window is divided into two parts, the file information on the left and the program/metadata information on the right.
+Complete details, with useful (??) images are available in the [Moover user manual](Documentation/Moover%20user%20manual.md). But here's the TLDR version:
+
+The main window that appears when you open Moover shows media files you dropped on the Moover icon or into the queue window, or added through **File > Open in Queue…** or the **Add Item** toolbar button. When you drop or choose a folder, Moover scans it and adds supported video files, including those in nested folders. The window is divided into two parts, the file information on the left and the program/metadata information on the right.
 
 As each file is added, Moover examines the file to see if it contains the expected data and that it's in a format that works well in QuickTime-based players. It makes sure there is a main video track and least one audio track, and also looks for subtitles, although those are optional. It uses a color code to tell you if all is good - blue means the data is there and is already in the correct format, green indicates a minor issue that will be corrected when the file is written out, and yellow and red mean you should open it in Subler. Missing things, like subtitles, are shown in grey. If everything is blue, green, or is grey you are good to go. Loading up this data is basically instant.
 
@@ -42,7 +50,7 @@ git clone --recurse-submodules <repository-url>
 ```
 git submodule update --init --recursive
 ```
-3. Open `Subler.xcodeproj` in XCode
+3. Open `Moo.xcodeproj` in XCode
 4. Build and run the project by selecting the 'Moover' scheme (`Product` -> `Scheme` -> `Moover`) and clicking the 'Run' button in Xcode’s toolbar.
 
 
