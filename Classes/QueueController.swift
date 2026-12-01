@@ -1192,11 +1192,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 statusLabel.stringValue = String.localizedStringWithFormat(NSLocalizedString("%lu items in queue.", comment: ""), queue.count)
             }
         }
+        if let startStopItem = window?.toolbar?.items.first(where: { $0.itemIdentifier == .queueStartStop }) {
+            startStopItem.isEnabled = queue.status == .working || queue.readyCount > 0
+        }
         updateDockTile()
     }
 
     @IBAction func start(_ sender: Any?) {
         if queue.status == .working {
+            return
+        }
+        guard queue.readyCount > 0 else {
+            updateState()
             return
         }
 

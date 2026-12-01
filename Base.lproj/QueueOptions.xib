@@ -9,7 +9,7 @@
         <customObject id="-2" userLabel="File's Owner" customClass="SBOptionsViewController">
             <connections>
                 <outlet property="destButton" destination="86l-GG-SpO" id="F1P-Kx-280"/>
-                <outlet property="filenameParserPopUp" destination="filenameParserPopUp" id="filenameParserOutlet"/>
+                <outlet property="allowAppleIntelligenceCheckBox" destination="allowAppleIntelligenceCheckBox" id="allowAppleIntelligenceCheckBoxOutlet"/>
                 <outlet property="sendToExternalApp" destination="zVi-vU-sh2" id="blI-Vu-abD"/>
                 <outlet property="tvShowLanguagePopUp" destination="Ce4-O7-Iu4" id="tvShowLanguagePopUpOutlet"/>
                 <outlet property="view" destination="UlG-O3-eNc" id="hzl-ex-WZi"/>
@@ -65,7 +65,7 @@
                 </button>
                 <button toolTip="Organize the mp4 alternate groups" verticalHuggingPriority="757" translatesAutoresizingMaskIntoConstraints="NO" id="ccd-Xn-Dj3">
                     <rect key="frame" x="112" y="466" width="107" height="14"/>
-                    <buttonCell key="cell" type="check" title="Organize Groups" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="on" inset="2" id="240-c7-2UW">
+                    <buttonCell key="cell" type="check" title="Organize track groups" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="on" inset="2" id="240-c7-2UW">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="label" size="11"/>
                     </buttonCell>
@@ -498,7 +498,7 @@
                 </button>
                 <button toolTip="Delete all custom track names" verticalHuggingPriority="752" translatesAutoresizingMaskIntoConstraints="NO" id="22k-mA-HyA">
                     <rect key="frame" x="112" y="406" width="119" height="14"/>
-                    <buttonCell key="cell" type="check" title="Clear tracks names" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="on" inset="2" id="mtK-5C-Pzh">
+                    <buttonCell key="cell" type="check" title="Clear track names" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="on" inset="2" id="mtK-5C-Pzh">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="label" size="11"/>
                     </buttonCell>
@@ -715,8 +715,18 @@
                         <binding destination="-2" name="enabled" keyPath="self.options.changeSubtitleLanguage" id="U5M-d2-3DN"/>
                     </connections>
                 </popUpButton>
+                <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="allowAppleIntelligenceCheckBox">
+                    <rect key="frame" x="112" y="179" width="225" height="14"/>
+                    <buttonCell key="cell" type="check" title="Allow Apple Intelligence to guess file" bezelStyle="regularSquare" imagePosition="left" controlSize="small" state="off" inset="2" id="allowAppleIntelligenceCheckBoxCell">
+                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                        <font key="font" metaFont="label" size="11"/>
+                    </buttonCell>
+                    <connections>
+                        <action selector="setAllowAppleIntelligence:" target="-2" id="allowAppleIntelligenceAction"/>
+                    </connections>
+                </button>
                 <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Hjl-i0-gFW">
-                    <rect key="frame" x="112" y="179" width="121" height="14"/>
+                    <rect key="frame" x="112" y="158" width="121" height="14"/>
                     <buttonCell key="cell" type="check" title="Set output filename" bezelStyle="regularSquare" imagePosition="left" controlSize="small" state="on" inset="2" id="Qld-0F-DsX">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="label" size="11"/>
@@ -753,35 +763,6 @@
                         <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                     </textFieldCell>
                 </textField>
-                <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="filenameParserLabel">
-                    <rect key="frame" x="20" y="54" width="88" height="14"/>
-                    <textFieldCell key="cell" controlSize="small" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="Filename Parser:" id="filenameParserLabelCell">
-                        <font key="font" metaFont="smallSystemBold"/>
-                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                    </textFieldCell>
-                </textField>
-                <popUpButton verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="filenameParserPopUp">
-                    <rect key="frame" x="115" y="50" width="180" height="20"/>
-                    <popUpButtonCell key="cell" type="roundRect" bezelStyle="roundedRect" alignment="left" controlSize="small" lineBreakMode="truncatingTail" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="filenameParserPopUpCell">
-                        <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                        <font key="font" metaFont="label" size="11"/>
-                        <menu key="menu" id="filenameParserMenu">
-                            <items>
-                                <menuItem title="Classic Parser" state="on" tag="0" id="filenameParserClassic"/>
-                                <menuItem title="Apple Intelligence" tag="1" id="filenameParserAI"/>
-                            </items>
-                        </menu>
-                    </popUpButtonCell>
-                    <constraints>
-                        <constraint firstAttribute="width" constant="180" id="filenameParserWidth"/>
-                    </constraints>
-                    <connections>
-                        <accessibilityConnection property="title" destination="filenameParserLabel" id="filenameParserAccessibility"/>
-                        <action selector="setFilenameParserMode:" target="-2" id="filenameParserAction"/>
-                        <binding destination="filenameParserDefaultsController" name="selectedIndex" keyPath="values.MooverFilenameParserMode" id="filenameParserBinding"/>
-                    </connections>
-                </popUpButton>
             </subviews>
             <constraints>
                 <constraint firstItem="0qr-Nt-Pan" firstAttribute="top" secondItem="81E-pQ-vyQ" secondAttribute="bottom" constant="6" symbolic="YES" id="1tu-IW-xOy"/>
@@ -797,11 +778,9 @@
                 <constraint firstItem="etc-K7-Atw" firstAttribute="top" secondItem="TV6-Sk-Bqr" secondAttribute="bottom" constant="6" symbolic="YES" id="957-mU-89Q"/>
                 <constraint firstItem="ccd-Xn-Dj3" firstAttribute="top" secondItem="08Q-2k-0Gb" secondAttribute="bottom" constant="15" id="9cv-6n-XUW"/>
                 <constraint firstAttribute="bottom" secondItem="yI9-2a-q2a" secondAttribute="bottom" constant="20" id="9sX-va-Dwk"/>
-                <constraint firstItem="filenameParserLabel" firstAttribute="leading" secondItem="UlG-O3-eNc" secondAttribute="leading" constant="20" id="filenameParserLabelLeading"/>
-                <constraint firstItem="filenameParserPopUp" firstAttribute="leading" secondItem="filenameParserLabel" secondAttribute="trailing" constant="8" symbolic="YES" id="filenameParserPopupLeading"/>
-                <constraint firstItem="filenameParserLabel" firstAttribute="baseline" secondItem="filenameParserPopUp" secondAttribute="baseline" id="filenameParserBaseline"/>
-                <constraint firstAttribute="bottom" secondItem="filenameParserPopUp" secondAttribute="bottom" constant="50" id="filenameParserPopupBottom"/>
-                <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="filenameParserPopUp" secondAttribute="trailing" constant="20" symbolic="YES" id="filenameParserPopupTrailing"/>
+                <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="leading" secondItem="Hjl-i0-gFW" secondAttribute="leading" id="allowAppleIntelligenceLeading"/>
+                <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="top" secondItem="s2g-Iz-52P" secondAttribute="bottom" constant="-4" id="allowAppleIntelligenceTop"/>
+                <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="trailing" constant="20" symbolic="YES" id="allowAppleIntelligenceTrailing"/>
                 <constraint firstItem="ZZk-4j-Ji7" firstAttribute="leading" secondItem="swT-iM-shZ" secondAttribute="trailing" constant="9" id="DAW-9N-Oi1"/>
                 <constraint firstItem="zVi-vU-sh2" firstAttribute="leading" secondItem="9GN-f6-r2j" secondAttribute="leading" id="Eua-v1-wC3"/>
                 <constraint firstItem="zEH-aV-Tl7" firstAttribute="top" secondItem="KWg-Ak-bB6" secondAttribute="bottom" constant="5" id="G6e-3t-3Qo"/>
@@ -811,7 +790,7 @@
                 <constraint firstItem="swT-iM-shZ" firstAttribute="leading" secondItem="slL-2h-MPl" secondAttribute="leading" constant="16" id="IET-Co-LEB"/>
                 <constraint firstItem="DVM-Js-DwK" firstAttribute="baseline" secondItem="NhN-Lg-awX" secondAttribute="baseline" id="IIu-ZN-CEa"/>
                 <constraint firstItem="ztL-LO-XhV" firstAttribute="leading" secondItem="ntU-85-AaJ" secondAttribute="trailing" constant="9" id="K3L-f4-IZc"/>
-                <constraint firstItem="Hjl-i0-gFW" firstAttribute="top" secondItem="s2g-Iz-52P" secondAttribute="bottom" constant="5" id="KsR-cp-dYg"/>
+                <constraint firstItem="Hjl-i0-gFW" firstAttribute="top" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="bottom" constant="5" id="KsR-cp-dYg"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="etc-K7-Atw" secondAttribute="trailing" constant="20" symbolic="YES" id="LBm-Pp-APA"/>
                 <constraint firstItem="tLh-V3-OfB" firstAttribute="leading" secondItem="bDo-OD-bck" secondAttribute="trailing" constant="8" symbolic="YES" id="LkT-ae-DtF"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="9GN-f6-r2j" secondAttribute="trailing" constant="20" symbolic="YES" id="MDf-Y0-K0I"/>
@@ -828,7 +807,7 @@
                 <constraint firstItem="slL-2h-MPl" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="RYO-ud-gve"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="slL-2h-MPl" secondAttribute="trailing" constant="20" symbolic="YES" id="RrJ-dB-kUg"/>
                 <constraint firstItem="YJ5-of-VuU" firstAttribute="top" secondItem="LiA-V6-VEx" secondAttribute="bottom" constant="3" id="SPV-V9-fNd"/>
-                <constraint firstItem="s2g-Iz-52P" firstAttribute="top" secondItem="Pdq-s0-erT" secondAttribute="bottom" constant="3" id="TY3-v9-t2l"/>
+                <constraint firstItem="s2g-Iz-52P" firstAttribute="top" secondItem="Pdq-s0-erT" secondAttribute="bottom" constant="-4" id="TY3-v9-t2l"/>
                 <constraint firstItem="ntU-85-AaJ" firstAttribute="leading" secondItem="3et-YT-WBR" secondAttribute="leading" constant="16" id="ToH-GW-vZD"/>
                 <constraint firstItem="81E-pQ-vyQ" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="Tx4-WN-8eT"/>
                 <constraint firstItem="Pdq-s0-erT" firstAttribute="leading" secondItem="9GN-f6-r2j" secondAttribute="leading" id="UCC-4h-SBw"/>
@@ -860,7 +839,7 @@
                 <constraint firstItem="9GN-f6-r2j" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="h8R-Ut-8qp"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="TV6-Sk-Bqr" secondAttribute="trailing" constant="20" symbolic="YES" id="hcL-c5-CaR"/>
                 <constraint firstItem="08Q-2k-0Gb" firstAttribute="leading" secondItem="Ns9-7q-hsh" secondAttribute="trailing" constant="9" id="iQj-1h-1cO"/>
-                <constraint firstItem="2Hf-2V-95U" firstAttribute="baseline" secondItem="s2g-Iz-52P" secondAttribute="baseline" id="iuc-CH-gRQ"/>
+                <constraint firstItem="2Hf-2V-95U" firstAttribute="centerY" secondItem="s2g-Iz-52P" secondAttribute="centerY" id="iuc-CH-gRQ"/>
                 <constraint firstItem="86l-GG-SpO" firstAttribute="leading" secondItem="vJ5-JB-k1m" secondAttribute="trailing" constant="9" id="jVT-Dw-cxd"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="k33-Yf-DbF" secondAttribute="trailing" constant="20" symbolic="YES" id="kql-Sm-3Q6"/>
                 <constraint firstItem="S7L-mA-j3Y" firstAttribute="baseline" secondItem="9GN-f6-r2j" secondAttribute="baseline" id="lQw-5e-sOv"/>
@@ -906,6 +885,5 @@
                 </binding>
             </connections>
         </arrayController>
-        <userDefaultsController representsSharedInstance="YES" id="filenameParserDefaultsController"/>
     </objects>
 </document>

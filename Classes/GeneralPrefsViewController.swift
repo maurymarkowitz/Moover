@@ -26,36 +26,35 @@ class GeneralPrefsViewController: NSViewController {
     // MARK: Save As location popUp
 
     @IBOutlet var saveLocationPopUp: NSPopUpButton!
-    @IBOutlet var filenameParserPopUp: NSPopUpButton!
+    @IBOutlet var allowAppleIntelligenceCheckBox: NSButton!
 
     private let customLocationTag = 2
 
     override func viewDidLoad() {
         super.viewDidLoad()
         prepareSaveLocationPopUp()
-        prepareFilenameParserPopUp()
+        prepareAppleIntelligenceCheckBox()
     }
 
-    private func prepareFilenameParserPopUp() {
-        if FilenameParserMode.appleIntelligenceAvailable {
-            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = true
-        } else {
+    private func prepareAppleIntelligenceCheckBox() {
+        allowAppleIntelligenceCheckBox.isEnabled = FilenameParserMode.appleIntelligenceAvailable
+        if !FilenameParserMode.appleIntelligenceAvailable {
             Prefs.filenameParserMode = .classic
-            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = false
         }
-        filenameParserPopUp.selectItem(at: Prefs.filenameParserMode.rawValue)
+        allowAppleIntelligenceCheckBox.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off
     }
 
-    @IBAction func setFilenameParserMode(_ sender: NSPopUpButton) {
-        guard let mode = FilenameParserMode(rawValue: sender.indexOfSelectedItem) else { return }
-        if mode == .appleIntelligence {
+    @IBAction func setAllowAppleIntelligence(_ sender: NSButton) {
+        if sender.state == .on {
             guard FilenameParserMode.appleIntelligenceAvailable else {
                 Prefs.filenameParserMode = .classic
-                sender.selectItem(at: FilenameParserMode.classic.rawValue)
+                sender.state = .off
                 return
             }
+            Prefs.filenameParserMode = .appleIntelligence
+        } else {
+            Prefs.filenameParserMode = .classic
         }
-        Prefs.filenameParserMode = mode
     }
 
     private func menuItem(url: URL) -> NSMenuItem {

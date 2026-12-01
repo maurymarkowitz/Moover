@@ -9,7 +9,7 @@
         <customObject id="-2" userLabel="File's Owner" customClass="GeneralPrefsViewController" customModule="Moover" customModuleProvider="target">
             <connections>
                 <outlet property="saveLocationPopUp" destination="saveLocationPopUp" id="saveLocationOutlet"/>
-                <outlet property="filenameParserPopUp" destination="filenameParserPopUp" id="filenameParserOutlet"/>
+                <outlet property="allowAppleIntelligenceCheckBox" destination="allowAppleIntelligenceCheckBox" id="allowAppleIntelligenceCheckBoxOutlet"/>
                 <outlet property="view" destination="76" id="u5x-9E-WAf"/>
             </connections>
         </customObject>
@@ -264,35 +264,16 @@
                                 <accessibilityConnection property="title" destination="saveLocationLabel" id="saveLocationAccessibility"/>
                             </connections>
                         </popUpButton>
-                        <textField focusRingType="none" horizontalHuggingPriority="249" verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="filenameParserLabel">
-                            <rect key="frame" x="18" y="56" width="112" height="16"/>
-                            <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="Filename Parser:" id="filenameParserLabelCell">
+                        <button verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="allowAppleIntelligenceCheckBox">
+                            <rect key="frame" x="18" y="52" width="285" height="18"/>
+                            <buttonCell key="cell" type="check" title="Allow Apple Intelligence to guess file" bezelStyle="regularSquare" imagePosition="left" state="off" id="allowAppleIntelligenceCheckBoxCell">
+                                <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                 <font key="font" metaFont="system"/>
-                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                            </textFieldCell>
-                        </textField>
-                        <popUpButton verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="filenameParserPopUp">
-                            <rect key="frame" x="136" y="52" width="200" height="24"/>
-                            <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="filenameParserPopUpCell">
-                                <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
-                                <font key="font" metaFont="message"/>
-                                <menu key="menu" id="filenameParserMenu">
-                                    <items>
-                                        <menuItem title="Classic Parser" state="on" tag="0" id="filenameParserClassic"/>
-                                        <menuItem title="Apple Intelligence" tag="1" id="filenameParserAI"/>
-                                    </items>
-                                </menu>
-                            </popUpButtonCell>
-                            <constraints>
-                                <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="180" id="filenameParserWidth"/>
-                            </constraints>
+                            </buttonCell>
                             <connections>
-                                <accessibilityConnection property="title" destination="filenameParserLabel" id="filenameParserAccessibility"/>
-                                <action selector="setFilenameParserMode:" target="-2" id="filenameParserAction"/>
-                                <binding destination="3" name="selectedIndex" keyPath="values.MooverFilenameParserMode" id="filenameParserBinding"/>
+                                <action selector="setAllowAppleIntelligence:" target="-2" id="allowAppleIntelligenceAction"/>
                             </connections>
-                        </popUpButton>
+                        </button>
                     </subviews>
                     <constraints>
                         <constraint firstItem="133" firstAttribute="width" secondItem="136" secondAttribute="width" id="05F-cw-fMw"/>
@@ -303,11 +284,8 @@
                         <constraint firstItem="80" firstAttribute="top" secondItem="B5v-6Q-3Qa" secondAttribute="bottom" constant="24" id="3ue-nN-QeE"/>
                         <constraint firstItem="B5v-6Q-3Qa" firstAttribute="top" secondItem="79" secondAttribute="bottom" constant="6" symbolic="YES" id="5ve-SK-Mci"/>
                         <constraint firstAttribute="bottom" secondItem="136" secondAttribute="bottom" constant="20" symbolic="YES" id="6Bj-Ao-4kA"/>
-                        <constraint firstItem="filenameParserLabel" firstAttribute="leading" secondItem="139" secondAttribute="leading" id="filenameParserLabelLeading"/>
-                        <constraint firstItem="filenameParserLabel" firstAttribute="width" secondItem="206" secondAttribute="width" id="filenameParserLabelWidth"/>
-                        <constraint firstItem="filenameParserPopUp" firstAttribute="leading" secondItem="filenameParserLabel" secondAttribute="trailing" constant="8" symbolic="YES" id="filenameParserPopupLeading"/>
-                        <constraint firstItem="filenameParserLabel" firstAttribute="firstBaseline" secondItem="filenameParserPopUp" secondAttribute="firstBaseline" id="filenameParserBaseline"/>
-                        <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="filenameParserPopUp" secondAttribute="trailing" id="filenameParserTrailing"/>
+                        <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="leading" secondItem="139" secondAttribute="leading" id="allowAppleIntelligenceLeading"/>
+                        <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="trailing" id="allowAppleIntelligenceTrailing"/>
                         <constraint firstItem="78" firstAttribute="width" secondItem="81" secondAttribute="width" id="8Em-7b-7bc"/>
                         <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="JhA-jk-CGt" secondAttribute="trailing" id="8sB-JV-mUa"/>
                         <constraint firstItem="logFormatPopup" firstAttribute="top" secondItem="249" secondAttribute="bottom" constant="8" symbolic="YES" id="9n2-fa-iGe"/>

@@ -12,7 +12,7 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
     @IBOutlet weak var sendToExternalApp: NSButton!
     @IBOutlet var destButton: NSPopUpButton!
-    @IBOutlet var filenameParserPopUp: NSPopUpButton!
+    @IBOutlet var allowAppleIntelligenceCheckBox: NSButton!
     @IBOutlet var tvShowLanguagePopUp: NSPopUpButton!
 
     @objc private dynamic let options: QueuePreferences
@@ -95,27 +95,28 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
         prepareDestinationPopUp()
         preparePresetsPopUp()
-        prepareFilenameParserPopUp()
+        prepareAppleIntelligenceCheckBox()
     }
 
-    private func prepareFilenameParserPopUp() {
-        if FilenameParserMode.appleIntelligenceAvailable {
-            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = true
+    private func prepareAppleIntelligenceCheckBox() {
+        allowAppleIntelligenceCheckBox.isEnabled = FilenameParserMode.appleIntelligenceAvailable
+        if !FilenameParserMode.appleIntelligenceAvailable {
+            Prefs.filenameParserMode = .classic
+        }
+        allowAppleIntelligenceCheckBox.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off
+    }
+
+    @IBAction func setAllowAppleIntelligence(_ sender: NSButton) {
+        if sender.state == .on {
+            guard FilenameParserMode.appleIntelligenceAvailable else {
+                sender.state = .off
+                Prefs.filenameParserMode = .classic
+                return
+            }
+            Prefs.filenameParserMode = .appleIntelligence
         } else {
             Prefs.filenameParserMode = .classic
-            filenameParserPopUp.item(at: FilenameParserMode.appleIntelligence.rawValue)?.isEnabled = false
         }
-        filenameParserPopUp.selectItem(at: Prefs.filenameParserMode.rawValue)
-    }
-
-    @IBAction func setFilenameParserMode(_ sender: NSPopUpButton) {
-        guard let mode = FilenameParserMode(rawValue: sender.indexOfSelectedItem) else { return }
-        if mode == .appleIntelligence && !FilenameParserMode.appleIntelligenceAvailable {
-            Prefs.filenameParserMode = .classic
-            sender.selectItem(at: FilenameParserMode.classic.rawValue)
-            return
-        }
-        Prefs.filenameParserMode = mode
     }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
