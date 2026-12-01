@@ -139,7 +139,9 @@ struct ParsedMediaMetadata: Hashable, Sendable {
         guard isSelectableCandidate, confidence == .high else { return false }
         switch mediaType {
         case .movie: return true
-        case .tv: return season != nil && episode != nil
+        // A filename can identify an episode without encoding its season.
+        // Keep season nil so metadata providers can search across seasons.
+        case .tv: return episode != nil
         case .unknown: return false
         }
     }
@@ -149,6 +151,8 @@ struct ParsedMediaMetadata: Hashable, Sendable {
         if let year { details += " · \(year)" }
         if let season, let episode {
             details += String(format: " · S%02dE%02d", season, episode)
+        } else if let episode {
+            details += String(format: " · E%02d", episode)
         }
         return "\(details) (\(collector.displayName), \(confidence.rawValue))"
     }
@@ -174,7 +178,7 @@ enum MetadataParser {
         ))
 
         if Prefs.filenameParserMode == .appleIntelligence,
-           !results.contains(where: \.isConfidentIdentification),
+           !hasHighConfidenceLocalFilenameResult(in: results),
            #available(macOS 26.0, *),
            AppleIntelligenceParser.isAvailable {
             results.append(contentsOf: AppleIntelligenceParser.parseSynchronously(
@@ -260,7 +264,7 @@ enum MetadataParser {
         guard let title else { return [] }
 
         var confidence: ParsedMediaMetadata.Confidence
-        if isTV, season != nil, episode != nil {
+        if isTV, episode != nil {
             confidence = .high
         } else if !isTV, year != nil || fields["imdb"] != nil {
             confidence = .high
@@ -362,15 +366,23 @@ enum MetadataParser {
 
         return ranked.enumerated()
             .sorted {
-                if $0.element.collector.trustWeight != $1.element.collector.trustWeight {
-                    return $0.element.collector.trustWeight > $1.element.collector.trustWeight
-                }
                 if $0.element.confidence.rank != $1.element.confidence.rank {
                     return $0.element.confidence.rank < $1.element.confidence.rank
+                }
+                if $0.element.collector.trustWeight != $1.element.collector.trustWeight {
+                    return $0.element.collector.trustWeight > $1.element.collector.trustWeight
                 }
                 return $0.offset < $1.offset
             }
             .map(\.element)
+    }
+
+    private static func hasHighConfidenceLocalFilenameResult(in candidates: [ParsedMediaMetadata]) -> Bool {
+        candidates.contains { candidate in
+            candidate.confidence == .high
+                && candidate.isSelectableCandidate
+                && [.sublerFilename, .sublerRegexParser, .rulesBasedFilename].contains(candidate.collector)
+        }
     }
 
     private static func isExactFilenameEcho(_ title: String, filename: String) -> Bool {
@@ -471,7 +483,7 @@ enum MetadataParser {
         }
 
         guard Prefs.filenameParserMode == .appleIntelligence,
-              !results.contains(where: \.isConfidentIdentification) else {
+              !hasHighConfidenceLocalFilenameResult(in: results) else {
             return results
         }
 

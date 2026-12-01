@@ -522,6 +522,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             let fileToken = MP42SecurityAccessToken(object: url as NSURL)
                             #endif
                             let results = await MetadataParser.collect(from: url)
+                            let sublerRegexResults = results.filter { $0.collector == .sublerRegexParser }
+                            let rulesBasedResults = results.filter { $0.collector == .rulesBasedFilename }
+                            func describe(_ candidates: [ParsedMediaMetadata]) -> String {
+                                guard !candidates.isEmpty else { return "no result" }
+                                return candidates.map { candidate in
+                                    "\(candidate.title ?? "<no title>") [\(candidate.confidence.rawValue), \(candidate.mediaType.rawValue), year=\(candidate.year.map(String.init) ?? "-"), season=\(candidate.season.map(String.init) ?? "-"), episode=\(candidate.episode.map(String.init) ?? "-")]"
+                                }.joined(separator: " | ")
+                            }
+                            print("Queue parser results — \(url.lastPathComponent)\n  SublerRegex: \(describe(sublerRegexResults))\n  Rules-based: \(describe(rulesBasedResults))")
                             return (index, results)
                         }
                     }
@@ -583,7 +592,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         case .movie:
             requiredFieldsArePresent = true
         case .tv:
-            requiredFieldsArePresent = candidate.season != nil && candidate.episode != nil
+            requiredFieldsArePresent = candidate.episode != nil
         case .unknown:
             requiredFieldsArePresent = false
         }

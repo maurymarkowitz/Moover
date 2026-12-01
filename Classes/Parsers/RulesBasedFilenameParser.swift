@@ -109,7 +109,14 @@ struct RulesBasedFilenameParser {
             let titleEnd = yearIsLeading ? episodeMatch.range.lowerBound : (yearMatch?.range.lowerBound ?? episodeMatch.range.lowerBound)
             let prefixEnd = min(titleEnd, episodeMatch.range.lowerBound)
             let prefix = String(stem[..<prefixEnd])
-            title = cleanedTitle(prefix)
+            title = cleanedTitle(
+                removingLeadingDuplicateEpisodeNumber(
+                    from: prefix,
+                    episode: episodeMatch.episode,
+                    episodeRange: episodeMatch.range,
+                    in: stem
+                )
+            )
             if let split = splitEpisodeSeriesTitle(title) {
                 title = split.primary
                 fields["alternative_title"] = split.alternative
@@ -134,6 +141,9 @@ struct RulesBasedFilenameParser {
             }
             fields["isTV"] = "1"
             fields["type"] = "episode"
+            if let yearMatch {
+                fields["year"] = String(yearMatch.year ?? 0)
+            }
             if let season = episodeMatch.season ?? pathSeason { fields["season"] = String(season) }
             if let episode = episodeMatch.episode {
                 fields["episode"] = String(episode)
@@ -1009,6 +1019,31 @@ struct RulesBasedFilenameParser {
             return Match(range: matchRange, season: season, episode: episode, year: nil)
         }
         return nil
+    }
+
+    /// Removes a short episode number from the title prefix only when the same
+    /// value was independently matched later in the filename as the episode.
+    /// This handles names such as `01 Show Name - Episode 01` without treating
+    /// unrelated numeric titles (for example, `2001: A Space Odyssey`) as an
+    /// episode prefix.
+    private static func removingLeadingDuplicateEpisodeNumber(
+        from prefix: String,
+        episode: Int?,
+        episodeRange: Range<String.Index>,
+        in filename: String
+    ) -> String {
+        guard let episode,
+              let regex = try? NSRegularExpression(pattern: #"^\s*(\d{1,3})(?=[\s._-]+)"#),
+              let match = regex.firstMatch(in: prefix, range: NSRange(prefix.startIndex..., in: prefix)),
+              let numberRange = Range(match.range(at: 1), in: prefix),
+              Int(prefix[numberRange]) == episode,
+              episodeRange.lowerBound > filename.startIndex,
+              let prefixEnd = Range(match.range, in: prefix)?.upperBound else {
+            return prefix
+        }
+
+        let remainder = String(prefix[prefixEnd...])
+        return remainder.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
     }
 
     private static func numberCapture(group: Int, property: String) -> GuessItCapture {
