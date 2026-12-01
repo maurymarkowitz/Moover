@@ -114,7 +114,7 @@ final class Queue {
                     return .completed
                 }
             } catch {
-                item.status = .failed
+                item.recordFailure(error)
                 self.handleSBStatusFailed(error: error)
 
                 var cancelled = false

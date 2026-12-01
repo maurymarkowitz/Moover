@@ -40,6 +40,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private let queue: Queue
     private let prefs = QueuePreferences()
+    private var outputPreferenceObservations: [NSKeyValueObservation] = []
+    private var defaultsChangeObserver: NSObjectProtocol?
     private var popover: NSPopover?
     private var itemPopover: NSPopover?
     private let toolbarDelegate = QueueToolbarDelegate()
@@ -91,6 +93,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     override func windowDidLoad() {
         super.windowDidLoad()
+
+        observeOutputSettings()
 
         window?.tabbingMode = .disallowed
 
@@ -247,11 +251,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         DispatchQueue.main.async { [weak self, weak item] in
             guard let self, let item else { return }
-            if metadataWasChanged {
-                item.markMetadataAsManuallyEdited()
-            }
             if let originalStatus {
                 item.status = originalStatus
+            }
+            if metadataWasChanged {
+                item.markMetadataAsManuallyEdited()
             }
             let row = self.queue.index(of: item)
             if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
@@ -317,6 +321,56 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     func saveToDisk() throws {
         prefs.saveUserDefaults()
         try queue.saveToDisk()
+    }
+
+    private func observeOutputSettings() {
+        outputPreferenceObservations = [
+            prefs.observe(\.setOutputFilename, options: [.new]) { [weak self] _, _ in
+                self?.scheduleOutputSettingsRefresh()
+            },
+            prefs.observe(\.fileType, options: [.new]) { [weak self] _, _ in
+                self?.scheduleOutputSettingsRefresh()
+            },
+            prefs.observe(\.destination, options: [.new]) { [weak self] _, _ in
+                self?.scheduleOutputSettingsRefresh()
+            }
+        ]
+
+        defaultsChangeObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshOutputSettingsForQueuedItems()
+        }
+    }
+
+    private func scheduleOutputSettingsRefresh() {
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshOutputSettingsForQueuedItems()
+        }
+    }
+
+    private func refreshOutputSettingsForQueuedItems() {
+        var changedRows = IndexSet()
+
+        for row in 0..<queue.count {
+            let item = queue.item(at: row)
+            guard item.status != .completed, item.status != .working, item.status != .editing else { continue }
+
+            let destinationChanged = item.updateOutputSettings(
+                destination: destination(for: item.fileURL),
+                setOutputFilename: prefs.setOutputFilename
+            )
+            let failureWasReset = item.retryAfterOutputSettingsChangeIfNeeded()
+            if destinationChanged || failureWasReset {
+                changedRows.insert(row)
+            }
+        }
+
+        guard !changedRows.isEmpty else { return }
+        updateUI(indexes: changedRows)
+        try? queue.saveToDisk()
     }
 
     internal func edit(item: QueueItem) {

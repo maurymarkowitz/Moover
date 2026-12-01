@@ -11,6 +11,7 @@
                 <outlet property="destButton" destination="86l-GG-SpO" id="F1P-Kx-280"/>
                 <outlet property="filenameParserPopUp" destination="filenameParserPopUp" id="filenameParserOutlet"/>
                 <outlet property="sendToExternalApp" destination="zVi-vU-sh2" id="blI-Vu-abD"/>
+                <outlet property="tvShowLanguagePopUp" destination="Ce4-O7-Iu4" id="tvShowLanguagePopUpOutlet"/>
                 <outlet property="view" destination="UlG-O3-eNc" id="hzl-ex-WZi"/>
             </connections>
         </customObject>
@@ -299,20 +300,7 @@
                     </constraints>
                     <connections>
                         <accessibilityConnection property="title" destination="BWL-Nn-iGH" id="JXO-cc-nzq"/>
-                        <binding destination="-2" name="selectedObject" keyPath="options.tvShowProviderLanguage" previousBinding="aF7-XO-EMK" id="9gn-r5-fb7">
-                            <dictionary key="options">
-                                <bool key="NSValidatesImmediately" value="YES"/>
-                                <string key="NSValueTransformerName">Moover.LanguageTransformer</string>
-                            </dictionary>
-                        </binding>
                         <binding destination="-2" name="enabled" keyPath="self.options.searchMetadata" id="Jl9-UB-g4v"/>
-                        <binding destination="-2" name="content" keyPath="self.tvShowLanguages" id="aF7-XO-EMK">
-                            <dictionary key="options">
-                                <string key="NSNoSelectionPlaceholder">None</string>
-                                <string key="NSNotApplicablePlaceholder">None</string>
-                                <string key="NSNullPlaceholder">None</string>
-                            </dictionary>
-                        </binding>
                     </connections>
                 </popUpButton>
                 <textField focusRingType="none" verticalHuggingPriority="750" allowsCharacterPickerTouchBarItem="YES" preferredMaxLayoutWidth="200" translatesAutoresizingMaskIntoConstraints="NO" id="73q-gi-fe2">

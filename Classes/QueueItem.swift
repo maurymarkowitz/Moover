@@ -71,6 +71,13 @@ import MP42Foundation
         case cancelled
     }
 
+    enum FailureReason {
+        case outputPathConflict
+        case sourceUnavailable
+        case insufficientSpace
+        case other
+    }
+
     private var destURLInternal: URL
     #if SB_SANDBOX
     private let destURLInternalBookmark: Data?
@@ -108,11 +115,14 @@ import MP42Foundation
     weak var delegate: Queue?
 
     private var statusInternal: Status
+    private var failureReasonInternal: FailureReason?
+    private var failureOutputFingerprint: String?
     private var fileReadinessIndicatorsPending = false
     private var metadataReadinessIndicatorsPending = false
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
+    private var completedPreActionIDs = Set<ObjectIdentifier>()
     private var parsedMetadataResults: [ParsedMediaMetadata] = []
     private(set) var selectedMetadataResultIndex: Int?
     private(set) var isEditingMediaName = false
@@ -202,7 +212,13 @@ import MP42Foundation
             return queue.sync { statusInternal }
         }
         set (newStatus) {
-            queue.sync { statusInternal = newStatus }
+            queue.sync {
+                statusInternal = newStatus
+                if newStatus == .ready {
+                    failureReasonInternal = nil
+                    failureOutputFingerprint = nil
+                }
+            }
         }
     }
 
@@ -378,6 +394,7 @@ import MP42Foundation
         guard nameChanged else { return false }
 
         metadataWasManuallyEdited = true
+        retryAfterMetadataChangeIfNeeded()
         yearNumber = nil
         seasonNumber = nil
         episodeNumber = nil
@@ -430,6 +447,7 @@ import MP42Foundation
 
     func markMetadataAsManuallyEdited() {
         metadataWasManuallyEdited = true
+        retryAfterMetadataChangeIfNeeded()
         invalidateExistingMetadataAnalysis()
         invalidateMetadataValidationForManualEdit()
     }
@@ -1060,6 +1078,102 @@ import MP42Foundation
         didChangeValue(for: \.actions)
     }
 
+    /// Updates the output path and filename action for queued items when the
+    /// queue's output settings change. A destination conflict is retryable when
+    /// one of those settings changes.
+    @discardableResult
+    func updateOutputSettings(destination: URL, setOutputFilename: Bool) -> Bool {
+        let previousDestination = destURL
+        let hadFilenameAction = actions.contains { $0 is QueueSetOutputFilenameAction }
+        let changed = previousDestination.standardizedFileURL != destination.standardizedFileURL
+            || hadFilenameAction != setOutputFilename
+
+        if previousDestination.standardizedFileURL != destination.standardizedFileURL {
+            destURL = destination
+        }
+
+        if setOutputFilename && !hadFilenameAction {
+            addAction(QueueSetOutputFilenameAction())
+        } else if !setOutputFilename && hadFilenameAction {
+            for index in actions.indices.reversed() where actions[index] is QueueSetOutputFilenameAction {
+                removeAction(at: index)
+            }
+        }
+
+        return retryAfterOutputSettingsChangeIfNeeded() || changed
+    }
+
+    func recordFailure(_ error: Error) {
+        let nsError = error as NSError
+        let reason: FailureReason
+        if let processError = error as? ProcessError {
+            switch processError {
+            case .fileExists:
+                reason = .outputPathConflict
+            case .fileNotFound:
+                reason = .sourceUnavailable
+            case .outOfDiskSpace:
+                reason = .insufficientSpace
+            case .optimizationFailure:
+                reason = .other
+            }
+        } else if (nsError.domain == "MP42Error" && nsError.code == 100
+                    && nsError.localizedRecoverySuggestion?.localizedCaseInsensitiveContains("overwrite the source movie") == true) {
+            // MP42 uses code 100 for several invalid destination cases. Only
+            // classify its explicit source-overwrite error as a path conflict.
+            reason = .outputPathConflict
+        } else if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteFileExistsError {
+            reason = .outputPathConflict
+        } else {
+            reason = .other
+        }
+
+        let fingerprint = outputFilenameSettingsFingerprint
+        queue.sync {
+            statusInternal = .failed
+            failureReasonInternal = reason
+            failureOutputFingerprint = fingerprint
+        }
+    }
+
+    /// Retries only destination conflicts, and only after their output naming
+    /// inputs have changed. Other failures remain failed until explicitly reset.
+    @discardableResult
+    func retryAfterOutputSettingsChangeIfNeeded() -> Bool {
+        let currentFingerprint = outputFilenameSettingsFingerprint
+        return queue.sync {
+            guard statusInternal == .failed,
+                  failureReasonInternal == .outputPathConflict,
+                  failureOutputFingerprint != currentFingerprint else { return false }
+            statusInternal = .ready
+            failureReasonInternal = nil
+            failureOutputFingerprint = nil
+            return true
+        }
+    }
+
+    private func retryAfterMetadataChangeIfNeeded() {
+        let currentFingerprint = outputFilenameSettingsFingerprint
+        queue.sync {
+            guard statusInternal == .failed,
+                  failureReasonInternal == .outputPathConflict,
+                  failureOutputFingerprint != currentFingerprint else { return }
+            statusInternal = .ready
+            failureReasonInternal = nil
+            failureOutputFingerprint = nil
+        }
+    }
+
+    private var outputFilenameSettingsFingerprint: String {
+        let destinationPath = destURL.standardizedFileURL.path
+        let hasFilenameAction = actions.contains { $0 is QueueSetOutputFilenameAction }
+        let encoder = JSONEncoder()
+        let movieFormat = (try? encoder.encode(MetadataPrefs.movieFormatTokens))?.base64EncodedString() ?? ""
+        let tvFormat = (try? encoder.encode(MetadataPrefs.tvShowFormatTokens))?.base64EncodedString() ?? ""
+        let formattedName = hasFilenameAction ? (mp4File?.formattedFileName() ?? "") : ""
+        return [destinationPath, String(hasFilenameAction), movieFormat, tvFormat, formattedName].joined(separator: "|")
+    }
+
     func removeAction(at index: Int) {
         willChangeValue(for: \.actions)
         _ = queue.sync { actionsInternal.remove(at: index) }
@@ -1146,9 +1260,14 @@ import MP42Foundation
 
         if runActions {
             for action in actions.filter({ $0.type == .pre }) {
+                let actionID = ObjectIdentifier(action)
+                let hasAlreadyRun = queue.sync { completedPreActionIDs.contains(actionID) }
+                guard !hasAlreadyRun else { continue }
+
                 localizedWorkingDescription = action.localizedDescription
                 delegate?.updateProgress(0)
                 _ = action.runAction(self)
+                queue.sync { completedPreActionIDs.insert(actionID) }
             }
         }
     }
@@ -1157,22 +1276,24 @@ import MP42Foundation
 
         guard let filePathURL = (fileURL as NSURL?)?.filePathURL else { return }
 
-        #if SB_SANDBOX
-        let destToken = MP42SecurityAccessToken(object: destURL as NSURL)
-        #endif
-
         defer {
             mp4File?.progressHandler = nil
             mp4File = nil
+            queue.sync { completedPreActionIDs.removeAll() }
             invalidateExistingMetadataAnalysis()
         }
 
-        // The file has been added directly to the queue
-        if mp4File == nil {
-            try prepare()
-        }
+        // Always prepare for processing. The metadata editor can load the file
+        // with runActions disabled, so checking only whether mp4File is nil can
+        // skip actions such as choosing the output filename.
+        try prepare()
 
         guard let mp4 = mp4File else { return }
+
+        #if SB_SANDBOX
+        // A pre-action may change destURL, so acquire access for the final path.
+        let destToken = MP42SecurityAccessToken(object: destURL as NSURL)
+        #endif
 
         #if SB_SANDBOX
         let mp4Token = MP42SecurityAccessToken(object: mp4)
