@@ -109,12 +109,6 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="textColumn" id="text-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="metadataStatusColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="metadata-status-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title=""/>
-                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="metadata-status-data-cell"/>
-                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
-                                            <prototypeCellViews><tableCellView identifier="metadataStatusColumn" id="metadata-status-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
-                                        </tableColumn>
                                         <tableColumn identifier="mediaNameColumn" editable="NO" width="270" minWidth="120" maxWidth="3000" id="media-name-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Name">
                                                 <font key="font" metaFont="smallSystem"/>

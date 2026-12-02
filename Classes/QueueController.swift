@@ -17,23 +17,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         case searching
         case complete
         case needsReview
-
-        var tooltip: String {
-            switch self {
-            case .waiting: return "Waiting to parse"
-            case .parsing: return "Parsing filename"
-            case .searching: return "Downloading metadata"
-            case .complete: return "Successful lookup"
-            case .needsReview: return "No match; review the title and details"
-            }
-        }
-
-        var isActive: Bool {
-            switch self {
-            case .parsing, .searching: return true
-            case .waiting, .complete, .needsReview: return false
-            }
-        }
     }
 
     static let shared = QueueController()
@@ -135,7 +118,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "artworkReadinessColumn": "Artwork readiness.",
             "chapterLookupStatusColumn": "Online chapter names were found for this file.",
             "formatColumn": "Media type: TV, Movie, or Video.",
-            "metadataStatusColumn": "Parsing and online metadata lookup status.",
             "mediaNameColumn": "TV show or movie name.",
             "yearColumn": "Release year from the filename identification results.",
             "seasonColumn": "Season number. Editable for TV shows.",
@@ -564,18 +546,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return item
     }
 
-    private func updateMetadataStatusCell(for item: QueueItem) {
-        let row = queue.index(of: item)
-        guard row >= 0,
-              let column = table.tableColumns.firstIndex(where: { $0.identifier == metadataStatusColumn }) else {
-            return
-        }
-        table.reloadData(
-            forRowIndexes: IndexSet(integer: row),
-            columnIndexes: IndexSet(integer: column)
-        )
-    }
-
     private func scheduleFileReadinessAnalysis(for item: QueueItem) {
         DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
             guard let item else { return }
@@ -604,7 +574,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             artworkReadiness: .unknown,
             artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
         ))
-        updateMetadataStatusCell(for: item)
         let row = queue.index(of: item)
         if row >= 0 {
             updateUI(indexes: IndexSet(integer: row))
@@ -667,8 +636,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                     item.finishMetadataReadinessIndicatorCheck()
                     metadataLookupStatuses[ObjectIdentifier(item)] = lookupCandidates.isEmpty ? .complete : .searching
-                    updateMetadataStatusCell(for: item)
-                    self.lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
+                                self.lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
                     let row = self.queue.index(of: item)
                     if row >= 0 && !item.isEditingMediaName {
                         self.updateUI(indexes: IndexSet(integer: row))
@@ -686,8 +654,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
               let title = candidate.title,
               !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             metadataLookupStatuses[ObjectIdentifier(item)] = .waiting
-            updateMetadataStatusCell(for: item)
-            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+                if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
             return
         }
 
@@ -703,13 +670,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         guard requiredFieldsArePresent else {
             metadataLookupStatuses[ObjectIdentifier(item)] = .waiting
-            updateMetadataStatusCell(for: item)
-            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+                if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
             return
         }
 
         metadataLookupStatuses[ObjectIdentifier(item)] = .searching
-        updateMetadataStatusCell(for: item)
         if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
         lookupMetadataCandidates(for: item, candidates: [candidate], isManualLookup: true)
     }
@@ -859,7 +824,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                 }
                 self.metadataLookupStatuses[ObjectIdentifier(item)] = detailsMatch ? .complete : .needsReview
-                self.updateMetadataStatusCell(for: item)
                 let row = self.queue.index(of: item)
                 if row >= 0 {
                     self.updateUI(indexes: IndexSet(integer: row))
@@ -1369,7 +1333,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let artworkReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "artworkReadinessColumn")
     private let chapterLookupStatusColumn = NSUserInterfaceItemIdentifier(rawValue: "chapterLookupStatusColumn")
     private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
-    private let metadataStatusColumn = NSUserInterfaceItemIdentifier(rawValue: "metadataStatusColumn")
     private let mediaNameColumn = NSUserInterfaceItemIdentifier(rawValue: "mediaNameColumn")
     private let yearColumn = NSUserInterfaceItemIdentifier(rawValue: "yearColumn")
     private let seasonColumn = NSUserInterfaceItemIdentifier(rawValue: "seasonColumn")
@@ -1538,7 +1501,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case detailsReadinessColumn: readiness = item.detailsReadiness
             default: readiness = item.artworkReadiness
             }
-            if columnIdentifier == textColumn && readiness == .notApplicable {
+            let lookupStatus = metadataLookupStatuses[ObjectIdentifier(item)] ?? .waiting
+            let isLookupStatusColumn = columnIdentifier == detailsReadinessColumn || columnIdentifier == artworkReadinessColumn
+            if isLookupStatusColumn, lookupStatus == .searching {
+                indicator.contentTintColor = nil
+                setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
+            } else if isLookupStatusColumn, lookupStatus == .waiting || lookupStatus == .parsing {
+                indicator.contentTintColor = .secondaryLabelColor
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
+            } else if columnIdentifier == textColumn && readiness == .notApplicable {
                 let ringImage = NSImage(size: NSSize(width: 18, height: 18))
                 ringImage.lockFocus()
                 let ring = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
@@ -1551,6 +1522,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 ringImage.isTemplate = false
                 indicator.image = ringImage
                 indicator.contentTintColor = nil
+                setStatusIndicatorImage(indicator, in: cell, image: ringImage, spins: false)
             } else {
                 let symbolName: String
                 switch readiness {
@@ -1558,11 +1530,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     symbolName = "checkmark.circle.fill"
                 case .blocked:
                     symbolName = "xmark.circle.fill"
-                case .notApplicable, .unknown:
+                case .notApplicable:
                     symbolName = "circle.fill"
+                case .unknown:
+                    symbolName = isLookupStatusColumn ? "circle" : "circle.fill"
                 }
-                indicator.image = queueStatusSymbol(symbolName)
-                indicator.contentTintColor = readiness.color
+                indicator.contentTintColor = readiness == .unknown && isLookupStatusColumn
+                    ? .secondaryLabelColor
+                    : readiness.color
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol(symbolName), spins: false)
             }
             let indicatorToolTip: String?
             switch columnIdentifier {
@@ -1627,50 +1603,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 } else {
                     popup.selectItem(withTag: -1)
                 }
-            }
-            return cell
-        }
-        if tableColumn?.identifier == metadataStatusColumn {
-            guard let cell = tableView.makeView(withIdentifier: metadataStatusColumn, owner: self) as? NSTableCellView else {
-                return nil
-            }
-
-            let status = metadataLookupStatuses[ObjectIdentifier(queue.item(at: row))] ?? .waiting
-            let indicator: NSImageView
-            if let existing = cell.subviews.compactMap({ $0 as? NSImageView }).first {
-                indicator = existing
-            } else {
-                indicator = NSImageView(frame: .zero)
-                cell.addSubview(indicator)
-            }
-            indicator.translatesAutoresizingMaskIntoConstraints = false
-            indicator.imageAlignment = .alignCenter
-            indicator.imageScaling = .scaleProportionallyDown
-            let statusImage: NSImage?
-            switch status {
-            case .waiting:
-                statusImage = queueStatusSymbol("magnifyingglass")
-                indicator.contentTintColor = .secondaryLabelColor
-            case .parsing, .searching:
-                statusImage = NSImage(named: "EncodeWorking")
-                indicator.contentTintColor = nil
-            case .complete:
-                statusImage = queueStatusSymbol("checkmark.circle.fill")
-                indicator.contentTintColor = .systemGreen
-            case .needsReview:
-                statusImage = queueStatusSymbol("questionmark.circle")
-                indicator.contentTintColor = .systemOrange
-            }
-            setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: status.isActive)
-            indicator.toolTip = status.tooltip
-            cell.toolTip = status.tooltip
-            if !cell.constraints.contains(where: { $0.firstItem === indicator && $0.firstAttribute == .centerX }) {
-                NSLayoutConstraint.activate([
-                    indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                    indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    indicator.widthAnchor.constraint(equalToConstant: 18),
-                    indicator.heightAnchor.constraint(equalToConstant: 18)
-                ])
             }
             return cell
         }
