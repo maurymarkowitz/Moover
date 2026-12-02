@@ -35,7 +35,7 @@ enum SublerFilenameParser {
                   let episodeRange = Range(match.range(at: 3), in: filename) else { return }
             let seriesName = String(filename[seriesRange])
             guard !seriesName.isEmpty else { return }
-            result = .tvShow(seriesName: seriesName, season: 1, episode: Int(filename[episodeRange]))
+            result = .tvShow(seriesName: seriesName, season: 1, episode: Int(filename[episodeRange]), year: nil)
         }
         return result
     }
@@ -64,7 +64,7 @@ enum SublerFilenameParser {
         let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
         if lines.count >= 4, lines[0] == "tv" {
             let seriesName = lines[1].isEmpty ? filename : lines[1].replacingOccurrences(of: ".", with: " ")
-            return .tvShow(seriesName: seriesName, season: Int(lines[2]), episode: Int(lines[3]))
+            return .tvShow(seriesName: seriesName, season: Int(lines[2]), episode: Int(lines[3]), year: nil)
         }
         if lines.count >= 2, lines[0] == "movie" {
             let title = lines[1]

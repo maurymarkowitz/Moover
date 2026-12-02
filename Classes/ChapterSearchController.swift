@@ -27,28 +27,39 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
 
     private enum ChapterSearchState {
         case none
+        case noResults
         case searching(task: Runnable)
         case completed(results: [ChapterResult], selectedResult: ChapterResult)
+        case failed(message: String)
     }
 
     private weak var delegate: ChapterSearchControllerDelegate?
-    private let duration: UInt64
+    private let lookupQuery: ChapterLookupQuery
+    private let chapterService: ChapterService
     private let searchTerm: String
     private var state: ChapterSearchState
 
-    init(delegate: ChapterSearchControllerDelegate, title: String, duration: UInt64) {
+    init(delegate: ChapterSearchControllerDelegate, title: String, duration: UInt64,
+         service: ChapterService = ChapterDBPlex(), query: ChapterLookupQuery? = nil) {
         let info = title.parsedAsFilename()
+        let defaultQuery: ChapterLookupQuery
 
         switch info {
-
-        case .movie(let title):
+        case .movie(let parsedTitle):
+            searchTerm = parsedTitle
+            defaultQuery = ChapterLookupQuery(title: parsedTitle, duration: duration)
+        case .tvShow(let seriesName, let season, let episode, _):
+            searchTerm = seriesName
+            defaultQuery = ChapterLookupQuery(title: seriesName, duration: duration,
+                                              mediaType: .tv, season: season, episode: episode)
+        case .none:
             searchTerm = title
-        case .tvShow, .none:
-            searchTerm = title
+            defaultQuery = ChapterLookupQuery(title: title, duration: duration)
         }
 
         self.delegate = delegate
-        self.duration = duration
+        self.lookupQuery = query ?? defaultQuery
+        self.chapterService = service
         self.state = .none
 
         super.init(nibName: nil, bundle: nil)
@@ -82,13 +93,19 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
         if searchTerm.isEmpty == false { searchForResults(self) }
     }
 
-    private func searchDone(results: [ChapterResult]) {
+    private func searchDone(response: ChapterServiceResponse) {
         DispatchQueue.main.async {
-            if let first = results.first {
-                self.state = .completed(results: results, selectedResult: first)
-            }
-            else {
-                self.state = .none
+            switch response {
+            case .results(let results):
+                if let first = results.first {
+                    self.state = .completed(results: results, selectedResult: first)
+                } else {
+                    self.state = .noResults
+                }
+            case .noResults:
+                self.state = .noResults
+            case .failure(let error):
+                self.state = .failed(message: error.localizedDescription)
             }
             self.updateUI()
         }
@@ -96,13 +113,21 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
 
     @IBAction func searchForResults(_ sender: Any) {
         switch state {
-        case .none, .completed:
+        case .none, .noResults, .completed, .failed:
             break
         case .searching(let task):
             task.cancel()
         }
 
-        let task = ChapterSearch.movieSeach(service: ChapterDB(), title: searchTitle.stringValue, duration: duration)
+        let query = ChapterLookupQuery(title: searchTitle.stringValue,
+                                       duration: lookupQuery.duration,
+                                       mediaType: lookupQuery.mediaType,
+                                       year: lookupQuery.year,
+                                       season: lookupQuery.season,
+                                       episode: lookupQuery.episode,
+                                       tvdbID: lookupQuery.tvdbID,
+                                       imdbID: lookupQuery.imdbID)
+        let task = ChapterSearch.search(service: chapterService, query: query)
                                 .search(completionHandler: searchDone).runAsync()
         state = .searching(task: task)
         updateUI()
@@ -169,10 +194,24 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
             reloadTableData()
             swithDefaultButton(from: addButton, to: searchButton, disableOldButton: true)
             updateSearchButtonVisibility()
+        case .noResults:
+            stopProgressReport()
+            reloadTableData()
+            progressText.stringValue = NSLocalizedString("No matching chapters were found.", comment: "ChapterDB lookup result")
+            progressText.isHidden = false
+            swithDefaultButton(from: addButton, to: searchButton, disableOldButton: true)
+            updateSearchButtonVisibility()
         case .searching:
             startProgressReport()
             reloadTableData()
             swithDefaultButton(from: addButton, to: searchButton, disableOldButton: true)
+        case .failed(let message):
+            stopProgressReport()
+            reloadTableData()
+            progressText.stringValue = String(format: NSLocalizedString("Chapter lookup failed: %@", comment: "ChapterDB lookup error"), message)
+            progressText.isHidden = false
+            swithDefaultButton(from: addButton, to: searchButton, disableOldButton: true)
+            updateSearchButtonVisibility()
         case .completed:
             stopProgressReport()
             reloadTableData()
@@ -196,7 +235,7 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
     func tableViewSelectionDidChange(_ notification: Notification) {
         if notification.object as? NSTableView == resultsTable {
             switch state {
-            case .none, .searching:
+            case .none, .noResults, .searching, .failed:
                 break
             case .completed(let results, _):
                 state = .completed(results: results, selectedResult: results[resultsTable.selectedRow])

@@ -1,5 +1,5 @@
-/* Class = "NSWindow"; title = "Moover Queue"; ObjectID = "1"; */
-"1.title" = "Moover Queue";
+/* Class = "NSWindow"; title = "Queue"; ObjectID = "1"; */
+"1.title" = "Fila do Moover";
 
 /* Class = "NSTableView"; ibExternalAccessibilityDescription = "Queue"; ObjectID = "7"; */
 "7.ibExternalAccessibilityDescription" = "Fila";

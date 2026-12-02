@@ -12,7 +12,7 @@ import Foundation
 public enum MetadataSearchTerms {
     case none
     case movie(title: String)
-    case tvShow(seriesName: String, season: Int?, episode: Int?)
+    case tvShow(seriesName: String, season: Int?, episode: Int?, year: Int?)
 
     public var isMovie: Bool { get {
             switch self {

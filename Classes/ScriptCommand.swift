@@ -193,8 +193,8 @@ class SBFetchMetadataScriptCommand: NSScriptCommand, ScriptCommandDocumentTarget
                 }
             }).run()
             
-        case let .tvShow(seriesName, season, episode):
-            let tvSearch = MetadataSearch.tvSearch(service: tvShowService, tvShow: seriesName, season: season, episode: episode, language: MetadataSearch.defaultLanguage(service: tvShowService, type: .tvShow))
+        case let .tvShow(seriesName, season, episode, year):
+            let tvSearch = MetadataSearch.tvSearch(service: tvShowService, tvShow: seriesName, season: season, episode: episode, year: year, language: MetadataSearch.defaultLanguage(service: tvShowService, type: .tvShow))
             _ = tvSearch.search(completionHandler: { results in
                 if let result = results.first {
                     _ = tvSearch.loadAdditionalMetadata(result, completionHandler: { additionalMetadata in
@@ -643,8 +643,8 @@ class SBFetchMetadataResultsScriptCommand: NSScriptCommand, ScriptCommandDocumen
             }
             completion(sbResults)
             
-        case .tvShow(let title, let season, let episode):
-            let results = tvShowService.search(tvShow: title, language: searchLanguage, season: season, episode: episode)
+        case .tvShow(let title, let season, let episode, let year):
+            let results = tvShowService.search(tvShow: title, language: searchLanguage, season: season, episode: episode, year: year)
             
             // Convert MetadataResult to SBMetadataResult
             let sbResults = results.map { result in
@@ -815,8 +815,8 @@ class SBFetchAndSetMetadataResultScriptCommand: NSScriptCommand, ScriptCommandDo
                 }
             }).run()
             
-        case let .tvShow(title, season, episode):
-            let tvSearch = MetadataSearch.tvSearch(service: tvShowService, tvShow: title, season: season, episode: episode, language: searchLanguage)
+        case let .tvShow(title, season, episode, year):
+            let tvSearch = MetadataSearch.tvSearch(service: tvShowService, tvShow: title, season: season, episode: episode, year: year, language: searchLanguage)
             _ = tvSearch.search(completionHandler: { results in
                 if resultIndex >= 0 && resultIndex < results.count {
                     let selectedResult = results[resultIndex]

@@ -66,8 +66,8 @@ public struct TheTVDB : MetadataService {
         return false
     }
 
-    private func searchIDs(seriesName: String, language: String) -> [String] {
-        let series = session.fetch(series: seriesName)
+    private func searchIDs(seriesName: String, language: String, year: Int? = nil) -> [String] {
+        let series = session.fetch(series: seriesName, year: year)
         let sorted = series.sorted { el1, el2 -> Bool in
             let name = el1.translations?[language] ?? el1.name
             let order = name?.caseInsensitiveCompare(seriesName)
@@ -343,8 +343,45 @@ public struct TheTVDB : MetadataService {
 
     // MARK: - TV Search
 
+    private func preferringEpisodes(airedIn year: Int?, from results: [MetadataResult]) -> [MetadataResult] {
+        guard let year else { return results }
+        let matchingYear = results.filter { result in
+            guard let date = result[.releaseDate] as? String,
+                  date.count >= 4,
+                  let airedYear = Int(date.prefix(4)) else { return false }
+            return airedYear == year
+        }
+        return matchingYear.isEmpty ? results : matchingYear
+    }
+
+    private func earliestAiredEpisode(from results: [MetadataResult]) -> [MetadataResult] {
+        let sorted = results.sorted { lhs, rhs in
+            let lhsAirDate = (lhs[.releaseDate] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let rhsAirDate = (rhs[.releaseDate] as? String).flatMap { $0.isEmpty ? nil : $0 }
+
+            switch (lhsAirDate, rhsAirDate) {
+            case let (lhsDate?, rhsDate?):
+                return lhsDate < rhsDate
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return false
+            }
+        }
+
+        return sorted.first.map { [$0] } ?? []
+    }
+
     public func search(tvShow: String, language: String, season: Int?, episode: Int?) -> [MetadataResult] {
-        let seriesIDs: [String] = self.searchIDs(seriesName: tvShow, language: language)
+        search(tvShow: tvShow, language: language, season: season, episode: episode, year: nil)
+    }
+
+    public func search(tvShow: String, language: String, season: Int?, episode: Int?, year: Int?) -> [MetadataResult] {
+        let currentYear = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let validYear = year.flatMap { (1888...(currentYear + 1)).contains($0) ? $0 : nil }
+        let seriesIDs: [String] = self.searchIDs(seriesName: tvShow, language: language, year: validYear)
 
         for id in seriesIDs {
             if let info = session.fetch(seriesInfo: id) {
@@ -352,7 +389,8 @@ public struct TheTVDB : MetadataService {
                     info.overviewTranslations.first(where: { $0 == defaultLanguage }) ??
                     info.overviewTranslations.first ?? defaultLanguage
 
-                let episodes = loadEpisodes(info: info, seasonID: season, episodeID: episode, language: availableLanguage)
+                let loadedEpisodes = loadEpisodes(info: info, seasonID: season, episodeID: episode, language: availableLanguage)
+                var episodes = season == nil ? preferringEpisodes(airedIn: validYear, from: loadedEpisodes) : loadedEpisodes
 
                 let nilValues = checkMissingValues(results: episodes)
 
@@ -361,6 +399,10 @@ public struct TheTVDB : MetadataService {
                         let enResults = loadEpisodes(info: info, seasonID: season, episodeID: episode, language: defaultLanguage)
                         merge(enResults: enResults, results: episodes)
                     }
+                }
+
+                if season == nil, episode != nil {
+                    episodes = earliestAiredEpisode(from: episodes)
                 }
 
                 return episodes.sorted(by: areInIncreasingOrder)

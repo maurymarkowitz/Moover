@@ -538,6 +538,43 @@
                         </binding>
                     </connections>
                 </button>
+                <popUpButton verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="chapterDatabasePopUp">
+                    <rect key="frame" x="112" y="327" width="150" height="20"/>
+                    <popUpButtonCell key="cell" type="roundRect" title="Plex ChapterDB" bezelStyle="roundedRect" alignment="left" controlSize="small" lineBreakMode="truncatingTail" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="chapterDatabaseCell">
+                        <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                        <font key="font" metaFont="label" size="11"/>
+                        <menu key="menu" id="chapterDatabaseMenu">
+                            <items>
+                                <menuItem title="Plex ChapterDB" state="on" tag="0" id="chapterDatabasePlex"/>
+                                <menuItem title="ChaptersDB.com" tag="1" id="chapterDatabaseCom"/>
+                            </items>
+                        </menu>
+                    </popUpButtonCell>
+                    <connections>
+                        <binding destination="-2" name="selectedTag" keyPath="self.options.chapterDatabaseIndex" id="chapterDatabaseBinding"/>
+                    </connections>
+                </popUpButton>
+                <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="overrideChapterNamesCheckBox">
+                    <rect key="frame" x="112" y="307" width="215" height="14"/>
+                    <buttonCell key="cell" type="check" title="Override chapter names only" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="off" inset="2" id="overrideChapterNamesCell">
+                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                        <font key="font" metaFont="label" size="11"/>
+                    </buttonCell>
+                    <connections>
+                        <binding destination="-2" name="value" keyPath="self.options.overrideChapterNames" id="overrideChapterNamesBinding"/>
+                    </connections>
+                </button>
+                <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="chapterNamesOnlyIfMatchCheckBox">
+                    <rect key="frame" x="112" y="287" width="215" height="14"/>
+                    <buttonCell key="cell" type="check" title="Only if chapter counts match" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" state="off" inset="2" id="chapterNamesOnlyIfMatchCell">
+                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                        <font key="font" metaFont="label" size="11"/>
+                    </buttonCell>
+                    <connections>
+                        <binding destination="-2" name="value" keyPath="self.options.chapterNamesOnlyIfMatch" id="chapterNamesOnlyIfMatchBinding"/>
+                        <binding destination="-2" name="enabled" keyPath="self.options.overrideChapterNames" id="chapterNamesOnlyIfMatchEnabledBinding"/>
+                    </connections>
+                </button>
                 <popUpButton horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="08Q-2k-0Gb">
                     <rect key="frame" x="187" y="495" width="90" height="20"/>
                     <popUpButtonCell key="cell" type="roundRect" title="Poster" bezelStyle="roundedRect" alignment="left" controlSize="small" lineBreakMode="truncatingTail" state="on" borderStyle="border" imageScaling="proportionallyDown" inset="2" selectedItem="YjX-6f-SPu" id="1t8-o9-ckI">
@@ -797,7 +834,13 @@
                 <constraint firstItem="FJc-Hc-zCR" firstAttribute="leading" secondItem="LiA-V6-VEx" secondAttribute="leading" constant="16" id="MQ9-dx-nHh"/>
                 <constraint firstItem="zVi-vU-sh2" firstAttribute="top" secondItem="zEH-aV-Tl7" secondAttribute="bottom" constant="5" id="Mmx-43-nCr"/>
                 <constraint firstItem="swT-iM-shZ" firstAttribute="baseline" secondItem="ZZk-4j-Ji7" secondAttribute="baseline" id="NVg-BO-A8O"/>
-                <constraint firstItem="slL-2h-MPl" firstAttribute="top" secondItem="0qr-Nt-Pan" secondAttribute="bottom" constant="6" symbolic="YES" id="Nn2-m3-qrI"/>
+                <constraint firstItem="chapterDatabasePopUp" firstAttribute="top" secondItem="0qr-Nt-Pan" secondAttribute="bottom" constant="5" id="chapterDatabaseTop"/>
+                <constraint firstItem="overrideChapterNamesCheckBox" firstAttribute="top" secondItem="chapterDatabasePopUp" secondAttribute="bottom" constant="3" id="overrideChapterNamesTop"/>
+                <constraint firstItem="chapterNamesOnlyIfMatchCheckBox" firstAttribute="top" secondItem="overrideChapterNamesCheckBox" secondAttribute="bottom" constant="2" id="chapterNamesOnlyIfMatchTop"/>
+                <constraint firstItem="slL-2h-MPl" firstAttribute="top" secondItem="chapterNamesOnlyIfMatchCheckBox" secondAttribute="bottom" constant="5" symbolic="YES" id="Nn2-m3-qrI"/>
+                <constraint firstItem="chapterDatabasePopUp" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="chapterDatabaseLeading"/>
+                <constraint firstItem="overrideChapterNamesCheckBox" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="overrideChapterNamesLeading"/>
+                <constraint firstItem="chapterNamesOnlyIfMatchCheckBox" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="chapterNamesOnlyIfMatchLeading"/>
                 <constraint firstItem="ntU-85-AaJ" firstAttribute="baseline" secondItem="ztL-LO-XhV" secondAttribute="baseline" id="P2e-3H-9uY"/>
                 <constraint firstItem="s2g-Iz-52P" firstAttribute="leading" secondItem="2Hf-2V-95U" secondAttribute="trailing" constant="9" id="PCQ-pI-3nq"/>
                 <constraint firstItem="LiA-V6-VEx" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="PbT-QJ-O9O"/>

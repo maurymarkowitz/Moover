@@ -21,6 +21,7 @@
 		55E9956E30B8C126006E048F /* MASTER_PLAN.md in Resources */ = {isa = PBXBuildFile; fileRef = 55E9956730B8C126006E048F /* MASTER_PLAN.md */; };
 		55E9957530BC686C006E048F /* GuessItMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9957430BC686C006E048F /* GuessItMatcher.swift */; };
 		55E9957930BE2EF5006E048F /* SublerRegexParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9957830BE2EF5006E048F /* SublerRegexParser.swift */; };
+		55E9957B30BF8C4F006E048F /* ChaptersDBCom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9957A30BF8C4F006E048F /* ChaptersDBCom.swift */; };
 		61CEC0CE1E7569E4000FECC1 /* MultiSelectView.xib in Resources */ = {isa = PBXBuildFile; fileRef = 61CEC0CC1E7569E4000FECC1 /* MultiSelectView.xib */; };
 		8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 2A37F4B9FDCFA73011CA2CEA /* Credits.rtf */; };
 		8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165FFE840EACC02AAC07 /* InfoPlist.strings */; };
@@ -60,7 +61,7 @@
 		A9395E351F8B9ACA004C402B /* MP42FileAdditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9395E341F8B9ACA004C402B /* MP42FileAdditions.swift */; };
 		A9405AF2275E282500776561 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A9405AF1275E282500776561 /* Sparkle */; };
 		A9433A8D1F2F5C3600BB38CA /* ChapterResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9433A8C1F2F5C3600BB38CA /* ChapterResult.swift */; };
-		A9433A911F2F5D8A00BB38CA /* ChapterDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9433A901F2F5D8A00BB38CA /* ChapterDB.swift */; };
+		A9433A911F2F5D8A00BB38CA /* ChapterDBPlex.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9433A901F2F5D8A00BB38CA /* ChapterDBPlex.swift */; };
 		A944E5921F498FC4002E43F6 /* PresetPrefsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A944E5911F498FC4002E43F6 /* PresetPrefsViewController.swift */; };
 		A94A6A591ED1C5CC00049F7D /* ParseFilename in Resources */ = {isa = PBXBuildFile; fileRef = A94A6A581ED1C5CA00049F7D /* ParseFilename */; };
 		A956C1E4202F1B170050C5E2 /* Document.swift in Sources */ = {isa = PBXBuildFile; fileRef = A956C1E3202F1B170050C5E2 /* Document.swift */; };
@@ -220,7 +221,8 @@
 		55E9956830B8C126006E048F /* Metadata System Refactor.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Metadata System Refactor.md"; sourceTree = "<group>"; };
 		55E9956930B8C126006E048F /* Output Filename Formatting Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Output Filename Formatting Plan.md"; sourceTree = "<group>"; };
 		55E9957430BC686C006E048F /* GuessItMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuessItMatcher.swift; sourceTree = "<group>"; };
-		55E9957830BE2EF5006E048F /* SublerRegexParser.swift */ = {isa = PBXFileReference; path = SublerRegexParser.swift; sourceTree = "<group>"; };
+		55E9957830BE2EF5006E048F /* SublerRegexParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SublerRegexParser.swift; sourceTree = "<group>"; };
+		55E9957A30BF8C4F006E048F /* ChaptersDBCom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChaptersDBCom.swift; sourceTree = "<group>"; };
 		610362271E76D66A000DAE60 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = Classes/PropertyView/it.lproj/MultiSelectView.strings; sourceTree = "<group>"; };
 		61CEC0CD1E7569E4000FECC1 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Classes/PropertyView/Base.lproj/MultiSelectView.xib; sourceTree = "<group>"; };
 		8D15AC360486D014006FF6A4 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -362,7 +364,7 @@
 		A939EF1E3062F8D400E830A4 /* zh-CN */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-CN"; path = "zh-CN.lproj/SBActivityWindow.strings"; sourceTree = "<group>"; };
 		A939EF1F3062F8D400E830A4 /* zh-CN */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-CN"; path = "zh-CN.lproj/SBChapterSearch.strings"; sourceTree = "<group>"; };
 		A9433A8C1F2F5C3600BB38CA /* ChapterResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChapterResult.swift; path = Classes/MetadataImporters/ChapterResult.swift; sourceTree = "<group>"; };
-		A9433A901F2F5D8A00BB38CA /* ChapterDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChapterDB.swift; path = Classes/MetadataImporters/ChapterDB.swift; sourceTree = "<group>"; };
+		A9433A901F2F5D8A00BB38CA /* ChapterDBPlex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChapterDBPlex.swift; path = Classes/MetadataImporters/ChapterDBPlex.swift; sourceTree = "<group>"; };
 		A944E5911F498FC4002E43F6 /* PresetPrefsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PresetPrefsViewController.swift; path = Classes/PresetPrefsViewController.swift; sourceTree = "<group>"; };
 		A94868D31F56BA0F00C47B75 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = Classes/it.lproj/PresetEditorViewController.strings; sourceTree = "<group>"; };
 		A94A6A581ED1C5CA00049F7D /* ParseFilename */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ParseFilename; path = Utilities/ParseFilename; sourceTree = "<group>"; };
@@ -848,8 +850,9 @@
 				A9AE26BD1F3B66470041A57D /* SquaredTVArt.swift */,
 				A99189CC1F2F87EC00623ED7 /* ChapterImporter.swift */,
 				A9433A8C1F2F5C3600BB38CA /* ChapterResult.swift */,
-				A9433A901F2F5D8A00BB38CA /* ChapterDB.swift */,
+				A9433A901F2F5D8A00BB38CA /* ChapterDBPlex.swift */,
 				A92AD0151F3482350082892E /* NetworkUtilities.swift */,
+				55E9957A30BF8C4F006E048F /* ChaptersDBCom.swift */,
 			);
 			name = MetadataImporters;
 			sourceTree = "<group>";
@@ -1059,7 +1062,7 @@
 				A92ECCE31F49984C0063BFBD /* PrefsWindowController.swift in Sources */,
 				A9F4FF4B1FB708FB004473A8 /* SoundViewController.swift in Sources */,
 				A90057BC1F99E20B00FA4ED1 /* CheckBoxCellView.swift in Sources */,
-				A9433A911F2F5D8A00BB38CA /* ChapterDB.swift in Sources */,
+				A9433A911F2F5D8A00BB38CA /* ChapterDBPlex.swift in Sources */,
 				A90057BE1F99E2D800FA4ED1 /* TokenFieldCell.swift in Sources */,
 				A9ECA0532029948900D5F30C /* OffsetViewController.swift in Sources */,
 				A9395E351F8B9ACA004C402B /* MP42FileAdditions.swift in Sources */,
@@ -1073,6 +1076,7 @@
 				A956CE6B1F99EAAD00093992 /* Logger.swift in Sources */,
 				55E9957530BC686C006E048F /* GuessItMatcher.swift in Sources */,
 				A97FA41E23E9837000EE5833 /* Ratings.swift in Sources */,
+				55E9957B30BF8C4F006E048F /* ChaptersDBCom.swift in Sources */,
 				A956CE691F99E93D00093992 /* ButtonToolbarItem.swift in Sources */,
 				A98D44102036F661005CB092 /* AppDelegate.swift in Sources */,
 				A9C31E572029A75F00CEF474 /* GeneralPrefsViewController.swift in Sources */,
@@ -1635,7 +1639,7 @@
 				OTHER_CFLAGS = "";
 				OTHER_LDFLAGS = "-Wl,-rpath,@loader_path/../Frameworks";
 				OTHER_SWIFT_FLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = "org.galad.${PRODUCT_NAME:identifier}";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atria.Moover;
 				PRODUCT_NAME = Moover;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";
@@ -1681,7 +1685,7 @@
 				OTHER_CFLAGS = "";
 				OTHER_LDFLAGS = "-Wl,-rpath,@loader_path/../Frameworks";
 				OTHER_SWIFT_FLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = "org.galad.${PRODUCT_NAME:identifier}";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atria.Moover;
 				PRODUCT_NAME = Moover;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";

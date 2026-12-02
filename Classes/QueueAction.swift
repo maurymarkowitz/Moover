@@ -59,7 +59,9 @@ class QueueSetOutputFilenameAction: NSObject, QueueActionProtocol {
     func runAction(_ item: QueueItem) -> Bool {
         if let formattedName = item.mp4File?.formattedFileName() {
             let pathExtension = item.destURL.pathExtension
-            let destURL = item.destURL.deletingLastPathComponent().appendingPathComponent(formattedName).appendingPathExtension(pathExtension)
+            let destURL = item.destURL.deletingLastPathComponent()
+                .appendingPathComponent(formattedName)
+                .appendingPathExtension(pathExtension)
             item.destURL = destURL
             return true
         }
@@ -221,9 +223,9 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
                     _ = movieSearch.loadAdditionalMetadata(result, completionHandler: { metadata = $0 }).run()
                 }
             }).run()
-        case let .tvShow(seriesName, season, episode):
+        case let .tvShow(seriesName, season, episode, year):
             let service = MetadataSearch.service(name: self.tvShowProvider)
-            let tvSearch = MetadataSearch.tvSearch(service: service, tvShow: seriesName, season: season, episode: episode, language: tvShowLanguage)
+            let tvSearch = MetadataSearch.tvSearch(service: service, tvShow: seriesName, season: season, episode: episode, year: year, language: tvShowLanguage)
             _ = tvSearch.search(completionHandler: {
                 if let result = $0.first {
                     _ = tvSearch.loadAdditionalMetadata(result, completionHandler: { metadata = $0 }).run()
@@ -272,6 +274,12 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
     func runAction(_ item: QueueItem) -> Bool {
         if let file = item.mp4File {
             let searchTerms = file.extractSearchTerms(fallbackURL: item.fileURL)
+            let provider = searchTerms.isMovie ? movieProvider : tvShowProvider
+            let language = searchTerms.isMovie ? movieLanguage : tvShowLanguage
+            print("[Moover Metadata Lookup]\nSource: " + item.fileURL.path
+                + "\nProvider: " + provider
+                + "\nLanguage: " + language
+                + "\nSearch terms: " + String(describing: searchTerms))
             if let metadata = searchMetadata(terms: searchTerms) {
 
                 for item in metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyHDVideo) {
@@ -477,6 +485,69 @@ class QueueRenameChaptersAction : NSObject, QueueActionProtocol {
     required init?(coder aDecoder: NSCoder) {}
     static var supportsSecureCoding: Bool { return true }
 
+}
+
+/// Fetches an online chapter set and updates names without changing local markers.
+class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
+    private let databaseIdentifier: String
+    private let onlyIfCountsMatch: Bool
+
+    init(databaseIdentifier: String, onlyIfCountsMatch: Bool) {
+        self.databaseIdentifier = databaseIdentifier
+        self.onlyIfCountsMatch = onlyIfCountsMatch
+    }
+
+    var type: QueueActionType { .pre }
+    var localizedDescription: String { NSLocalizedString("Looking up online chapter names", comment: "Action localized description") }
+    override var description: String { NSLocalizedString("Look up online chapter names", comment: "Action description") }
+
+    func runAction(_ item: QueueItem) -> Bool {
+        guard let file = item.mp4File,
+              let localTrack = file.chapters,
+              !localTrack.chapters.isEmpty else { return false }
+        let localQuality = ChapterNameQuality.classify(chapters: localTrack.chapters.map {
+            (title: $0.title, timestamp: $0.timestamp)
+        })
+        item.chapterNameQuality = localQuality
+        guard localQuality == .medium else { return false }
+
+        let mediaType: ChapterLookupQuery.MediaType = item.format == .tv ? .tv : .movie
+        guard mediaType == .movie || (item.seasonNumber != nil && item.episodeNumber != nil) else { return false }
+        let metadata = file.metadata
+        let embeddedTitle = metadata.metadataItemsFiltered(byIdentifier: mediaType == .tv ? MP42MetadataKeyTVShow : MP42MetadataKeyName).first?.stringValue
+        let title = (embeddedTitle?.isEmpty == false ? embeddedTitle : item.mediaName)
+        guard let title, !title.isEmpty else { return false }
+
+        let query = ChapterLookupQuery(title: title,
+                                       duration: UInt64(file.duration),
+                                       mediaType: mediaType,
+                                       year: item.yearNumber,
+                                       season: item.seasonNumber,
+                                       episode: item.episodeNumber)
+        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
+        guard let result = database.service.search(query: query).first,
+              !result.chapters.isEmpty else { return false }
+
+        if onlyIfCountsMatch && result.chapters.count != localTrack.chapters.count { return false }
+
+        for (localChapter, onlineChapter) in zip(localTrack.chapters, result.chapters) {
+            localTrack.setTitle(onlineChapter.name, forChapter: localChapter)
+        }
+        item.chapterNameQuality = .high
+        return true
+    }
+
+    func encode(with aCoder: NSCoder) {
+        aCoder.encode(databaseIdentifier, forKey: "databaseIdentifier")
+        aCoder.encode(onlyIfCountsMatch, forKey: "onlyIfCountsMatch")
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        databaseIdentifier = aDecoder.decodeObject(of: NSString.self, forKey: "databaseIdentifier") as? String ?? ChapterDatabase.plex.rawValue
+        onlyIfCountsMatch = aDecoder.decodeBool(forKey: "onlyIfCountsMatch")
+    }
+
+    static var supportsSecureCoding: Bool { true }
 }
 
 enum QueueColorSpaceActionTag: UInt16 {

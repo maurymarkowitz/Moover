@@ -30,6 +30,8 @@ final class Queue {
 
     private let logger = Logger.shared
 
+    var overwriteConfirmationHandler: ((URL, URL) -> Bool)?
+
     enum Status {
         case unknown
         case working
@@ -97,7 +99,9 @@ final class Queue {
 
             self.handleSBStatusWorking(progress: 0, index: self.index(of: item))
             do {
-                try item.process()
+                try item.process { sourceURL, destinationURL in
+                    self.confirmOverwrite(sourceURL: sourceURL, destinationURL: destinationURL)
+                }
 
                 var cancelled = false
                 self.arrayQueue.sync {
@@ -115,7 +119,16 @@ final class Queue {
                 }
             } catch {
                 item.recordFailure(error)
-                self.handleSBStatusFailed(error: error)
+                let overwriteWasDeclined: Bool
+                if let processError = error as? QueueItem.ProcessError,
+                   case .overwriteDeclined = processError {
+                    overwriteWasDeclined = true
+                } else {
+                    overwriteWasDeclined = false
+                }
+                if !overwriteWasDeclined {
+                    self.handleSBStatusFailed(error: error)
+                }
 
                 var cancelled = false
                 self.arrayQueue.sync {
@@ -283,6 +296,16 @@ final class Queue {
             IOPMAssertionRelease(sleepAssertion)
             sleepAssertionSuccess = kIOReturnInvalid
             sleepAssertion = IOPMAssertionID(0)
+        }
+    }
+
+    private func confirmOverwrite(sourceURL: URL, destinationURL: URL) -> Bool {
+        guard let handler = overwriteConfirmationHandler else { return false }
+        if Thread.isMainThread {
+            return handler(sourceURL, destinationURL)
+        }
+        return DispatchQueue.main.sync {
+            handler(sourceURL, destinationURL)
         }
     }
 

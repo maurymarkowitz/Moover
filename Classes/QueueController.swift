@@ -53,6 +53,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var metadataEditorWindow: NSWindow?
     private var metadataEditorItem: QueueItem?
     private var metadataEditorOriginalStatus: QueueItem.Status?
+    private var chapterEditorWindow: NSWindow?
+    private var chapterEditorItem: QueueItem?
+    private var chapterEditorOriginalStatus: QueueItem.Status?
+    private var chapterEditorOriginalValues: [(Double, String)] = []
 
     private lazy var docImg: NSImage = {
         // Load a generic movie icon to display in the table view
@@ -84,6 +88,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             fatalError("Invalid queue url")
         }
         super.init(window: nil)
+        queue.overwriteConfirmationHandler = { [weak self] sourceURL, destinationURL in
+            self?.confirmOverwrite(sourceURL: sourceURL, destinationURL: destinationURL) ?? false
+        }
         _ = window
     }
 
@@ -126,6 +133,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "textColumn": "Subtitle and text track format. A black ring means no text track is present.",
             "detailsReadinessColumn": "Metadata details readiness.",
             "artworkReadinessColumn": "Artwork readiness.",
+            "chapterLookupStatusColumn": "Online chapter names were found for this file.",
             "formatColumn": "Media type: TV, Movie, or Video.",
             "metadataStatusColumn": "Parsing and online metadata lookup status.",
             "mediaNameColumn": "TV show or movie name.",
@@ -224,10 +232,19 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         // Start every restored row with neutral readiness indicators. Active rows
         // will reveal their current analysis after their startup scan completes.
+        var clearedChapterLookupStatus = false
         for index in 0..<queue.count {
             let item = queue.item(at: index)
+            item.chapterLookupOutcome = .notChecked
+            if item.hasChapterData {
+                item.hasChapterData = false
+                clearedChapterLookupStatus = true
+            }
             item.beginReadinessIndicatorCheck()
             scheduleFileReadinessAnalysis(for: item)
+        }
+        if clearedChapterLookupStatus {
+            try? saveToDisk()
         }
         for index in 0..<queue.count {
             let item = queue.item(at: index)
@@ -240,8 +257,32 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard let closedWindow = notification.object as? NSWindow,
-              closedWindow === metadataEditorWindow else { return }
+        guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === chapterEditorWindow {
+            let item = chapterEditorItem
+            let originalStatus = chapterEditorOriginalStatus
+            let originalValues = chapterEditorOriginalValues
+            let currentValues = (chapterEditorWindow?.contentViewController as? ChapterViewController)?.track.chapters.map {
+                (Double($0.timestamp), $0.title)
+            } ?? []
+            chapterEditorWindow = nil
+            chapterEditorItem = nil
+            chapterEditorOriginalStatus = nil
+            chapterEditorOriginalValues = []
+
+            DispatchQueue.main.async { [weak self, weak item] in
+                guard let self, let item else { return }
+                if let originalStatus { item.status = originalStatus }
+                if !originalValues.elementsEqual(currentValues, by: { $0.0 == $1.0 && $0.1 == $1.1 }) {
+                    item.markChaptersAsManuallyEdited()
+                }
+                let row = self.queue.index(of: item)
+                if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                try? self.saveToDisk()
+            }
+            return
+        }
+        guard closedWindow === metadataEditorWindow else { return }
         let item = metadataEditorItem
         let originalStatus = metadataEditorOriginalStatus
         let metadataWasChanged = (metadataEditorWindow?.contentViewController as? MovieViewController)?.hasMetadataChanges ?? false
@@ -494,6 +535,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if prefs.renameChapters {
             item.addAction(QueueRenameChaptersAction())
         }
+        if prefs.overrideChapterNames {
+            item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: prefs.chapterDatabase,
+                                                         onlyIfCountsMatch: prefs.chapterNamesOnlyIfMatch))
+        }
         if prefs.fixTrackLanguage {
             item.addAction(QueueSetLanguageAction(language: prefs.fixTrackLanguageValue))
         }
@@ -534,12 +579,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private func scheduleFileReadinessAnalysis(for item: QueueItem) {
         DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
             guard let item else { return }
+            let hadChapterData = item.hasChapterData
             item.analyzeFileReadinessForStartup()
+            item.updateChapterDataAvailabilityFromFile()
+            let foundChapterDataInFile = !hadChapterData && item.hasChapterData
             DispatchQueue.main.async { [weak self, weak item] in
                 guard let self, let item else { return }
                 let row = self.queue.index(of: item)
                 if row >= 0 {
                     self.updateUI(indexes: IndexSet(integer: row))
+                }
+                if foundChapterDataInFile {
+                    try? self.saveToDisk()
                 }
             }
         }
@@ -584,7 +635,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                                     "\(candidate.title ?? "<no title>") [\(candidate.confidence.rawValue), \(candidate.mediaType.rawValue), year=\(candidate.year.map(String.init) ?? "-"), season=\(candidate.season.map(String.init) ?? "-"), episode=\(candidate.episode.map(String.init) ?? "-")]"
                                 }.joined(separator: " | ")
                             }
-                            print("Queue parser results — \(url.lastPathComponent)\n  SublerRegex: \(describe(sublerRegexResults))\n  Rules-based: \(describe(rulesBasedResults))")
                             return (index, results)
                         }
                     }
@@ -721,6 +771,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         tvShow: candidate.title ?? "",
                         season: candidate.season,
                         episode: candidate.episode,
+                        year: candidate.year,
                         language: searchLanguage
                     )
                 case .unknown:
@@ -1219,6 +1270,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         queue.start()
     }
 
+    private func confirmOverwrite(sourceURL: URL, destinationURL: URL) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = NSLocalizedString("A file already exists at the destination.", comment: "Overwrite confirmation")
+        alert.informativeText = "\(destinationURL.lastPathComponent)\n\n\(destinationURL.path)\n\n" +
+            NSLocalizedString("Do you want to replace it?", comment: "Overwrite confirmation")
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Overwrite confirmation"))
+        alert.addButton(withTitle: NSLocalizedString("Overwrite", comment: "Overwrite confirmation"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     @IBAction func stop(_ sender: Any?) {
         queue.stop()
     }
@@ -1305,6 +1367,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let textColumn = NSUserInterfaceItemIdentifier(rawValue: "textColumn")
     private let detailsReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "detailsReadinessColumn")
     private let artworkReadinessColumn = NSUserInterfaceItemIdentifier(rawValue: "artworkReadinessColumn")
+    private let chapterLookupStatusColumn = NSUserInterfaceItemIdentifier(rawValue: "chapterLookupStatusColumn")
     private let formatColumn = NSUserInterfaceItemIdentifier(rawValue: "formatColumn")
     private let metadataStatusColumn = NSUserInterfaceItemIdentifier(rawValue: "metadataStatusColumn")
     private let mediaNameColumn = NSUserInterfaceItemIdentifier(rawValue: "mediaNameColumn")
@@ -1356,6 +1419,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
+    private func queueStatusSymbol(_ name: String) -> NSImage? {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .medium)
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableColumn?.identifier == statusColumn {
             let item = queue.item(at: row)
@@ -1380,15 +1449,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 statusDescription = "Writing"
                 isSpinning = true
             case .completed:
-                statusImage = NSImage(named: "EncodeComplete")
+                statusImage = queueStatusSymbol("checkmark.circle.fill")
                 statusDescription = "Complete"
                 isSpinning = false
             case .failed:
-                statusImage = NSImage(named: "EncodeCanceled")
+                statusImage = queueStatusSymbol("xmark.circle.fill")
                 statusDescription = "Failed"
                 isSpinning = false
             case .cancelled:
-                statusImage = NSImage(named: "EncodeCanceled")
+                statusImage = queueStatusSymbol("xmark.circle.fill")
                 statusDescription = "Cancelled"
                 isSpinning = false
             }
@@ -1403,7 +1472,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             indicator.translatesAutoresizingMaskIntoConstraints = false
             indicator.imageAlignment = .alignCenter
             indicator.imageScaling = .scaleProportionallyDown
-            if !isSpinning { indicator.contentTintColor = nil }
+            if !isSpinning {
+                switch item.status {
+                case .completed:
+                    indicator.contentTintColor = .systemGreen
+                case .failed:
+                    indicator.contentTintColor = .systemRed
+                case .cancelled:
+                    indicator.contentTintColor = .secondaryLabelColor
+                default:
+                    indicator.contentTintColor = nil
+                }
+            }
             setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: isSpinning)
             indicator.toolTip = statusDescription
             cell.toolTip = statusDescription
@@ -1411,8 +1491,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 NSLayoutConstraint.activate([
                     indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
                     indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    indicator.widthAnchor.constraint(equalToConstant: 16),
-                    indicator.heightAnchor.constraint(equalToConstant: 16)
+                    indicator.widthAnchor.constraint(equalToConstant: 18),
+                    indicator.heightAnchor.constraint(equalToConstant: 18)
                 ])
             }
             return cell
@@ -1444,8 +1524,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 NSLayoutConstraint.activate([
                     indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
                     indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    indicator.widthAnchor.constraint(equalToConstant: 8),
-                    indicator.heightAnchor.constraint(equalToConstant: 8)
+                    indicator.widthAnchor.constraint(equalToConstant: 18),
+                    indicator.heightAnchor.constraint(equalToConstant: 18)
                 ])
             }
 
@@ -1459,9 +1539,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             default: readiness = item.artworkReadiness
             }
             if columnIdentifier == textColumn && readiness == .notApplicable {
-                let ringImage = NSImage(size: NSSize(width: 8, height: 8))
+                let ringImage = NSImage(size: NSSize(width: 18, height: 18))
                 ringImage.lockFocus()
-                let ring = NSBezierPath(ovalIn: NSRect(x: 0.75, y: 0.75, width: 6.5, height: 6.5))
+                let ring = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
                 NSColor.white.setFill()
                 ring.fill()
                 NSColor.black.setStroke()
@@ -1472,10 +1552,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 indicator.image = ringImage
                 indicator.contentTintColor = nil
             } else {
-                indicator.image = NSImage(
-                    systemSymbolName: "circle.fill",
-                    accessibilityDescription: nil
-                )
+                let symbolName: String
+                switch readiness {
+                case .unchanged, .ready, .minorIssues:
+                    symbolName = "checkmark.circle.fill"
+                case .blocked:
+                    symbolName = "xmark.circle.fill"
+                case .notApplicable, .unknown:
+                    symbolName = "circle.fill"
+                }
+                indicator.image = queueStatusSymbol(symbolName)
                 indicator.contentTintColor = readiness.color
             }
             let indicatorToolTip: String?
@@ -1508,19 +1594,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     popup.addItem(withTitle: "-")
                     popup.lastItem?.tag = -1
                     popup.lastItem?.isEnabled = false
-                    popup.addItems(withTitles: ["TV", "Movie", "Video"])
-                    popup.item(withTitle: "TV")?.tag = QueueItem.Format.tv.rawValue
-                    popup.item(withTitle: "Movie")?.tag = QueueItem.Format.movie.rawValue
-                    popup.item(withTitle: "Video")?.tag = QueueItem.Format.video.rawValue
+                    popup.addItems(withTitles: [
+                        NSLocalizedString("TV", comment: "Queue media type"),
+                        NSLocalizedString("Movie", comment: "Queue media type"),
+                        NSLocalizedString("Video", comment: "Queue media type")
+                    ])
+                    popup.item(at: 1)?.tag = QueueItem.Format.tv.rawValue
+                    popup.item(at: 2)?.tag = QueueItem.Format.movie.rawValue
+                    popup.item(at: 3)?.tag = QueueItem.Format.video.rawValue
                     popup.autoenablesItems = false
                     popup.target = self
                     popup.action = #selector(changeFormat(_:))
+                    popup.sizeToFit()
+                    let popupWidth = max(65, ceil(popup.frame.width))
+                    if let column = tableView.tableColumn(withIdentifier: formatColumn) {
+                        column.width = max(column.minWidth, popupWidth + 4)
+                    }
                     popup.translatesAutoresizingMaskIntoConstraints = false
                     cell.addSubview(popup)
                     NSLayoutConstraint.activate([
-                        popup.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
+                        popup.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
                         popup.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                        popup.widthAnchor.constraint(equalToConstant: 65)
+                        popup.widthAnchor.constraint(equalToConstant: popupWidth)
                     ])
                 }
                 popup.tag = row
@@ -1554,16 +1649,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let statusImage: NSImage?
             switch status {
             case .waiting:
-                statusImage = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+                statusImage = queueStatusSymbol("magnifyingglass")
                 indicator.contentTintColor = .secondaryLabelColor
             case .parsing, .searching:
                 statusImage = NSImage(named: "EncodeWorking")
                 indicator.contentTintColor = nil
             case .complete:
-                statusImage = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+                statusImage = queueStatusSymbol("checkmark.circle.fill")
                 indicator.contentTintColor = .systemGreen
             case .needsReview:
-                statusImage = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil)
+                statusImage = queueStatusSymbol("questionmark.circle")
                 indicator.contentTintColor = .systemOrange
             }
             setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: status.isActive)
@@ -1573,10 +1668,75 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 NSLayoutConstraint.activate([
                     indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
                     indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    indicator.widthAnchor.constraint(equalToConstant: 16),
-                    indicator.heightAnchor.constraint(equalToConstant: 16)
+                    indicator.widthAnchor.constraint(equalToConstant: 18),
+                    indicator.heightAnchor.constraint(equalToConstant: 18)
                 ])
             }
+            return cell
+        }
+        if tableColumn?.identifier == chapterLookupStatusColumn {
+            let item = queue.item(at: row)
+            guard let cell = tableView.makeView(withIdentifier: chapterLookupStatusColumn, owner: self) as? NSTableCellView else {
+                return nil
+            }
+            let indicator: NSImageView
+            if let existing = cell.subviews.compactMap({ $0 as? NSImageView }).first {
+                indicator = existing
+            } else {
+                indicator = NSImageView(frame: .zero)
+                indicator.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(indicator)
+                NSLayoutConstraint.activate([
+                    indicator.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    indicator.widthAnchor.constraint(equalToConstant: 18),
+                    indicator.heightAnchor.constraint(equalToConstant: 18)
+                ])
+            }
+            let quality = item.chapterNameQuality
+            let lookupOutcome = item.chapterLookupOutcome
+            switch lookupOutcome {
+            case .searching:
+                indicator.image = queueStatusSymbol("arrow.triangle.2.circlepath")
+                indicator.contentTintColor = .systemOrange
+            case .notChecked, .found, .notFound, .failed:
+                indicator.image = quality != .none || lookupOutcome == .found
+                    ? queueStatusSymbol("checkmark.circle.fill")
+                    : queueStatusSymbol("circle")
+                switch quality {
+                case .none:
+                    indicator.contentTintColor = .secondaryLabelColor
+                case .medium:
+                    indicator.contentTintColor = QueueItem.FormatReadiness.minorIssues.color
+                case .high:
+                    indicator.contentTintColor = .systemBlue
+                }
+            }
+            let tooltip: String
+            switch quality {
+            case .none:
+                tooltip = "No chapter data found"
+            case .medium:
+                tooltip = "Chapter data is present, but the names look generic"
+            case .high:
+                tooltip = "Chapter data has descriptive names"
+            }
+            let lookupDescription: String
+            switch lookupOutcome {
+            case .notChecked:
+                lookupDescription = "Online chapter lookup has not completed"
+            case .searching:
+                lookupDescription = "Online chapter lookup is in progress"
+            case .found:
+                lookupDescription = "Online chapter lookup succeeded"
+            case .notFound:
+                lookupDescription = "Online chapter lookup found no matching chapters"
+            case .failed:
+                lookupDescription = "Online chapter lookup failed"
+            }
+            let fullTooltip = "\(tooltip). \(lookupDescription)."
+            indicator.toolTip = fullTooltip
+            cell.toolTip = fullTooltip
             return cell
         }
         if tableColumn?.identifier == mediaNameColumn {
@@ -1886,6 +2046,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             showMetadataPane(for: item)
         case artworkReadinessColumn:
             showArtworkChooser(for: item)
+        case chapterLookupStatusColumn:
+            showChapterEditor(for: item)
         default:
             break
         }
@@ -1936,6 +2098,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                                    tvShow: candidate.title ?? "",
                                    season: candidate.season,
                                    episode: candidate.episode,
+                                   year: candidate.year,
                                    language: language)
             }
 
@@ -1956,6 +2119,80 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 sheet.contentViewController = controller
                 self.artworkSearchSheet = sheet
                 window.beginSheet(sheet)
+            }
+        }
+    }
+
+    private func showChapterEditor(for item: QueueItem) {
+        guard item.status != .working, item.status != .editing else { return }
+        if let existingWindow = chapterEditorWindow {
+            existingWindow.makeKeyAndOrderFront(self)
+            return
+        }
+
+        let originalStatus = item.status
+        chapterEditorOriginalStatus = originalStatus
+        chapterEditorItem = item
+        item.status = .editing
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+
+        let editorWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 420),
+                                    styleMask: [.titled, .closable, .resizable],
+                                    backing: .buffered,
+                                    defer: false)
+        editorWindow.isReleasedWhenClosed = false
+        editorWindow.title = "Chapters"
+        editorWindow.contentViewController = metadataLoadingController()
+        editorWindow.delegate = self
+        chapterEditorWindow = editorWindow
+        editorWindow.center()
+        editorWindow.makeKeyAndOrderFront(self)
+        NSApp.activate(ignoringOtherApps: true)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
+            guard let self, let item else { return }
+            do {
+                try item.prepare(runActions: false)
+                DispatchQueue.main.async {
+                    guard self.chapterEditorItem === item,
+                          let file = item.mp4File,
+                          let editorWindow = self.chapterEditorWindow else { return }
+                    let track = file.chapters ?? {
+                        let newTrack = MP42ChapterTrack()
+                        file.addTrack(newTrack)
+                        return newTrack
+                    }()
+                    self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
+                    let controller = ChapterViewController(track: track)
+                    controller.onChapterContentChanged = { [weak self, weak item, weak controller] in
+                        guard let self, let item, let controller else { return }
+                        item.chapterNameQuality = ChapterNameQuality.classify(chapters: controller.track.chapters.map {
+                            (title: $0.title, timestamp: $0.timestamp)
+                        })
+                        let row = self.queue.index(of: item)
+                        if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                    }
+                    editorWindow.contentViewController = controller
+                    editorWindow.setContentSize(NSSize(width: 600, height: 420))
+                    editorWindow.center()
+                    editorWindow.makeKeyAndOrderFront(self)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard self.chapterEditorItem === item else { return }
+                    let loadingWindow = self.chapterEditorWindow
+                    self.chapterEditorWindow = nil
+                    loadingWindow?.close()
+                    item.status = originalStatus
+                    self.chapterEditorItem = nil
+                    self.chapterEditorOriginalStatus = nil
+                    self.chapterEditorOriginalValues = []
+                    let row = self.queue.index(of: item)
+                    if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                    self.presentError(error)
+                }
             }
         }
     }

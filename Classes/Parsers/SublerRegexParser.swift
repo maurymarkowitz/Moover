@@ -36,8 +36,8 @@ enum SublerRegexParser {
 
     private static func normalizeDots(in terms: MetadataSearchTerms) -> MetadataSearchTerms {
         switch terms {
-        case .tvShow(let name, let season, let episode):
-            return .tvShow(seriesName: name.replacingOccurrences(of: ".", with: " "), season: season, episode: episode)
+        case .tvShow(let name, let season, let episode, let year):
+            return .tvShow(seriesName: name.replacingOccurrences(of: ".", with: " "), season: season, episode: episode, year: year)
         case .movie(let title):
             return .movie(title: title.replacingOccurrences(of: ".", with: " "))
         case .none:
@@ -63,7 +63,7 @@ enum SublerRegexParser {
               let episodeRange = Range(match.range(at: 3), in: filename) else { return nil }
         let name = String(filename[nameRange])
         guard !name.isEmpty else { return nil }
-        return .tvShow(seriesName: name, season: 1, episode: Int(filename[episodeRange]))
+        return .tvShow(seriesName: name, season: 1, episode: Int(filename[episodeRange]), year: nil)
     }
 
     private static func parseSwiftRules(_ filename: String, fallbackFilename: String) -> MetadataSearchTerms? {
@@ -82,10 +82,10 @@ enum SublerRegexParser {
                 let season = Int(capture(2) ?? "1")
                 let episodeText = capture(3)
                 let episode = episodeText.flatMap { Int($0) ?? Double($0).map(Int.init) }
-                return .tvShow(seriesName: series.isEmpty ? fallbackFilename : series, season: season, episode: episode)
+                return .tvShow(seriesName: series.isEmpty ? fallbackFilename : series, season: season, episode: episode, year: nil)
             case .tvEpisodeOnly:
                 let series = clean(capture(1) ?? fallbackFilename, replacingDots: true)
-                return .tvShow(seriesName: series.isEmpty ? fallbackFilename : series, season: nil, episode: capture(2).flatMap(Int.init))
+                return .tvShow(seriesName: series.isEmpty ? fallbackFilename : series, season: nil, episode: capture(2).flatMap(Int.init), year: nil)
             case .seasonOnly:
                 // The original command-line adapter reports season-only matches as unknown.
                 return nil

@@ -15,6 +15,9 @@ final class QueuePreferences: NSObject {
     static private let SBQueueClearTrackName: String = "SBQueueClearTrackName"
     static private let SBQueuePrettifyAudioTrackName: String = "SBQueuePrettifyAudioTrackName"
     static private let SBQueueRenameChapters: String = "SBQueueRenameChapters"
+    static private let SBQueueChapterDatabase: String = "SBQueueChapterDatabase"
+    static private let SBQueueOverrideChapterNames: String = "SBQueueOverrideChapterNames"
+    static private let SBQueueChapterNamesOnlyIfMatch: String = "SBQueueChapterNamesOnlyIfMatch"
     static private let SBQueueMetadata: String = "SBQueueMetadata"
     static private let SBQueueSubtitles: String = "SBQueueSubtitles"
     static private let SBQueueSet: String = "SBQueueSet"
@@ -62,6 +65,18 @@ final class QueuePreferences: NSObject {
     @objc dynamic var clearTrackName: Bool
     @objc dynamic var prettifyAudioTrackName: Bool
     @objc dynamic var renameChapters: Bool
+    @objc dynamic var chapterDatabase: String
+    @objc dynamic var chapterDatabaseIndex: Int {
+        get {
+            ChapterDatabase.allCases.firstIndex(where: { $0.rawValue == chapterDatabase }) ?? 0
+        }
+        set {
+            guard ChapterDatabase.allCases.indices.contains(newValue) else { return }
+            chapterDatabase = ChapterDatabase.allCases[newValue].rawValue
+        }
+    }
+    @objc dynamic var overrideChapterNames: Bool
+    @objc dynamic var chapterNamesOnlyIfMatch: Bool
     @objc dynamic var subtitles: Bool
     @objc dynamic var metadataSet: MetadataPreset?
 
@@ -106,6 +121,9 @@ final class QueuePreferences: NSObject {
         self.clearTrackName = ud.bool(forKey: QueuePreferences.SBQueueClearTrackName)
         self.prettifyAudioTrackName = ud.bool(forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
         self.renameChapters = ud.bool(forKey: QueuePreferences.SBQueueRenameChapters)
+        self.chapterDatabase = ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.plex.rawValue
+        self.overrideChapterNames = ud.bool(forKey: QueuePreferences.SBQueueOverrideChapterNames)
+        self.chapterNamesOnlyIfMatch = ud.bool(forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
         self.subtitles = ud.bool(forKey: QueuePreferences.SBQueueSubtitles)
         if let presetName = ud.string(forKey: QueuePreferences.SBQueueSet) {
             self.metadataSet = PresetManager.shared.item(name: presetName) as? MetadataPreset
@@ -148,6 +166,9 @@ final class QueuePreferences: NSObject {
                      QueuePreferences.SBQueueClearTrackName: false,
                      QueuePreferences.SBQueuePrettifyAudioTrackName: false,
                      QueuePreferences.SBQueueRenameChapters: false,
+                     QueuePreferences.SBQueueChapterDatabase: ChapterDatabase.plex.rawValue,
+                     QueuePreferences.SBQueueOverrideChapterNames: false,
+                     QueuePreferences.SBQueueChapterNamesOnlyIfMatch: false,
                      QueuePreferences.SBQueueMetadata: false,
                      QueuePreferences.SBQueueSubtitles: true,
                      QueuePreferences.SBQueueApplyColorSpace: false,
@@ -188,6 +209,9 @@ final class QueuePreferences: NSObject {
         ud.set(clearTrackName, forKey: QueuePreferences.SBQueueClearTrackName)
         ud.set(prettifyAudioTrackName, forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
         ud.set(renameChapters, forKey: QueuePreferences.SBQueueRenameChapters)
+        ud.set(chapterDatabase, forKey: QueuePreferences.SBQueueChapterDatabase)
+        ud.set(overrideChapterNames, forKey: QueuePreferences.SBQueueOverrideChapterNames)
+        ud.set(chapterNamesOnlyIfMatch, forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
         ud.set(subtitles, forKey: QueuePreferences.SBQueueSubtitles)
         ud.set(metadataSet?.title, forKey: QueuePreferences.SBQueueSet)
 

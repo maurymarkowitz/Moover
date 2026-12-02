@@ -451,16 +451,49 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
     }
 
     @IBAction func searchChapters(_ sender: Any?) {
-          let name = mp4.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue
-          let url = mp4.firstSourceURL ?? doc.fileURL
-          let title = (name?.isEmpty == false ? name : url?.lastPathComponent) ?? ""
-          let duration = UInt64(mp4.duration)
-
-          let controller = ChapterSearchController(delegate: self, title: title, duration: duration)
-          contentViewController?.presentAsSheet(controller)
+        let metadata = mp4.metadata
+        let name = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue
+        let seriesName = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue
+        let season = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue
+        let episode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
+        let url = mp4.firstSourceURL ?? doc.fileURL
+        let fallbackTitle = (name?.isEmpty == false ? name : url?.lastPathComponent) ?? ""
+        let isTV = seriesName != nil || season != nil || episode != nil
+        let title = isTV ? (seriesName ?? fallbackTitle) : fallbackTitle
+        let query = ChapterLookupQuery(title: title,
+                                       duration: UInt64(mp4.duration),
+                                       mediaType: isTV ? .tv : .movie,
+                                       season: season,
+                                       episode: episode)
+        let preferences = QueuePreferences()
+        let database = ChapterDatabase(rawValue: preferences.chapterDatabase) ?? .plex
+        let controller = ChapterSearchController(delegate: self,
+                                                 title: title,
+                                                 duration: UInt64(mp4.duration),
+                                                 service: database.service,
+                                                 query: query)
+        contentViewController?.presentAsSheet(controller)
     }
 
     func didSelect(chapters: [MP42TextSample]) {
+        let preferences = QueuePreferences()
+        if preferences.overrideChapterNames {
+            guard let existingTrack = mp4.chapters else { return }
+            if preferences.chapterNamesOnlyIfMatch && existingTrack.chapters.count != chapters.count {
+                let alert = NSAlert()
+                alert.messageText = NSLocalizedString("Chapter counts do not match", comment: "Chapter names only override")
+                alert.informativeText = NSLocalizedString("The online chapter set has a different number of entries, so the existing chapter markers were left unchanged.", comment: "Chapter names only override")
+                alert.runModal()
+                return
+            }
+
+            for (existingChapter, fetchedChapter) in zip(existingTrack.chapters, chapters) {
+                existingTrack.setTitle(fetchedChapter.title, forChapter: existingChapter)
+            }
+            tracksViewController.reloadData()
+            return
+        }
+
         let chapterTrack = MP42ChapterTrack()
         for chapter in chapters {
             chapterTrack.addChapter(chapter)

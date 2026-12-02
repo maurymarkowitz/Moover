@@ -8,6 +8,80 @@
 import Cocoa
 import MP42Foundation
 
+enum ChapterNameQuality: String {
+    case none
+    case medium
+    case high
+
+    private static let simpleNameRegex: Regex<AnyRegexOutput>? = try? Regex(
+        "(?i)^(?:chapter\\s*\\d+|\\d+\\s+chapter(?:\\s+\\d+)?)$"
+    )
+    private static let numericNameRegex: Regex<AnyRegexOutput>? = try? Regex("^\\d+$")
+    private static let timeNameRegex: Regex<AnyRegexOutput>? = try? Regex(
+        "^\\d{1,2}:\\d{2}(?::\\d{2})?(?:[.,]\\d+)?$"
+    )
+
+    static func classify(chapters: [(title: String, timestamp: UInt64)]) -> ChapterNameQuality {
+        guard !chapters.isEmpty else { return .none }
+
+        if areSequentialNumberNames(chapters.map(\.title)) {
+            return .medium
+        }
+
+        for (index, chapter) in chapters.enumerated() {
+            let name = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return .medium }
+
+            if let simpleNameRegex, (try? name.wholeMatch(of: simpleNameRegex)) != nil {
+                return .medium
+            }
+
+            if let timeNameRegex,
+               (try? name.wholeMatch(of: timeNameRegex)) != nil,
+               let namedTime = seconds(fromTimeName: name),
+               abs(namedTime - Double(chapter.timestamp) / 1000) <= 2 {
+                return .medium
+            }
+        }
+
+        return .high
+    }
+
+    private static func areSequentialNumberNames(_ names: [String]) -> Bool {
+        guard let numericNameRegex else { return false }
+        let numbers = names.compactMap { name -> Int? in
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (try? trimmedName.wholeMatch(of: numericNameRegex)) != nil else { return nil }
+            return Int(trimmedName)
+        }
+        guard numbers.count == names.count else { return false }
+        return numbers.enumerated().allSatisfy { $0.element == $0.offset + 1 }
+            || numbers.enumerated().allSatisfy { $0.element == $0.offset }
+    }
+
+    private static func seconds(fromTimeName name: String) -> Double? {
+        let decimalParts = name.replacingOccurrences(of: ",", with: ".").split(separator: ".", maxSplits: 1)
+        let clockParts = decimalParts[0].split(separator: ":").compactMap { Int($0) }
+        guard clockParts.count == 2 || clockParts.count == 3 else { return nil }
+        let wholeSeconds: Int
+        if clockParts.count == 3 {
+            wholeSeconds = clockParts[0] * 3600 + clockParts[1] * 60 + clockParts[2]
+        } else {
+            wholeSeconds = clockParts[0] * 60 + clockParts[1]
+        }
+        let fraction = decimalParts.count == 2 ? Double("0." + decimalParts[1]) ?? 0 : 0
+        return Double(wholeSeconds) + fraction
+    }
+}
+
+enum ChapterLookupOutcome: String {
+    case notChecked
+    case searching
+    case found
+    case notFound
+    case failed
+}
+
 @objc(SBQueueItem) final class QueueItem: NSObject, NSSecureCoding {
 
     enum Format: Int, CaseIterable {
@@ -28,7 +102,7 @@ import MP42Foundation
             switch self {
             case .unchanged: return .systemBlue
             case .ready: return .systemGreen
-            case .minorIssues: return .systemYellow
+            case .minorIssues: return NSColor(calibratedRed: 0.84, green: 0.72, blue: 0.05, alpha: 1.0)
             case .blocked: return .systemRed
             case .notApplicable, .unknown: return .black
             }
@@ -106,6 +180,86 @@ import MP42Foundation
             subtitleFormatAnalysisLock.lock()
             cachedSubtitleFormatAnalysis = nil
             subtitleFormatAnalysisLock.unlock()
+        }
+    }
+
+    var hasChapterData: Bool {
+        get { chapterNameQuality != .none }
+        set {
+            chapterNameQuality = newValue ? .medium : .none
+        }
+    }
+
+    var chapterNameQuality: ChapterNameQuality {
+        get {
+            queue.sync {
+                if let rawValue = attributes["MooverQueueItemChapterNameQuality"] as? String,
+                   let quality = ChapterNameQuality(rawValue: rawValue) {
+                    return quality
+                }
+                let legacyValue = attributes["MooverQueueItemHasChapterData"] as? Bool
+                    ?? attributes["MooverQueueItemChaptersFoundOnline"] as? Bool
+                    ?? false
+                return legacyValue ? .medium : .none
+            }
+        }
+        set {
+            queue.sync {
+                attributes["MooverQueueItemChapterNameQuality"] = newValue.rawValue
+                attributes["MooverQueueItemHasChapterData"] = newValue != .none
+                attributes.removeValue(forKey: "MooverQueueItemChaptersFoundOnline")
+            }
+        }
+    }
+
+    var chapterLookupOutcome: ChapterLookupOutcome {
+        get {
+            queue.sync {
+                guard let rawValue = attributes["MooverQueueItemChapterLookupOutcome"] as? String else {
+                    return .notChecked
+                }
+                return ChapterLookupOutcome(rawValue: rawValue) ?? .notChecked
+            }
+        }
+        set {
+            queue.sync {
+                attributes["MooverQueueItemChapterLookupOutcome"] = newValue.rawValue
+                if newValue == .notChecked {
+                    attributes["MooverQueueItemChapterLookupCompletedProviders"] = 0
+                    attributes["MooverQueueItemChapterLookupFailedProviders"] = 0
+                }
+            }
+        }
+    }
+
+    func beginChapterLookup() {
+        queue.sync {
+            attributes["MooverQueueItemChapterLookupOutcome"] = ChapterLookupOutcome.searching.rawValue
+            attributes["MooverQueueItemChapterLookupCompletedProviders"] = 0
+            attributes["MooverQueueItemChapterLookupFailedProviders"] = 0
+        }
+    }
+
+    func recordChapterLookupResult(_ response: ChapterServiceResponse, totalProviders: Int) {
+        queue.sync {
+            if case .results(let results) = response, !results.isEmpty {
+                attributes["MooverQueueItemChapterLookupOutcome"] = ChapterLookupOutcome.found.rawValue
+                return
+            }
+
+            let completedProviders = (attributes["MooverQueueItemChapterLookupCompletedProviders"] as? Int ?? 0) + 1
+            attributes["MooverQueueItemChapterLookupCompletedProviders"] = completedProviders
+            if case .failure = response {
+                let failedProviders = (attributes["MooverQueueItemChapterLookupFailedProviders"] as? Int ?? 0) + 1
+                attributes["MooverQueueItemChapterLookupFailedProviders"] = failedProviders
+            }
+            if completedProviders >= totalProviders,
+               ChapterLookupOutcome(rawValue: attributes["MooverQueueItemChapterLookupOutcome"] as? String ?? "") != .found {
+                let failedProviders = attributes["MooverQueueItemChapterLookupFailedProviders"] as? Int ?? 0
+                attributes["MooverQueueItemChapterLookupOutcome"] = (failedProviders > 0
+                    ? ChapterLookupOutcome.failed
+                    : ChapterLookupOutcome.notFound).rawValue
+            }
         }
     }
 
@@ -450,6 +604,16 @@ import MP42Foundation
         retryAfterMetadataChangeIfNeeded()
         invalidateExistingMetadataAnalysis()
         invalidateMetadataValidationForManualEdit()
+    }
+
+    func markChaptersAsManuallyEdited() {
+        queue.sync {
+            if statusInternal == .completed || statusInternal == .failed {
+                statusInternal = .ready
+                failureReasonInternal = nil
+                failureOutputFingerprint = nil
+            }
+        }
     }
 
     func refreshManualMetadataCandidate() {
@@ -978,6 +1142,30 @@ import MP42Foundation
         finishFileReadinessIndicatorCheck()
     }
 
+    func updateChapterDataAvailabilityFromFile() {
+        #if SB_SANDBOX
+        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
+        #endif
+
+        if let file = try? MP42File(url: fileURL),
+           let chapters = file.chapters?.chapters, !chapters.isEmpty {
+            chapterNameQuality = ChapterNameQuality.classify(chapters: chapters.map {
+                (title: $0.title, timestamp: $0.timestamp)
+            })
+            return
+        }
+
+        if let importer = try? MP42FileImporter(url: fileURL),
+           let track = importer.tracks.compactMap({ $0 as? MP42ChapterTrack }).first,
+           !track.chapters.isEmpty {
+            chapterNameQuality = ChapterNameQuality.classify(chapters: track.chapters.map {
+                (title: $0.title, timestamp: $0.timestamp)
+            })
+        } else {
+            chapterNameQuality = .none
+        }
+    }
+
     private var fileReadinessIndicatorsArePending: Bool {
         queue.sync { fileReadinessIndicatorsPending }
     }
@@ -1110,6 +1298,8 @@ import MP42Foundation
             switch processError {
             case .fileExists:
                 reason = .outputPathConflict
+            case .overwriteDeclined:
+                reason = .outputPathConflict
             case .fileNotFound:
                 reason = .sourceUnavailable
             case .outOfDiskSpace:
@@ -1187,6 +1377,7 @@ import MP42Foundation
         case fileNotFound
         case outOfDiskSpace
         case optimizationFailure
+        case overwriteDeclined
     }
 
     private func checkDiskSpace(at url: URL) -> Int {
@@ -1241,6 +1432,11 @@ import MP42Foundation
         #endif
 
         if mp4File == nil {
+            // Opening an item for editing may run pre-actions for preview. If the
+            // editor later discards that MP42File, the next prepare must run them
+            // again against the newly loaded file.
+            queue.sync { completedPreActionIDs.removeAll() }
+
             let value = try? fileURL.resourceValues(forKeys: [URLResourceKey.typeIdentifierKey])
 
             if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: value?.typeIdentifier) {
@@ -1259,7 +1455,11 @@ import MP42Foundation
         }
 
         if runActions {
-            for action in actions.filter({ $0.type == .pre }) {
+            let preActions = actions.filter { $0.type == .pre }
+            let orderedPreActions = preActions.filter { !($0 is QueueSetOutputFilenameAction) }
+                + preActions.filter { $0 is QueueSetOutputFilenameAction }
+
+            for action in orderedPreActions {
                 let actionID = ObjectIdentifier(action)
                 let hasAlreadyRun = queue.sync { completedPreActionIDs.contains(actionID) }
                 guard !hasAlreadyRun else { continue }
@@ -1272,7 +1472,32 @@ import MP42Foundation
         }
     }
 
-    func process() throws {
+    private func saveDebugMetadataSummary(_ metadata: MP42Metadata) -> String {
+        let fields: [(String, String)] = [
+            ("Name / episode title", MP42MetadataKeyName),
+            ("TV show", MP42MetadataKeyTVShow),
+            ("Release date / year", MP42MetadataKeyReleaseDate),
+            ("Season", MP42MetadataKeyTVSeason),
+            ("Episode", MP42MetadataKeyTVEpisodeNumber),
+            ("Media kind", MP42MetadataKeyMediaKind)
+        ]
+
+        return fields.map { label, identifier in
+            let values = metadata.metadataItemsFiltered(byIdentifier: identifier).map {
+                $0.stringValue ?? $0.numberValue?.stringValue ?? "<non-scalar value>"
+            }
+            return "  " + label + ": " + (values.isEmpty ? "<missing>" : values.joined(separator: ", "))
+        }.joined(separator: "\n")
+    }
+
+    private func saveDebugParserSummary() -> String {
+        guard !parsedMetadataResults.isEmpty else { return "  <no parser candidates>" }
+        return parsedMetadataResults.enumerated().map { index, result in
+            "  [" + String(index) + "] source=" + String(describing: result.collector) + ", type=" + result.mediaType.rawValue + ", title=" + (result.title ?? "<nil>") + ", year=" + (result.year.map { String($0) } ?? "<nil>") + ", season=" + (result.season.map { String($0) } ?? "<nil>") + ", episode=" + (result.episode.map { String($0) } ?? "<nil>") + ", confidence=" + result.confidence.rawValue
+        }.joined(separator: "\n")
+    }
+
+    func process(confirmOverwrite: (URL, URL) -> Bool) throws {
 
         guard let filePathURL = (fileURL as NSURL?)?.filePathURL else { return }
 
@@ -1310,6 +1535,25 @@ import MP42Foundation
         }
 
         if cancelled == false {
+            let queueValues = "type=" + String(describing: format)
+                + ", title=" + (mediaName.isEmpty ? "<empty>" : mediaName)
+                + ", year=" + (yearNumber.map { String($0) } ?? "<nil>")
+                + ", season=" + (seasonNumber.map { String($0) } ?? "<nil>")
+                + ", episode=" + (episodeNumber.map { String($0) } ?? "<nil>")
+            print("[Moover Save Debug]\nSource: " + filePathURL.path
+                + "\nDestination: " + destURL.path
+                + "\nQueue values: " + queueValues
+                + "\nParser candidates:\n" + saveDebugParserSummary()
+                + "\nMetadata being written:\n" + saveDebugMetadataSummary(mp4.metadata))
+
+            let sourceURL = filePathURL.standardizedFileURL
+            let destinationURL = destURL.standardizedFileURL
+            if sourceURL != destinationURL,
+               FileManager.default.fileExists(atPath: destinationURL.path),
+               !confirmOverwrite(sourceURL, destinationURL) {
+                throw ProcessError.overwriteDeclined
+            }
+
             switch ContainerFormatPolicy.saveOperation(
                 sourceURL: filePathURL,
                 destinationURL: destURL,
@@ -1322,6 +1566,7 @@ import MP42Foundation
                 // Write the new file to disk
                 try mp4.write(to: destURL, options: attributes)
             }
+            print("[Moover Save Debug] Write completed: " + destURL.path)
         }
 
         if cancelled == false {
@@ -1459,6 +1704,7 @@ import MP42Foundation
                                                      QueueSetLanguageAction.classForCoder(), QueueFixFallbacksAction.classForCoder(),
                                                      QueueClearTrackNameAction.classForCoder(), QueuePrettifyAudioTrackNameAction.classForCoder(),
                                                      QueueRenameChaptersAction.classForCoder(),
+                                                     QueueOnlineChapterNamesAction.classForCoder(),
                                                      QueueOrganizeGroupsAction.classForCoder(), QueueColorSpaceAction.classForCoder(),
                                                      QueueSetOutputFilenameAction.classForCoder(), QueueClearExistingMetadataAction.classForCoder(),
                                                      QueueOptimizeAction.classForCoder(), QueueSendToiTunesAction.classForCoder(),
@@ -1477,6 +1723,8 @@ extension QueueItem.ProcessError: LocalizedError {
             return NSLocalizedString("Not enough disk space.", comment: "QueueItem Error")
         case .optimizationFailure:
             return NSLocalizedString("The file couldn't be optimized.", comment: "QueueItem Error")
+        case .overwriteDeclined:
+            return NSLocalizedString("The existing destination file was not overwritten.", comment: "QueueItem Error")
         }
     }
 
@@ -1490,6 +1738,8 @@ extension QueueItem.ProcessError: LocalizedError {
             return NSLocalizedString("Please free some space on the destination disk.", comment: "QueueItem Error")
         case .optimizationFailure:
             return NSLocalizedString("An error occurred while optimizing the file.", comment: "QueueItem Error")
+        case .overwriteDeclined:
+            return NSLocalizedString("Choose a different destination or retry the item to overwrite it.", comment: "QueueItem Error")
         }
     }
 }

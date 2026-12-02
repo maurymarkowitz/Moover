@@ -55,7 +55,7 @@
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
-                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO" userResizable="YES"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="nameColumn" id="ofF-gY-wBR">
                                                     <rect key="frame" x="1" y="2" width="261" height="19"/>
@@ -126,7 +126,7 @@
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
-                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO" userResizable="YES"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="mediaNameColumn" id="media-name-cell">
                                                     <rect key="frame" x="487" y="2" width="269" height="19"/>
@@ -134,7 +134,7 @@
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="formatColumn" editable="NO" width="75" minWidth="75" maxWidth="75" id="format-column">
+                                        <tableColumn identifier="formatColumn" editable="NO" width="70" minWidth="70" maxWidth="1000" id="format-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Type">
                                                 <font key="font" metaFont="smallSystem"/>
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
@@ -153,7 +153,7 @@
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="yearColumn" editable="NO" width="58" minWidth="58" maxWidth="58" id="year-column">
+                                        <tableColumn identifier="yearColumn" editable="NO" width="48" minWidth="48" maxWidth="48" id="year-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="center" title="Year">
                                                 <font key="font" metaFont="smallSystem"/>
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
@@ -167,12 +167,12 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="yearColumn" id="year-cell">
-                                                    <rect key="frame" x="651" y="2" width="57" height="19"/>
+                                                    <rect key="frame" x="651" y="2" width="47" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="seasonColumn" editable="NO" width="64" minWidth="64" maxWidth="64" id="season-column">
+                                        <tableColumn identifier="seasonColumn" editable="NO" width="54" minWidth="54" maxWidth="54" id="season-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="center" title="Season">
                                                 <font key="font" metaFont="smallSystem"/>
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
@@ -186,12 +186,12 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="seasonColumn" id="season-cell">
-                                                    <rect key="frame" x="651" y="2" width="63" height="19"/>
+                                                    <rect key="frame" x="651" y="2" width="53" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="episodeColumn" editable="NO" width="64" minWidth="64" maxWidth="64" id="episode-column">
+                                        <tableColumn identifier="episodeColumn" editable="NO" width="54" minWidth="54" maxWidth="54" id="episode-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="center" title="Episode">
                                                 <font key="font" metaFont="smallSystem"/>
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
@@ -205,7 +205,7 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="episodeColumn" id="episode-cell">
-                                                    <rect key="frame" x="718" y="2" width="63" height="19"/>
+                                                    <rect key="frame" x="718" y="2" width="53" height="19"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                 </tableCellView>
                                             </prototypeCellViews>
@@ -222,7 +222,13 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="artworkReadinessColumn" id="artwork-readiness-cell"><rect key="frame" x="812" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="infoColumn" editable="NO" width="44" minWidth="44" maxWidth="3000" id="info-column">
+                                        <tableColumn identifier="chapterLookupStatusColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="chapter-lookup-status-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="C"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                            <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="chapter-lookup-status-data-cell"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
+                                            <prototypeCellViews><tableCellView identifier="chapterLookupStatusColumn" id="chapter-lookup-status-cell"><rect key="frame" x="839" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
+                                        </tableColumn>
+                                        <tableColumn identifier="infoColumn" editable="NO" width="44" minWidth="44" maxWidth="44" id="info-column">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Details">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -232,7 +238,7 @@
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
-                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="YES"/>
+                                            <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews>
                                                 <tableCellView identifier="infoColumn" id="info-cell">
                                                     <rect key="frame" x="839" y="2" width="43" height="19"/>

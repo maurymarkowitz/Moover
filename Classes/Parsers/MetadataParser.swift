@@ -197,7 +197,7 @@ enum MetadataParser {
             case .movie:
                 return .movie(title: title)
             case .tv:
-                return .tvShow(seriesName: title, season: candidate.season, episode: candidate.episode)
+                return .tvShow(seriesName: title, season: candidate.season, episode: candidate.episode, year: candidate.year)
             case .unknown:
                 continue
             }
@@ -224,12 +224,12 @@ enum MetadataParser {
                 confidence: isFilenameEcho(title, filename: originalFilename) ? .medium : .high,
                 collector: source
             )]
-        case .tvShow(let title, let season, let episode):
+        case .tvShow(let title, let season, let episode, let year):
             return [ParsedMediaMetadata(
                 originalFilename: originalFilename,
                 title: title,
                 mediaType: .tv,
-                year: nil,
+                year: year,
                 season: season,
                 episode: episode,
                 confidence: isFilenameEcho(title, filename: originalFilename) ? .medium : .high,

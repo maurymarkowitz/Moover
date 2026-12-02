@@ -128,7 +128,7 @@ final class MetadataSearchController: NSViewController, NSTableViewDataSource, N
             tvSeriesName.stringValue = title
             searchForResults(searchMovieButton)
 
-        case .tvShow(let tvShow, let season, let episode):
+        case .tvShow(let tvShow, let season, let episode, _):
             searchMode.selectTabViewItem(at: 1)
             movieName.stringValue = tvShow
             tvSeriesName.stringValue = tvShow
@@ -254,7 +254,7 @@ final class MetadataSearchController: NSViewController, NSTableViewDataSource, N
         let language = tvShowService.languageType.tag(displayName: tvLanguage.titleOfSelectedItem ?? "en")
         let season = Int(tvSeasonNum.stringValue)
         let episode = Int(tvEpisodeNum.stringValue)
-        let searcher = MetadataSearch.tvSearch(service: tvShowService, tvShow: title, season: season, episode: episode, language: language)
+        let searcher = MetadataSearch.tvSearch(service: tvShowService, tvShow: title, season: season, episode: episode, year: nil, language: language)
         let task = searcher.search(completionHandler: { self.searchDone(search: searcher, results: $0) }).runAsync()
         state = .searching(search: searcher, task: task)
     }
@@ -333,7 +333,7 @@ final class MetadataSearchController: NSViewController, NSTableViewDataSource, N
             switch search {
             case .movieSeach(let service, _, _):
                 progressText.stringValue = String.localizedStringWithFormat(NSLocalizedString("Searching %@ for movie information…", comment: ""), service.name)
-            case .tvSearch(let service, _, _ , _, _):
+            case .tvSearch(let service, _, _ , _, _, _):
                 progressText.stringValue = String.localizedStringWithFormat(NSLocalizedString("Searching %@ for episode information…", comment: ""), service.name)
             }
         case .additionalSearch(let search, _, _):

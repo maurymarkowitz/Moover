@@ -19,6 +19,9 @@ final class ItemViewController : NSViewController {
     @objc dynamic let path: String
     @objc dynamic var destPath: String
 
+    @IBOutlet private var sourcePathField: NSTextField!
+    @IBOutlet private var destinationPathField: NSTextField!
+
     private var delegate: ItemViewDelegate
 
     private var statusObserver: NSKeyValueObservation?
@@ -36,8 +39,8 @@ final class ItemViewController : NSViewController {
     init(item: QueueItem, delegate: ItemViewDelegate) {
         self.item = item
         self.name = item.fileURL.lastPathComponent
-        self.path = item.fileURL.path
-        self.destPath = item.destURL.path
+        self.path = Self.displayPath(item.fileURL.path)
+        self.destPath = Self.displayPath(item.destURL.path)
         self.delegate = delegate
         super.init(nibName: nil, bundle: nil)
     }
@@ -46,16 +49,30 @@ final class ItemViewController : NSViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private static func displayPath(_ path: String) -> String {
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+        let resolvedHomePath = (homePath as NSString).resolvingSymlinksInPath
+        let homePaths = [homePath, resolvedHomePath].sorted { $0.count > $1.count }
+
+        for homePath in homePaths where path == homePath || path.hasPrefix(homePath + "/") {
+            return "~" + path.dropFirst(homePath.count)
+        }
+        return path
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
+
+        sourcePathField.toolTip = item.fileURL.path
+        destinationPathField.toolTip = item.destURL.path
         tableView.deselectAll(self)
 
         // Observe the item status
         statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, change in
             guard let s = self else { return }
             DispatchQueue.main.async {
-                s.destPath = observed.destURL.path
+                s.destPath = Self.displayPath(observed.destURL.path)
+                s.destinationPathField.toolTip = observed.destURL.path
 
                 if observed.status == .ready || observed.status == .completed {
                     s.editButton.isEnabled = true

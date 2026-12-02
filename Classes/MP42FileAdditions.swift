@@ -210,7 +210,9 @@ enum ContainerFormatPolicy {
     }
 
     static func saveOperation(sourceURL: URL, destinationURL: URL, hasFileRepresentation: Bool) -> SaveOperation {
-        if sourceURL == destinationURL && hasFileRepresentation {
+        let sourcePath = sourceURL.standardizedFileURL
+        let destinationPath = destinationURL.standardizedFileURL
+        if sourcePath == destinationPath && hasFileRepresentation {
             return .updateInPlace
         } else if hasFileRepresentation {
             return .copyAndUpdate
@@ -262,7 +264,7 @@ extension MP42File {
             let number = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue,
             let mediaKind = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind).first?.numberValue?.intValue,
             mediaKind == MediaKind.tvShow.rawValue {
-            return MetadataSearchTerms.tvShow(seriesName: tvShow, season: season, episode: number)
+            return MetadataSearchTerms.tvShow(seriesName: tvShow, season: season, episode: number, year: nil)
         }
         else if let title = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue,
             let _ = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).first?.stringValue,

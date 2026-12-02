@@ -265,3 +265,15 @@
 /* Class = "NSMenuItem"; title = "Rec. 2100 HLG (9-18-9)"; ObjectID = "YSd-rH-Uvg"; */
 "YSd-rH-Uvg.title" = "Rec. 2100 HLG (9-18-9)";
 
+/* Class = "NSMenuItem"; title = "Plex ChapterDB"; ObjectID = "chapterDatabasePlex"; */
+"chapterDatabasePlex.title" = "Plex ChapterDB";
+
+/* Class = "NSMenuItem"; title = "ChaptersDB.com"; ObjectID = "chapterDatabaseCom"; */
+"chapterDatabaseCom.title" = "ChaptersDB.com";
+
+/* Class = "NSButtonCell"; title = "Override chapter names only"; ObjectID = "overrideChapterNamesCell"; */
+"overrideChapterNamesCell.title" = "Sostituisci solo i nomi dei capitoli";
+
+/* Class = "NSButtonCell"; title = "Only if chapter counts match"; ObjectID = "chapterNamesOnlyIfMatchCell"; */
+"chapterNamesOnlyIfMatchCell.title" = "Solo se il numero di capitoli corrisponde";
+

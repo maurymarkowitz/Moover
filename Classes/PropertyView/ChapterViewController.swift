@@ -10,6 +10,8 @@ import MP42Foundation
 
 final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTableViewDelegate, ExpandedTableViewDelegate {
 
+    var onChapterContentChanged: (() -> Void)?
+
     var track: MP42ChapterTrack {
         didSet {
             let indexes = tableView.selectedRowIndexes
@@ -86,6 +88,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
             track.setTitle(sender.stringValue, forChapter: chapter)
 
             tableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 1))
+            onChapterContentChanged?()
         }
     }
 
@@ -97,6 +100,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
             track.setTimestamp(timestamp, forChapter: chapter)
 
             tableView.reloadData()
+            onChapterContentChanged?()
         }
     }
 
@@ -114,6 +118,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
             if let index = indexes.first, index < track.chapters.count {
                 tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             }
+            onChapterContentChanged?()
         }
     }
 
@@ -129,6 +134,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
         tableView.insertRows(at: indexSet, withAnimation: .slideDown)
         tableView.selectRowIndexes(indexSet, byExtendingSelection: false)
         view.window?.makeFirstResponder(tableView)
+        onChapterContentChanged?()
     }
 
     @IBAction func renameChapters(_ sender: Any) {
@@ -137,6 +143,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
             track.setTitle(title, forChapter: chapter)
         }
         tableView.reloadData()
+        onChapterContentChanged?()
     }
 
 }

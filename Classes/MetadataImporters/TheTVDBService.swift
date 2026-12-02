@@ -535,11 +535,6 @@ final public class TheTVDBService {
     private func sendJSONRequest<T>(url: URL, type: T.Type) -> T? where T : Decodable {
         guard let data = sendRequest(url: url) else { return nil }
 
-//        let response = String(data: data, encoding: .utf8)
-//        if let response {
-//            print(response)
-//        }
-
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
@@ -577,11 +572,14 @@ final public class TheTVDBService {
         return result.data
     }
 
-    public func fetch(series: String) -> [TVDBSearchResult] {
+    public func fetch(series: String, year: Int? = nil) -> [TVDBSearchResult] {
         // Remove + because it breaks search
         let encodedName = series.replacingOccurrences(of: "+", with: "").replacingOccurrences(of: "*", with: "-").urlEncoded()
+        let currentYear = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let validYear = year.flatMap { (1888...(currentYear + 1)).contains($0) ? $0 : nil }
+        let yearQuery = validYear.map { "&year=\($0)" } ?? ""
 
-        guard let url = URL(string: "\(TheTVDBService.basePath)search?query=\(encodedName)&type=series"),
+        guard let url = URL(string: "\(TheTVDBService.basePath)search?query=\(encodedName)&type=series\(yearQuery)"),
             let result = sendJSONRequest(url: url, type: Wrapper<[TVDBSearchResult]>.self)
             else { return [] }
 
@@ -632,7 +630,6 @@ final public class TheTVDBService {
 
         while let requestURL = url {
             let result = sendJSONRequest(url: requestURL, type: Wrapper<TVDBSeriesBaseRecord>.self)
-
             episodes += result?.data.episodes ?? []
 
             if let next = result?.links?.next {
