@@ -28,16 +28,16 @@ enum ChapterNameQuality: String {
             return .medium
         }
 
-        for (index, chapter) in chapters.enumerated() {
+        for chapter in chapters {
             let name = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return .medium }
 
-            if let simpleNameRegex, (try? name.wholeMatch(of: simpleNameRegex)) != nil {
+            if let simpleNameRegex, name.wholeMatch(of: simpleNameRegex) != nil {
                 return .medium
             }
 
             if let timeNameRegex,
-               (try? name.wholeMatch(of: timeNameRegex)) != nil,
+               name.wholeMatch(of: timeNameRegex) != nil,
                let namedTime = seconds(fromTimeName: name),
                abs(namedTime - Double(chapter.timestamp) / 1000) <= 2 {
                 return .medium
@@ -51,7 +51,7 @@ enum ChapterNameQuality: String {
         guard let numericNameRegex else { return false }
         let numbers = names.compactMap { name -> Int? in
             let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (try? trimmedName.wholeMatch(of: numericNameRegex)) != nil else { return nil }
+            guard trimmedName.wholeMatch(of: numericNameRegex) != nil else { return nil }
             return Int(trimmedName)
         }
         guard numbers.count == names.count else { return false }
@@ -1467,7 +1467,7 @@ enum ChapterLookupOutcome: String {
                 localizedWorkingDescription = action.localizedDescription
                 delegate?.updateProgress(0)
                 _ = action.runAction(self)
-                queue.sync { completedPreActionIDs.insert(actionID) }
+                _ = queue.sync { completedPreActionIDs.insert(actionID) }
             }
         }
     }

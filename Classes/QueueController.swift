@@ -9,6 +9,14 @@ import Cocoa
 import UserNotifications
 import MP42Foundation
 
+private final class WeakReference<Value: AnyObject> {
+    weak var value: Value?
+
+    init(_ value: Value) {
+        self.value = value
+    }
+}
+
 final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations, ArtworkSelectorControllerDelegate {
 
     private enum MetadataLookupStatus {
@@ -423,18 +431,22 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
 
                     if let doc = doc {
-                        doc.setQueueEditCallbacks(onSave: { [weak self, weak item] in
+                        let queueControllerReference = WeakReference(self)
+                        let itemReference = WeakReference(item)
+                        doc.setQueueEditCallbacks(onSave: {
                             DispatchQueue.main.async {
-                                guard let self, let item else { return }
+                                guard let self = queueControllerReference.value,
+                                      let item = itemReference.value else { return }
                                 let index = self.queue.index(of: item)
                                 guard index >= 0 else { return }
                                 item.status = originalStatus
                                 self.remove(at: index)
                                 self.updateState()
                             }
-                        }, onCloseWithoutSaving: { [weak self, weak item] in
+                        }, onCloseWithoutSaving: {
                             DispatchQueue.main.async {
-                                guard let self, let item else { return }
+                                guard let self = queueControllerReference.value,
+                                      let item = itemReference.value else { return }
                                 let index = self.queue.index(of: item)
                                 guard index >= 0 else { return }
                                 item.status = originalStatus
@@ -570,9 +582,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
         item.setRemoteMetadataValidation(QueueItem.RemoteMetadataValidation(
             detailsReadiness: .unknown,
-            detailsTooltip: "Checking metadata against online sources.\nAction: Wait for the lookup to finish.",
+            detailsTooltip: "Checking metadata against online sources.\nDouble click to edit.",
             artworkReadiness: .unknown,
-            artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
+            artworkTooltip: "Checking for artwork on online sources.\nDouble click to edit."
         ))
         let row = queue.index(of: item)
         if row >= 0 {
@@ -596,14 +608,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             let fileToken = MP42SecurityAccessToken(object: url as NSURL)
                             #endif
                             let results = await MetadataParser.collect(from: url)
-                            let sublerRegexResults = results.filter { $0.collector == .sublerRegexParser }
-                            let rulesBasedResults = results.filter { $0.collector == .rulesBasedFilename }
-                            func describe(_ candidates: [ParsedMediaMetadata]) -> String {
-                                guard !candidates.isEmpty else { return "no result" }
-                                return candidates.map { candidate in
-                                    "\(candidate.title ?? "<no title>") [\(candidate.confidence.rawValue), \(candidate.mediaType.rawValue), year=\(candidate.year.map(String.init) ?? "-"), season=\(candidate.season.map(String.init) ?? "-"), episode=\(candidate.episode.map(String.init) ?? "-")]"
-                                }.joined(separator: " | ")
-                            }
                             return (index, results)
                         }
                     }
@@ -689,9 +693,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let pendingValidation = QueueItem.RemoteMetadataValidation(
             detailsReadiness: .unknown,
-            detailsTooltip: "Checking metadata against online sources.\nAction: Wait for the lookup to finish.",
+            detailsTooltip: "Checking metadata against online sources.\nDouble click to edit.",
             artworkReadiness: .unknown,
-            artworkTooltip: "Checking for artwork on online sources.\nAction: Wait for the lookup to finish."
+            artworkTooltip: "Checking for artwork on online sources.\nDouble click to edit."
         )
         item.setRemoteMetadataValidation(pendingValidation, forManualNameChange: isManualLookup)
         DispatchQueue.main.async { [weak self, weak item] in
@@ -789,11 +793,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let validation = QueueItem.RemoteMetadataValidation(
                 detailsReadiness: detailsReadiness,
                 detailsTooltip: ((detailLines.isEmpty ? ["No confident metadata candidates were available for online verification."] : detailLines) +
-                    ["Action: Review the candidate and correct its title, type, year, season, or episode if needed."])
+                    ["Double click to edit."])
                     .joined(separator: "\n"),
                 artworkReadiness: artworkReadiness,
                 artworkTooltip: ((artworkLines.isEmpty ? ["No confident metadata candidates were available for artwork lookup."] : artworkLines) +
-                    ["Action: Find and add artwork for candidates with no result."])
+                    ["Double click to edit."])
                     .joined(separator: "\n")
             )
 
@@ -1238,7 +1242,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = NSLocalizedString("A file already exists at the destination.", comment: "Overwrite confirmation")
-        alert.informativeText = "\(destinationURL.lastPathComponent)\n\n\(destinationURL.path)\n\n" +
+        alert.informativeText = "\(destinationURL.lastPathComponent)\n\n" +
             NSLocalizedString("Do you want to replace it?", comment: "Overwrite confirmation")
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Overwrite confirmation"))
         alert.addButton(withTitle: NSLocalizedString("Overwrite", comment: "Overwrite confirmation"))
@@ -1413,15 +1417,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 isSpinning = true
             case .completed:
                 statusImage = queueStatusSymbol("checkmark.circle.fill")
-                statusDescription = "Complete"
+                statusDescription = "Save complete"
                 isSpinning = false
             case .failed:
                 statusImage = queueStatusSymbol("xmark.circle.fill")
-                statusDescription = "Failed"
+                statusDescription = "Save failed"
                 isSpinning = false
             case .cancelled:
                 statusImage = queueStatusSymbol("xmark.circle.fill")
-                statusDescription = "Cancelled"
+                statusDescription = "Save cancelled"
                 isSpinning = false
             }
 
@@ -1666,7 +1670,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case .failed:
                 lookupDescription = "Online chapter lookup failed"
             }
-            let fullTooltip = "\(tooltip). \(lookupDescription)."
+            let fullTooltip = "\(tooltip). \(lookupDescription). Double click to edit."
             indicator.toolTip = fullTooltip
             cell.toolTip = fullTooltip
             return cell
@@ -1698,7 +1702,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = queue.item(at: row)
             guard let cell = tableView.makeView(withIdentifier: seasonColumn, owner: self) as? NSTableCellView else { return nil }
             configureNumberEditor(in: cell, identifier: seasonEditorIdentifier, row: row, value: item.seasonNumber, isEditable: item.format == .tv)
-            cell.toolTip = "TV season number. Editable when Format is TV."
+            cell.toolTip = "TV season number. Editable when the type is TV."
             cell.subviews.compactMap { $0 as? NSTextField }.first?.toolTip = cell.toolTip
             return cell
         }
@@ -1706,13 +1710,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = queue.item(at: row)
             guard let cell = tableView.makeView(withIdentifier: episodeColumn, owner: self) as? NSTableCellView else { return nil }
             configureNumberEditor(in: cell, identifier: episodeEditorIdentifier, row: row, value: item.episodeNumber, isEditable: item.format == .tv)
-            cell.toolTip = "TV episode number. Editable when Format is TV."
+            cell.toolTip = "TV episode number. Editable when the type is TV."
             cell.subviews.compactMap { $0 as? NSTextField }.first?.toolTip = cell.toolTip
             return cell
         }
         if tableColumn?.identifier == infoColumn {
             let cell = tableView.makeView(withIdentifier: infoColumn, owner: self)
-            cell?.toolTip = "Show existing details and open the full editor."
+            cell?.toolTip = "Show details and actions, or open the full editor."
             return cell
         }
         return nil
@@ -2097,8 +2101,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }()
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
                     let controller = ChapterViewController(track: track)
-                    controller.onChapterContentChanged = { [weak self, weak item, weak controller] in
-                        guard let self, let item, let controller else { return }
+                    let queueControllerReference = WeakReference(self)
+                    let itemReference = WeakReference(item)
+                    let controllerReference = WeakReference(controller)
+                    controller.onChapterContentChanged = {
+                        guard let self = queueControllerReference.value,
+                              let item = itemReference.value,
+                              let controller = controllerReference.value else { return }
                         item.chapterNameQuality = ChapterNameQuality.classify(chapters: controller.track.chapters.map {
                             (title: $0.title, timestamp: $0.timestamp)
                         })

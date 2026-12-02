@@ -816,7 +816,7 @@
                 <constraint firstItem="ccd-Xn-Dj3" firstAttribute="top" secondItem="08Q-2k-0Gb" secondAttribute="bottom" constant="15" id="9cv-6n-XUW"/>
                 <constraint firstAttribute="bottom" secondItem="yI9-2a-q2a" secondAttribute="bottom" constant="20" id="9sX-va-Dwk"/>
                 <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="leading" secondItem="Hjl-i0-gFW" secondAttribute="leading" id="allowAppleIntelligenceLeading"/>
-                <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="top" secondItem="s2g-Iz-52P" secondAttribute="bottom" constant="-4" id="allowAppleIntelligenceTop"/>
+                <constraint firstItem="allowAppleIntelligenceCheckBox" firstAttribute="top" secondItem="9GN-f6-r2j" secondAttribute="bottom" constant="6" id="allowAppleIntelligenceTop"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="trailing" constant="20" symbolic="YES" id="allowAppleIntelligenceTrailing"/>
                 <constraint firstItem="ZZk-4j-Ji7" firstAttribute="leading" secondItem="swT-iM-shZ" secondAttribute="trailing" constant="9" id="DAW-9N-Oi1"/>
                 <constraint firstItem="zVi-vU-sh2" firstAttribute="leading" secondItem="9GN-f6-r2j" secondAttribute="leading" id="Eua-v1-wC3"/>
@@ -827,7 +827,7 @@
                 <constraint firstItem="swT-iM-shZ" firstAttribute="leading" secondItem="slL-2h-MPl" secondAttribute="leading" constant="16" id="IET-Co-LEB"/>
                 <constraint firstItem="DVM-Js-DwK" firstAttribute="baseline" secondItem="NhN-Lg-awX" secondAttribute="baseline" id="IIu-ZN-CEa"/>
                 <constraint firstItem="ztL-LO-XhV" firstAttribute="leading" secondItem="ntU-85-AaJ" secondAttribute="trailing" constant="9" id="K3L-f4-IZc"/>
-                <constraint firstItem="Hjl-i0-gFW" firstAttribute="top" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="bottom" constant="5" id="KsR-cp-dYg"/>
+                <constraint firstItem="Hjl-i0-gFW" firstAttribute="top" secondItem="s2g-Iz-52P" secondAttribute="bottom" constant="-13" id="KsR-cp-dYg"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="etc-K7-Atw" secondAttribute="trailing" constant="20" symbolic="YES" id="LBm-Pp-APA"/>
                 <constraint firstItem="tLh-V3-OfB" firstAttribute="leading" secondItem="bDo-OD-bck" secondAttribute="trailing" constant="8" symbolic="YES" id="LkT-ae-DtF"/>
                 <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="9GN-f6-r2j" secondAttribute="trailing" constant="20" symbolic="YES" id="MDf-Y0-K0I"/>
@@ -875,7 +875,7 @@
                 <constraint firstItem="2Hf-2V-95U" firstAttribute="leading" secondItem="Pdq-s0-erT" secondAttribute="leading" constant="16" id="fe6-E0-4in"/>
                 <constraint firstItem="NhN-Lg-awX" firstAttribute="trailing" secondItem="Hjl-i0-gFW" secondAttribute="leading" constant="74" id="fk3-PL-Zw5"/>
                 <constraint firstItem="zEH-aV-Tl7" firstAttribute="leading" secondItem="9GN-f6-r2j" secondAttribute="leading" id="fky-gB-F1q"/>
-                <constraint firstItem="s8r-Cf-VfB" firstAttribute="top" secondItem="9GN-f6-r2j" secondAttribute="bottom" constant="6" symbolic="YES" id="fmb-oc-KZo"/>
+                <constraint firstItem="s8r-Cf-VfB" firstAttribute="top" secondItem="allowAppleIntelligenceCheckBox" secondAttribute="bottom" constant="6" symbolic="YES" id="fmb-oc-KZo"/>
                 <constraint firstItem="73q-gi-fe2" firstAttribute="leading" secondItem="eTL-yP-QQ5" secondAttribute="leading" constant="16" id="g9i-ou-Ju6"/>
                 <constraint firstItem="22k-mA-HyA" firstAttribute="leading" secondItem="S7L-mA-j3Y" secondAttribute="trailing" constant="7" id="gf1-Gn-HmD"/>
                 <constraint firstItem="ZVm-yi-3cE" firstAttribute="top" secondItem="s8r-Cf-VfB" secondAttribute="bottom" constant="8" symbolic="YES" id="guH-Zh-HOj"/>

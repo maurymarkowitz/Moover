@@ -525,7 +525,11 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
                                        season: item.seasonNumber,
                                        episode: item.episodeNumber)
         let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
-        guard let result = database.service.search(query: query).first,
+        item.beginChapterLookup()
+        let response = database.service.searchDetailed(query: query)
+        item.recordChapterLookupResult(response, totalProviders: 1)
+        guard case .results(let results) = response,
+              let result = results.first,
               !result.chapters.isEmpty else { return false }
 
         if onlyIfCountsMatch && result.chapters.count != localTrack.chapters.count { return false }

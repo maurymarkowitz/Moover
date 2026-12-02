@@ -51,15 +51,11 @@ final class ButtonToolbarItem : NSToolbarItem {
             button.isBordered = true
             button.bezelStyle = .toolbar
 
-            if #available(macOS 11, *) {
-                self.isBordered = true
-                let views =  ["button" : button];
-                let constraint = NSLayoutConstraint.constraints(withVisualFormat: "H:[button(>=40)]",
-                                                                options: [], metrics: nil, views: views)
-                NSLayoutConstraint.activate(constraint)
-            } else {
-                self.minSize = NSMakeSize(32, 16)
-            }
+            self.isBordered = true
+            let views = ["button": button]
+            let constraint = NSLayoutConstraint.constraints(withVisualFormat: "H:[button(>=40)]",
+                                                            options: [], metrics: nil, views: views)
+            NSLayoutConstraint.activate(constraint)
 
             self.view = button
         }

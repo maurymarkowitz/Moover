@@ -2,19 +2,21 @@
 
 Moover helps prepare video files for the Apple TV app by identifying the contents, checking its metadata and tracks, and updating the file when needed. The result is a new file that has been converted to a format that is sure to play on your Apple devices, and has various nice bits like artwork and show details that it downloads from the internet.
 
-Moover is based on Subler, which is aimed at more technical edits like adding and removing soundtracks, adding different language subtitles. Moover has these features as well, but presents these in a way that streamlines common conversions. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file.
+Moover is based on Subler, which is aimed at more technical edits like adding and removing soundtracks, adding subtitles, and similar tasks. Moover has these features as well, but presents these in a way that streamlines the most common tasks. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file. Done!
 
-All of this functionality is based on being able to determine what the video file contains, the movie or TV show for instance. This is an area of major improvement in Moover, which uses a variety of new ways to figure out what's inside. Having this extra logic means the vast majority of files will be correctly identified and found online.
+All of this functionality is based on being able to determine what the video file contains, the movie or TV show for instance. Moover uses a variety of new ways to figure out what's inside and having this extra logic means the majority of files will be correctly identified.
 ## Some jargon
 
-Media files, short for "multimedia", contain many different sorts of data - video, soundtracks, text for subtitles, and so forth. In the lingo, what you might call "the file" is known as a "container" because it contains all of these different bits and pieces inside. Those bits and pieces are known as "atoms", and contain both the data and a flag to tell programs what sort of data is it. For instance, video data is stored in a `moov` atom, which is where Moover gets its name.
+Media files, short for "multimedia", contain many different sorts of data - video, soundtracks, text for subtitles, and so forth. In the lingo, what you might call "the file" is known as a "container" because it contains all of these different bits and pieces inside. Those bits and pieces are known as "atoms", and contain both the data and a flag to tell programs what sort of data it is. For instance, video data is stored in a `moov` atom, which is where Moover gets its name.
 
-Among the pieces is a collection of "metadata", data that is not holding media, but a description of the container as a whole. A useful bit of metadata is poster artwork, which is placed in a `covr` atom (originally named for album covers from the early iTunes days). Other useful metadata includes the season and episode number for TV shows, which the TV app uses to sort and determine the next-up when you're watching a series. Other atoms include things like the year it was released, the actors, director, and so on.
+Among the various bits is a collection of "metadata", data that is not holding media, but a description of the container as a whole. A useful bit of metadata is poster artwork, which is placed in a `covr` atom (named for album covers from the early iTunes days). Other useful metadata includes the season and episode number for TV shows, which the TV app uses to sort and determine the next-up when you're watching a series. Other atoms include things like the year it was released, the actors, director, and so on.
 
-Adding or removing atoms from a container, or changing their format, is sometimes known as "remuxing", or just "muxing".
+Adding or removing atoms from a container, or changing their format, is sometimes known as "remuxing".
 ## The basic UI
 
-Moover's user interface is based around a batch-processing screen known as "the queue". It shows a list of files you want to update, and as they are converted, their entry in the queue disappears. The queue display has three basic parts, some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom.
+Moover's user interface is based around a batch-processing screen known as the "queue". It shows a list of files you want to update and any data it needs or is missing. When you hit Go, the files will be saved out in turn and then marked off as completed.
+
+The queue display has three basic parts - some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom.
 ### File information
 
 On the left of the queue list are the columns about the file and the type of data inside. When a file is added to the queue, Moover does a quick scan to determine the format of the container and the various media within it, and fills out these columns:
@@ -30,13 +32,13 @@ The filename is simply the name of the file you opened. The small circles to the
 
 | Color | Meaning |
 | --- | --- |
-| **Blue** | The item is already in the desired state; no conversion or update is needed, eg. the file is Apple's m4v.. |
+| **Blue** | The item is already in the desired state; no conversion or update is needed, eg. the file is Apple's m4v. |
 | **Green** | A minor change is needed, eg. it's in MKV format and needs to be re-saved as m4v. |
 | **Yellow** | Moover can continue, but the change requires rewriting or re-encoding a track or the entire file. |
 | **Red** | Moover cannot read or convert the item. Read the tooltip for the specific issue. |
-In the past, it was quite common to see lots of yellows here, as there were a bunch of different container formats like AVI, DIVX and WMV. These have to be completely re-written into m4v format to work on Apple systems. It's most likely the case that if you come across such a file, the internal data is also in a format that won't work right. Converting these is possible, but time consuming.
+In the past, you would expect to see lots of yellows here, as there were a bunch of different container formats like AVI, DIVX and WMV. These have to be completely re-written into m4v format to work on Apple systems. It's most likely the case that if you come across such a file, the internal data is also in a format that won't work right. Converting these is possible, but time consuming.
 
-Starting around 2010, MPEG-4 and MKV (Matroska) container formats began to dominate the field, and H.246 and AAC data encoding within them became almost universal. Any file newer that 2015 at the latest is highly likely to be in a format that is either immediately compatible, like MPEG-4, or easily converted, like MKV. These days it's unlikely to find anything that can't be easily converted, unless the file is pretty old.
+Starting around 2010, MPEG-4 and MKV (Matroska) container formats began to dominate, and H.246 and AAC data encoding within them became almost universal. Any file newer than 2015 at the latest is highly likely to be in a format that is either immediately compatible, like MPEG-4, or easily converted, like MKV. These days it's unlikely to find anything that can't be easily converted, unless the file is pretty old.
 ### Metadata information
 
 On the right of the queue list are the columns about the identity of the media inside the container and its related metadata. For instance, the Name column is the "proper name" for the TV show or movie, regardless of what the filename says. The columns are:

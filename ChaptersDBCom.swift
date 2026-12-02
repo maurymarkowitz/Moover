@@ -153,7 +153,6 @@ public struct ChaptersDBCom: ChapterService {
         sets.compactMap { set in
             let chapters = set.entries.compactMap { entry -> Chapter? in
                 let timestamp = TimeFromString(entry.time, 1000)
-                guard timestamp >= 0 else { return nil }
                 return Chapter(name: entry.name, timestamp: timestamp)
             }
             guard !chapters.isEmpty else { return nil }
