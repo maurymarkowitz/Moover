@@ -382,6 +382,9 @@ public final class MetadataResult {
     private var dictionary: [Key:Any]
     public var mediaKind: MediaKind
     public var contentRating: Int
+    public var imdbID: String?
+    public var tmdbID: Int?
+    public var tvdbID: Int?
     public var remoteArtworks: [Artwork]
     public var artworks: [MP42Image]
 
@@ -462,6 +465,31 @@ public final class MetadataResult {
             MP42MetadataItem(identifier: MP42MetadataKeyCoverArt,value: $0,
                              dataType: .image, extendedLanguageTag: nil)
         })
+
+        if let imdbID, !imdbID.isEmpty {
+            metadata.addItem(MP42MetadataItem(
+                identifier: MP42MetadataKeyIMDB,
+                value: imdbID as NSString,
+                dataType: .string,
+                extendedLanguageTag: nil
+            ))
+        }
+        if let tmdbID {
+            metadata.addItem(MP42MetadataItem(
+                identifier: MP42MetadataKeyTMDB,
+                value: String(tmdbID) as NSString,
+                dataType: .string,
+                extendedLanguageTag: nil
+            ))
+        }
+        if let tvdbID {
+            metadata.addItem(MP42MetadataItem(
+                identifier: MP42MetadataKeyTVDB,
+                value: String(tvdbID) as NSString,
+                dataType: .string,
+                extendedLanguageTag: nil
+            ))
+        }
 
         let mediaKind = MP42MetadataItem(identifier: MP42MetadataKeyMediaKind,
                                          value: NSNumber(value: self.mediaKind.rawValue),

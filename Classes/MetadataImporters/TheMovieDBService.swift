@@ -118,6 +118,7 @@ public struct TMDBMovie : Codable {
     let poster_path: String?
 
     let releases: TMDBReleases?
+    let external_ids: TMDBExternalIDs?
 }
 
 public struct TMDBEpisode : Codable {
@@ -278,7 +279,7 @@ final public class TheMovieDBService {
     }
 
     public func fetch(movieID: Int, language: String) -> TMDBMovie?  {
-        guard let url = URL(string: basePath + "movie/" + String(movieID) + "?api_key=" + key + "&language=" + language + "&append_to_response=casts,releases,images"),
+        guard let url = URL(string: basePath + "movie/" + String(movieID) + "?api_key=" + key + "&language=" + language + "&append_to_response=casts,releases,images,external_ids"),
             let result = sendJSONRequest(url: url, language: language, type: TMDBMovie.self)
             else { return nil }
 

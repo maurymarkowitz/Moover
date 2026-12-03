@@ -230,6 +230,11 @@ public struct TheTVDB : MetadataService {
 
         // TV Show Info
         result[.serviceContentID]   = info.id
+        result.tvdbID = info.id
+        result.imdbID = info.remoteIds.first(where: { $0.sourceName.localizedCaseInsensitiveContains("imdb") })?.id
+        result.tmdbID = info.remoteIds.first(where: {
+            $0.sourceName.localizedCaseInsensitiveContains("themoviedb")
+        }).flatMap { Int($0.id) }
         result[.seriesName]         = translation?.name ?? info.name
         result[.seriesDescription]  = (translation?.overview ?? info.overview)?.trimmingWhitespacesAndNewlinews()
         result[.genre]              = cleanList(genres: info.genres)

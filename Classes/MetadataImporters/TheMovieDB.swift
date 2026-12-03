@@ -40,6 +40,7 @@ public struct TheMovieDB: MetadataService {
         metadata.mediaKind = .movie
 
         metadata[.serviceContentID] = result.id
+        metadata.tmdbID = result.id
         metadata[.name]            = result.title
         metadata[.releaseDate]     = result.release_date
         metadata[.longDescription] = result.overview;
@@ -177,6 +178,8 @@ public struct TheMovieDB: MetadataService {
 
         metadata.remoteArtworks = loadMovieArtworks(result: result)
         metadata[.serviceContentID] = result.id
+        metadata.tmdbID = result.id
+        metadata.imdbID = result.external_ids?.imdb_id
 
         return metadata
     }
@@ -274,6 +277,9 @@ public struct TheMovieDB: MetadataService {
         // TV Show Info
         metadata[.serviceContentID]           = info.id
         metadata[.serviceAdditionalContentID] = info.external_ids?.tvdb_id
+        metadata.tvdbID = info.external_ids?.tvdb_id
+        metadata.tmdbID = info.id
+        metadata.imdbID = info.external_ids?.imdb_id
 
         metadata[.seriesName]         = info.name
         metadata[.seriesDescription]  = info.overview
