@@ -207,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if Prefs.showQueueWindow {
             QueueController.shared.showWindow(self)
         }
-        
+
         if #available(macOS 10.15, *) {
             sendToExternalApp.title = NSLocalizedString("Send to TV", comment: "Send to tv app menu item")
         }

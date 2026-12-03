@@ -84,7 +84,8 @@ struct RulesBasedFilenameParser {
         let hasDirectoryContext = path.contains("/") || path.contains("\\")
         let pathTitle = hasDirectoryContext ? seriesTitleFromPath(url.deletingLastPathComponent()) : nil
         let pathSeason = hasDirectoryContext ? seasonFromPath(url.deletingLastPathComponent()) : nil
-        let episodeMatch = findEpisode(in: stem)
+        let yearMatch = findMovieYear(in: stem)
+        let episodeMatch = findEpisode(in: stem, movieYearRange: yearMatch?.range)
         let episodeDetailRange = findEpisodeDetail(in: stem)
         // GuessIt's EpisodeDetailValidator removes a detail such as "Special"
         // unless it is adjacent to a season or episode. A detached word must
@@ -94,7 +95,6 @@ struct RulesBasedFilenameParser {
         // A year can appear before an episode marker in the same file part
         // (for example, `Series.2020.S02E01`). GuessIt's title-hole logic
         // treats the year as metadata, so keep it out of the title prefix too.
-        let yearMatch = findMovieYear(in: stem)
 
         var title: String
         var fields = [String: String](minimumCapacity: 7)
@@ -788,7 +788,7 @@ struct RulesBasedFilenameParser {
         }
     }
 
-    private static func findEpisode(in filename: String) -> Match? {
+    private static func findEpisode(in filename: String, movieYearRange: Range<String.Index>?) -> Match? {
         let patterns: [(String, Int?, Int?)] = [
             // CJK conventions from GuessIt's episode rules: 第三季, 第十二話,
             // Japanese シーズン3, and the Chinese 3期 form.
@@ -994,6 +994,12 @@ struct RulesBasedFilenameParser {
                 // this file part contains a valid year, except candidates
                 // tagged as anime. The anime tag is approximated here from
                 // the same evidence used by WeakConflictSolver.
+                let overlapsMovieYear = movieYearRange?.overlaps(matchRange) ?? false
+                // When the exact same token was independently identified as a
+                // movie year, do not let broad anime evidence from release tags
+                // turn it back into an episode candidate.
+                guard !overlapsMovieYear else { continue }
+
                 let hasYearEvidence = hasUnconflictedYearEvidence(
                     in: matched,
                     weakRuleNames: weakCandidateRuleNames,

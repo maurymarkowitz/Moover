@@ -3,10 +3,204 @@
 import Foundation
 import MP42Foundation
 
-enum MetadataCollectorSource: String, Hashable, Sendable {
+/// Opens a media file once and shares its parsed tracks and metadata with all
+/// startup readers for the queue row.
+final class QueueItemMediaRead: @unchecked Sendable {
+    let mp42File: MP42File?
+    let importer: MP42FileImporter?
+    let metadata: MP42Metadata?
+    let tracks: [MP42Track]
+    let technicalMetadataSource: TechnicalMetadataSource
+
+    var chapterEntries: [(title: String, timestamp: UInt64)] {
+        if let chapters = mp42File?.chapters?.chapters, !chapters.isEmpty {
+            return chapters.map { (title: $0.title, timestamp: $0.timestamp) }
+        }
+        if let chapters = importer?.tracks.compactMap({ $0 as? MP42ChapterTrack }).first?.chapters,
+           !chapters.isEmpty {
+            return chapters.map { (title: $0.title, timestamp: $0.timestamp) }
+        }
+        return []
+    }
+
+    #if SB_SANDBOX
+    private let securityToken: MP42SecurityAccessToken
+    #endif
+
+    init(url: URL) {
+        #if SB_SANDBOX
+        let securityToken = MP42SecurityAccessToken(object: url as NSURL)
+        self.securityToken = securityToken
+        #endif
+
+        let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let directFile: MP42File?
+        let fileImporter: MP42FileImporter?
+        if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier),
+           let file = try? MP42File(url: url) {
+            directFile = file
+            fileImporter = nil
+        } else {
+            directFile = nil
+            fileImporter = try? MP42FileImporter(url: url)
+        }
+
+        mp42File = directFile
+        importer = fileImporter
+        metadata = directFile?.metadata ?? fileImporter?.metadata
+        tracks = directFile?.tracks ?? fileImporter?.tracks ?? []
+
+        if directFile != nil {
+            technicalMetadataSource = .mp42Atoms
+        } else if url.pathExtension.caseInsensitiveCompare("mkv") == .orderedSame {
+            technicalMetadataSource = .matroskaImporter
+        } else if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
+            technicalMetadataSource = .avFoundationImporter
+        } else {
+            technicalMetadataSource = .mp42Importer
+        }
+    }
+}
+
+enum TechnicalMetadataSource: String, Hashable, Sendable {
+    case mp42Atoms
+    case mp42Importer
+    case avFoundationImporter
+    case matroskaImporter
+    case embeddedMetadata
+    case filenameParser
+    case manual
+}
+
+enum TechnicalValueInterpretation: String, Hashable, Sendable {
+    case measured
+    case classified
+    case estimated
+    case derived
+}
+
+struct SourcedTechnicalValue<Value: Hashable & Sendable>: Hashable, Sendable {
+    let value: Value
+    let source: TechnicalMetadataSource
+    let interpretation: TechnicalValueInterpretation
+}
+
+struct MediaDimensions: Hashable, Sendable {
+    let width: Double
+    let height: Double
+}
+
+struct TechnicalTrackProperties: Hashable, Sendable {
+    let trackID: UInt64?
+    let codec: SourcedTechnicalValue<String>?
+    let language: SourcedTechnicalValue<String>?
+    let durationSeconds: SourcedTechnicalValue<Double>?
+    let bitrateBitsPerSecond: SourcedTechnicalValue<UInt64>?
+    let dataLengthBytes: SourcedTechnicalValue<UInt64>?
+}
+
+struct MasteringDisplayProperties: Hashable, Sendable {
+    let displayPrimaries: [Double]
+    let whitePoint: [Double]
+    let maximumLuminance: Double?
+    let minimumLuminance: Double?
+}
+
+struct ContentLightLevelProperties: Hashable, Sendable {
+    let maximumContentLightLevel: Int?
+    let maximumFrameAverageLightLevel: Int?
+}
+
+struct DolbyVisionProperties: Hashable, Sendable {
+    let profile: Int
+    let level: Int
+    let rpuPresent: Bool
+    let enhancementLayerPresent: Bool
+    let baseLayerPresent: Bool
+    let baseLayerCompatibilityID: Int
+}
+
+struct VideoTechnicalProperties: Hashable, Sendable {
+    let track: TechnicalTrackProperties
+    let encodedDimensions: SourcedTechnicalValue<MediaDimensions>?
+    let displayDimensions: SourcedTechnicalValue<MediaDimensions>?
+    let pixelAspectRatio: SourcedTechnicalValue<Double>?
+    let cleanApertureDimensions: SourcedTechnicalValue<MediaDimensions>?
+    let codecProfile: SourcedTechnicalValue<String>?
+    let bitDepth: SourcedTechnicalValue<Int>?
+    let frameRate: SourcedTechnicalValue<Double>?
+    let fieldOrder: SourcedTechnicalValue<String>?
+    let colorPrimaries: SourcedTechnicalValue<String>?
+    let transferCharacteristics: SourcedTechnicalValue<String>?
+    let matrixCoefficients: SourcedTechnicalValue<String>?
+    let masteringDisplay: SourcedTechnicalValue<MasteringDisplayProperties>?
+    let contentLightLevel: SourcedTechnicalValue<ContentLightLevelProperties>?
+    let dolbyVision: SourcedTechnicalValue<DolbyVisionProperties>?
+
+    var resolutionLabel: SourcedTechnicalValue<String>? {
+        guard let encodedDimensions, encodedDimensions.value.height > 0 else { return nil }
+        return SourcedTechnicalValue(
+            value: "\(Int(encodedDimensions.value.height.rounded()))p",
+            source: encodedDimensions.source,
+            interpretation: .derived
+        )
+    }
+}
+
+struct AudioTechnicalProperties: Hashable, Sendable {
+    let track: TechnicalTrackProperties
+    let codecProfile: SourcedTechnicalValue<String>?
+    let channels: SourcedTechnicalValue<Int>?
+    let sampleRateHz: SourcedTechnicalValue<Int>?
+    let bitDepth: SourcedTechnicalValue<Int>?
+}
+
+struct ContainerTechnicalProperties: Hashable, Sendable {
+    let filenameExtension: String?
+    let majorBrand: SourcedTechnicalValue<String>?
+    let compatibleBrands: SourcedTechnicalValue<[String]>?
+    let minorVersion: SourcedTechnicalValue<UInt32>?
+}
+
+struct TechnicalMediaProperties: Hashable, Sendable {
+    let container: ContainerTechnicalProperties?
+    let hdClassification: SourcedTechnicalValue<Int>?
+    let encodingApplication: SourcedTechnicalValue<String>?
+    let videoTracks: [VideoTechnicalProperties]
+    let audioTracks: [AudioTechnicalProperties]
+    let otherTracks: [TechnicalTrackProperties]
+}
+
+struct ParsedMediaCollection: Sendable {
+    let candidates: [ParsedMediaMetadata]
+    let technicalProperties: TechnicalMediaProperties?
+}
+
+private struct EmbeddedFileMetadataCollection {
+    let candidates: [ParsedMediaMetadata]
+    let technicalProperties: TechnicalMediaProperties?
+}
+
+struct MooverReleaseMetadataValue: Hashable, Sendable {
+    let key: String
+    let value: String
+    let source: TechnicalMetadataSource
+}
+
+struct MooverReleaseMetadata: Hashable, Sendable {
+    static let currentSchemaVersion: UInt16 = 1
+
+    let schemaVersion: UInt16
+    let values: [MooverReleaseMetadataValue]
+    let originalFilename: SourcedTechnicalValue<String>?
+}
+
+enum MetadataCollectorSource: String, Hashable, Sendable, Encodable {
     case appleIntelligence
     case rulesBasedFilename
+    @available(*, deprecated, renamed: "sublerRegexParser")
     case regexFilename
+    @available(*, deprecated, renamed: "sublerRegexParser")
     case sublerFilename
     case sublerRegexParser
     case embeddedFile
@@ -37,14 +231,14 @@ enum MetadataCollectorSource: String, Hashable, Sendable {
     }
 }
 
-struct ParsedMediaMetadata: Hashable, Sendable {
-    enum MediaType: String, Sendable {
+struct ParsedMediaMetadata: Hashable, Sendable, Encodable {
+    enum MediaType: String, Sendable, Encodable {
         case movie
         case tv
         case unknown
     }
 
-    enum Confidence: String, Sendable {
+    enum Confidence: String, Sendable, Encodable {
         case high
         case medium
         case low
@@ -169,9 +363,7 @@ enum MetadataParser {
         let parserInput = contextURL?.path ?? filename
         var results = [ParsedMediaMetadata]()
 
-        results.append(contentsOf: SublerFilenameParser.parse(from: url))
         results.append(contentsOf: SublerRegexParser.parse(from: url))
-        results.append(contentsOf: RegexFilenameParser.parse(from: url))
         results.append(contentsOf: RulesBasedFilenameParser.parseNew(
             parserInput,
             originalFilename: originalFilename
@@ -359,7 +551,7 @@ enum MetadataParser {
         }
         if hasHighConfidenceAIResult {
             ranked.removeAll {
-                [.sublerFilename, .sublerRegexParser, .regexFilename, .rulesBasedFilename].contains($0.collector)
+                [.sublerRegexParser, .rulesBasedFilename].contains($0.collector)
                     && $0.title.map { isExactFilenameEcho($0, filename: filename) } == true
             }
         }
@@ -381,7 +573,7 @@ enum MetadataParser {
         candidates.contains { candidate in
             candidate.confidence == .high
                 && candidate.isSelectableCandidate
-                && [.sublerFilename, .sublerRegexParser, .rulesBasedFilename].contains(candidate.collector)
+                && [.sublerRegexParser, .rulesBasedFilename].contains(candidate.collector)
         }
     }
 
@@ -445,16 +637,27 @@ enum MetadataParser {
         return false
     }
 
-    static func collect(from url: URL) async -> [ParsedMediaMetadata] {
-        let embeddedResults = EmbeddedFileMetadataParser.parse(from: url)
-        if embeddedResults.contains(where: \.isConfidentIdentification) {
-            return embeddedResults
+    static func collect(from url: URL) async -> ParsedMediaCollection {
+        let mediaRead = QueueItemMediaRead(url: url)
+        return await collect(from: url, mediaRead: mediaRead)
+    }
+
+    static func collect(from url: URL, mediaRead: QueueItemMediaRead) async -> ParsedMediaCollection {
+        let embeddedCollection = EmbeddedFileMetadataParser.collect(from: url, mediaRead: mediaRead)
+        if embeddedCollection.candidates.contains(where: \.isConfidentIdentification) {
+            return ParsedMediaCollection(
+                candidates: embeddedCollection.candidates,
+                technicalProperties: embeddedCollection.technicalProperties
+            )
         }
 
         var results = await collectFilenameParsers(from: url)
-        results.append(contentsOf: embeddedResults)
+        results.append(contentsOf: embeddedCollection.candidates)
         let filename = url.deletingPathExtension().lastPathComponent
-        return rankCandidates(results, filename: filename)
+        return ParsedMediaCollection(
+            candidates: rankCandidates(results, filename: filename),
+            technicalProperties: embeddedCollection.technicalProperties
+        )
     }
 
     static func collectAllForDiagnostics(from url: URL) async -> [ParsedMediaMetadata] {
@@ -470,9 +673,7 @@ enum MetadataParser {
 
     private static func collectFilenameParsers(from url: URL) async -> [ParsedMediaMetadata] {
         var results = await withTaskGroup(of: [ParsedMediaMetadata].self) { group in
-            group.addTask { SublerFilenameParser.parse(from: url) }
             group.addTask { SublerRegexParser.parse(from: url) }
-            group.addTask { RegexFilenameParser.parse(from: url) }
             group.addTask { RulesBasedFilenameParser.parseNew(url.path, originalFilename: url.lastPathComponent) }
 
             var candidates = [ParsedMediaMetadata]()
@@ -496,18 +697,22 @@ enum MetadataParser {
 
 private enum EmbeddedFileMetadataParser {
     static func parse(from url: URL) -> [ParsedMediaMetadata] {
-        #if SB_SANDBOX
-        let fileToken = MP42SecurityAccessToken(object: url as NSURL)
-        #endif
+        collect(from: url).candidates
+    }
 
-        let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
-        let metadata: MP42Metadata?
-        if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier) {
-            metadata = (try? MP42File(url: url))?.metadata
-        } else {
-            metadata = (try? MP42FileImporter(url: url))?.metadata
+    static func collect(from url: URL) -> EmbeddedFileMetadataCollection {
+        collect(from: url, mediaRead: QueueItemMediaRead(url: url))
+    }
+
+    static func collect(from url: URL, mediaRead: QueueItemMediaRead) -> EmbeddedFileMetadataCollection {
+        let mp42File = mediaRead.mp42File
+        let metadata = mediaRead.metadata
+        guard let metadata else {
+            return EmbeddedFileMetadataCollection(candidates: [], technicalProperties: nil)
         }
-        guard let metadata else { return [] }
+
+        let tracks = mediaRead.tracks
+        let source = mediaRead.technicalMetadataSource
 
         let tvShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
             .first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -543,24 +748,255 @@ private enum EmbeddedFileMetadataParser {
             .first?.numberValue?.intValue
         let episode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
             .first?.numberValue?.intValue
-        guard title != nil || mediaType != .unknown || year != nil || season != nil || episode != nil else {
-            return []
+        let imdbID = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyIMDB)
+            .first?.stringValue
+        let tmdbID = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTMDB)
+            .first?.stringValue
+            .flatMap(Int.init)
+        let tvdbID = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVDB)
+            .first?.stringValue
+            .flatMap(Int.init)
+        let candidates: [ParsedMediaMetadata]
+        if title != nil || mediaType != .unknown || year != nil || season != nil || episode != nil {
+            candidates = [ParsedMediaMetadata(
+                originalFilename: url.lastPathComponent,
+                title: title,
+                mediaType: mediaType,
+                year: year,
+                season: season,
+                episode: episode,
+                confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow) ? .low : .high,
+                collector: .embeddedFile,
+                imdbID: imdbID,
+                tmdbID: tmdbID,
+                tvdbID: tvdbID
+            )]
+        } else {
+            candidates = []
         }
 
-        return [ParsedMediaMetadata(
-            originalFilename: url.lastPathComponent,
-            title: title,
-            mediaType: mediaType,
-            year: year,
-            season: season,
-            episode: episode,
-            confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow) ? .low : .high,
-            collector: .embeddedFile
-        )]
+        let technicalProperties = Self.technicalProperties(
+            metadata: metadata,
+            tracks: tracks,
+            url: url,
+            source: source
+        )
+        return EmbeddedFileMetadataCollection(candidates: candidates, technicalProperties: technicalProperties)
+    }
+
+    private static func technicalProperties(
+        metadata: MP42Metadata,
+        tracks: [MP42Track],
+        url: URL,
+        source: TechnicalMetadataSource
+    ) -> TechnicalMediaProperties {
+        func sourced<Value: Hashable & Sendable>(
+            _ value: Value?,
+            source valueSource: TechnicalMetadataSource? = nil,
+            interpretation: TechnicalValueInterpretation = .measured
+        ) -> SourcedTechnicalValue<Value>? {
+            guard let value else { return nil }
+            return SourcedTechnicalValue(value: value, source: valueSource ?? source, interpretation: interpretation)
+        }
+
+        func commonProperties(for track: MP42Track) -> TechnicalTrackProperties {
+            TechnicalTrackProperties(
+                trackID: UInt64(track.trackId),
+                codec: sourced(track.formatSummary),
+                language: sourced(track.language),
+                durationSeconds: sourced(Double(track.duration) / 1_000),
+                bitrateBitsPerSecond: sourced(UInt64(track.bitrate), interpretation: .estimated),
+                dataLengthBytes: sourced(
+                    track.dataLength,
+                    interpretation: source == .mp42Atoms ? .measured : .estimated
+                )
+            )
+        }
+
+        let videoTracks = tracks.compactMap { track -> VideoTechnicalProperties? in
+            guard let videoTrack = track as? MP42VideoTrack else { return nil }
+            let sourceWidth = videoTrack.width > 0 ? Double(videoTrack.width) : nil
+            let sourceHeight = videoTrack.height > 0 ? Double(videoTrack.height) : nil
+            let displayWidth = videoTrack.trackWidth > 0 ? Double(videoTrack.trackWidth) : nil
+            let displayHeight = videoTrack.trackHeight > 0 ? Double(videoTrack.trackHeight) : nil
+            let encodedDimensions: MediaDimensions?
+            if let sourceWidth, let sourceHeight {
+                encodedDimensions = MediaDimensions(width: sourceWidth, height: sourceHeight)
+            } else {
+                encodedDimensions = nil
+            }
+            let displayDimensions: MediaDimensions?
+            if let displayWidth, let displayHeight {
+                displayDimensions = MediaDimensions(width: displayWidth, height: displayHeight)
+            } else {
+                displayDimensions = nil
+            }
+            let aspectRatio = videoTrack.vSpacing > 0
+                ? Double(videoTrack.hSpacing) / Double(videoTrack.vSpacing)
+                : nil
+            let apertureWidth = videoTrack.cleanApertureWidthD > 0
+                ? Double(videoTrack.cleanApertureWidthN) / Double(videoTrack.cleanApertureWidthD)
+                : nil
+            let apertureHeight = videoTrack.cleanApertureHeightD > 0
+                ? Double(videoTrack.cleanApertureHeightN) / Double(videoTrack.cleanApertureHeightD)
+                : nil
+            let aperture: MediaDimensions?
+            if let apertureWidth, let apertureHeight, apertureWidth > 0, apertureHeight > 0 {
+                aperture = MediaDimensions(width: apertureWidth, height: apertureHeight)
+            } else {
+                aperture = nil
+            }
+            let dolbyVision: DolbyVisionProperties?
+            if videoTrack.dolbyVision.versionMajor > 0 {
+                dolbyVision = DolbyVisionProperties(
+                    profile: Int(videoTrack.dolbyVision.profile),
+                    level: Int(videoTrack.dolbyVision.level),
+                    rpuPresent: videoTrack.dolbyVision.rpuPresentFlag,
+                    enhancementLayerPresent: videoTrack.dolbyVision.elPresentFlag,
+                    baseLayerPresent: videoTrack.dolbyVision.blPresentFlag,
+                    baseLayerCompatibilityID: Int(videoTrack.dolbyVision.blSignalCompatibilityId)
+                )
+            } else {
+                dolbyVision = nil
+            }
+
+            return VideoTechnicalProperties(
+                track: commonProperties(for: videoTrack),
+                encodedDimensions: sourced(encodedDimensions),
+                displayDimensions: sourced(displayDimensions),
+                pixelAspectRatio: sourced(aspectRatio),
+                cleanApertureDimensions: sourced(aperture),
+                codecProfile: videoTrack.format == kMP42VideoCodecType_H264
+                    ? sourced("H.264 profile \(videoTrack.origProfile), level \(videoTrack.origLevel)")
+                    : nil,
+                bitDepth: nil,
+                frameRate: nil,
+                fieldOrder: nil,
+                colorPrimaries: videoTrack.colorPrimaries > 0 ? sourced(String(videoTrack.colorPrimaries)) : nil,
+                transferCharacteristics: videoTrack.transferCharacteristics > 0
+                    ? sourced(String(videoTrack.transferCharacteristics))
+                    : nil,
+                matrixCoefficients: videoTrack.matrixCoefficients > 0
+                    ? sourced(String(videoTrack.matrixCoefficients))
+                    : nil,
+                masteringDisplay: nil,
+                contentLightLevel: videoTrack.coll.MaxCLL > 0 || videoTrack.coll.MaxFALL > 0
+                    ? sourced(ContentLightLevelProperties(
+                        maximumContentLightLevel: Int(videoTrack.coll.MaxCLL),
+                        maximumFrameAverageLightLevel: Int(videoTrack.coll.MaxFALL)
+                    ))
+                    : nil,
+                dolbyVision: sourced(dolbyVision)
+            )
+        }
+
+        let audioTracks = tracks.compactMap { track -> AudioTechnicalProperties? in
+            guard let audioTrack = track as? MP42AudioTrack else { return nil }
+            return AudioTechnicalProperties(
+                track: commonProperties(for: audioTrack),
+                codecProfile: nil,
+                channels: audioTrack.channels > 0 ? sourced(Int(audioTrack.channels)) : nil,
+                sampleRateHz: nil,
+                bitDepth: nil
+            )
+        }
+        let otherTracks = tracks
+            .filter { !($0 is MP42VideoTrack) && !($0 is MP42AudioTrack) }
+            .map(commonProperties)
+        let hdClassification = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyHDVideo)
+            .first?.numberValue?.intValue
+        let encodingApplication = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyEncodingTool)
+            .first?.stringValue
+        let fileTypeBox = MP4FileTypeBoxReader.read(from: url)
+
+        return TechnicalMediaProperties(
+            container: ContainerTechnicalProperties(
+                filenameExtension: url.pathExtension.isEmpty ? nil : url.pathExtension.lowercased(),
+                majorBrand: sourced(fileTypeBox?.majorBrand, source: .mp42Atoms),
+                compatibleBrands: sourced(fileTypeBox?.compatibleBrands, source: .mp42Atoms),
+                minorVersion: sourced(fileTypeBox?.minorVersion, source: .mp42Atoms)
+            ),
+            hdClassification: sourced(hdClassification, interpretation: .classified),
+            encodingApplication: sourced(encodingApplication),
+            videoTracks: videoTracks,
+            audioTracks: audioTracks,
+            otherTracks: otherTracks
+        )
     }
 
     private static func year(in value: String) -> Int? {
         guard let range = value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) else { return nil }
         return Int(value[range])
+    }
+}
+
+private enum MP4FileTypeBoxReader {
+    struct FileTypeBox {
+        let majorBrand: String
+        let minorVersion: UInt32
+        let compatibleBrands: [String]
+    }
+
+    static func read(from url: URL) -> FileTypeBox? {
+        guard let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+
+        let totalSize = fileSize.uint64Value
+        var offset: UInt64 = 0
+        while offset + 8 <= totalSize {
+            guard (try? handle.seek(toOffset: offset)) != nil,
+                  let header = try? handle.read(upToCount: 8), header.count == 8,
+                  let sizeValue = readUInt32(header, at: 0),
+                  let atomType = String(data: header[4..<8], encoding: .ascii) else { return nil }
+
+            var headerSize: UInt64 = 8
+            var atomSize = UInt64(sizeValue)
+            if sizeValue == 1 {
+                guard let extendedSizeData = try? handle.read(upToCount: 8),
+                      extendedSizeData.count == 8,
+                      let extendedSize = readUInt64(extendedSizeData, at: 0) else { return nil }
+                headerSize = 16
+                atomSize = extendedSize
+            } else if sizeValue == 0 {
+                atomSize = totalSize - offset
+            }
+
+            guard atomSize >= headerSize, atomSize <= totalSize - offset else { return nil }
+            if atomType == "ftyp" {
+                let payloadSize = atomSize - headerSize
+                guard payloadSize >= 8, payloadSize <= UInt64(Int.max),
+                      let payload = try? handle.read(upToCount: Int(payloadSize)),
+                      payload.count == Int(payloadSize),
+                      (payload.count - 8).isMultiple(of: 4),
+                      let minorVersion = readUInt32(payload, at: 4) else { return nil }
+                let majorBrand = brand(in: payload[0..<4])
+                let compatibleBrands = stride(from: 8, to: payload.count, by: 4).map { index in
+                    brand(in: payload[index..<(index + 4)])
+                }
+                return FileTypeBox(
+                    majorBrand: majorBrand,
+                    minorVersion: minorVersion,
+                    compatibleBrands: compatibleBrands
+                )
+            }
+
+            offset += atomSize
+        }
+        return nil
+    }
+
+    private static func readUInt32(_ data: Data, at offset: Int) -> UInt32? {
+        guard data.count >= offset + 4 else { return nil }
+        return data[offset..<(offset + 4)].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+
+    private static func readUInt64(_ data: Data, at offset: Int) -> UInt64? {
+        guard data.count >= offset + 8 else { return nil }
+        return data[offset..<(offset + 8)].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+    }
+
+    private static func brand(in bytes: Data.SubSequence) -> String {
+        String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

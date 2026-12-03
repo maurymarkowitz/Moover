@@ -289,9 +289,10 @@
                         </textFieldCell>
                     </textField>
                     <progressIndicator wantsLayer="YES" maxValue="100" indeterminate="YES" style="bar" translatesAutoresizingMaskIntoConstraints="NO" id="91">
-                        <rect key="frame" x="227" y="14" width="140" height="43"/>
+                        <rect key="frame" x="227" y="8" width="140" height="20"/>
                         <constraints>
                             <constraint firstAttribute="width" constant="140" id="zk9-SM-dx0"/>
+                            <constraint firstAttribute="height" constant="20" id="queue-progress-height"/>
                         </constraints>
                     </progressIndicator>
                 </subviews>
@@ -299,8 +300,8 @@
                     <constraint firstItem="12" firstAttribute="leading" secondItem="2" secondAttribute="leading" constant="10" id="4h7-0C-25F"/>
                     <constraint firstItem="3" firstAttribute="top" secondItem="2" secondAttribute="top" constant="-1" id="6OV-wX-XVa"/>
                     <constraint firstItem="91" firstAttribute="leading" secondItem="12" secondAttribute="trailing" constant="8" symbolic="YES" id="6hn-RY-d1y"/>
-                    <constraint firstItem="12" firstAttribute="top" secondItem="3" secondAttribute="bottom" constant="14" id="7D8-BI-v41"/>
-                    <constraint firstAttribute="bottom" secondItem="91" secondAttribute="bottom" constant="14" id="BJA-rY-xpi"/>
+                    <constraint firstItem="12" firstAttribute="top" secondItem="3" secondAttribute="bottom" constant="8" id="7D8-BI-v41"/>
+                    <constraint firstAttribute="bottom" secondItem="91" secondAttribute="bottom" constant="8" id="BJA-rY-xpi"/>
                     <constraint firstAttribute="trailing" secondItem="91" secondAttribute="trailing" constant="10" id="CKB-r5-pLZ"/>
                     <constraint firstAttribute="trailing" secondItem="3" secondAttribute="trailing" constant="-1" id="TfO-p3-Yqu"/>
                     <constraint firstItem="3" firstAttribute="leading" secondItem="2" secondAttribute="leading" constant="-1" id="eeU-ZC-K9f"/>

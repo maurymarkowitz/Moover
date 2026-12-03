@@ -39,6 +39,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var pendingFilenameIdentificationItems: [QueueItem] = []
     private var filenameIdentificationTask: Task<Void, Never>?
     private var metadataLookupStatuses: [ObjectIdentifier: MetadataLookupStatus] = [:]
+    private var metadataLookupGenerations: [ObjectIdentifier: UUID] = [:]
+    private var subtitleDownloadItems = Set<ObjectIdentifier>()
     private var artworkSearchSheet: NSWindow?
     private var artworkSearchItem: QueueItem?
     private var metadataEditorWindow: NSWindow?
@@ -121,7 +123,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "containerColumn": "Container format readiness.",
             "videoColumn": "Video format readiness.",
             "audioColumn": "Audio format readiness.",
-            "textColumn": "Subtitle and text track format. A black ring means no text track is present.",
+            "textColumn": "Subtitle format and online lookup. Double click for results and settings.",
             "detailsReadinessColumn": "Metadata details readiness.",
             "artworkReadinessColumn": "Artwork readiness.",
             "chapterLookupStatusColumn": "Online chapter names were found for this file.",
@@ -231,7 +233,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 clearedChapterLookupStatus = true
             }
             item.beginReadinessIndicatorCheck()
-            scheduleFileReadinessAnalysis(for: item)
         }
         if clearedChapterLookupStatus {
             try? saveToDisk()
@@ -498,8 +499,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let destURL = destination(for: url)
         let item = QueueItem(fileURL: url, destination: destURL)
         item.beginReadinessIndicatorCheck()
-        scheduleFileReadinessAnalysis(for: item)
-        item.setParsedMetadataResults(SublerFilenameParser.parse(from: url))
+        item.setParsedMetadataResults(SublerRegexParser.parse(from: url))
         scheduleFilenameIdentification(for: item)
 
         if prefs.clearExistingMetadata {
@@ -558,27 +558,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return item
     }
 
-    private func scheduleFileReadinessAnalysis(for item: QueueItem) {
-        DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
-            guard let item else { return }
-            let hadChapterData = item.hasChapterData
-            item.analyzeFileReadinessForStartup()
-            item.updateChapterDataAvailabilityFromFile()
-            let foundChapterDataInFile = !hadChapterData && item.hasChapterData
-            DispatchQueue.main.async { [weak self, weak item] in
-                guard let self, let item else { return }
-                let row = self.queue.index(of: item)
-                if row >= 0 {
-                    self.updateUI(indexes: IndexSet(integer: row))
-                }
-                if foundChapterDataInFile {
-                    try? self.saveToDisk()
-                }
-            }
-        }
-    }
-
     private func scheduleFilenameIdentification(for item: QueueItem) {
+        item.subtitleLookup.reset()
+        item.embeddedSubtitleQuery = nil
+        print("[Moover Subtitle Debug] Queue setup: \(item.fileURL.lastPathComponent). Waiting for the file scan and metadata lookup.")
         metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
         item.setRemoteMetadataValidation(QueueItem.RemoteMetadataValidation(
             detailsReadiness: .unknown,
@@ -600,19 +583,40 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 let itemsToIdentify = pendingFilenameIdentificationItems
                 pendingFilenameIdentificationItems.removeAll()
 
-                let identifiedItems = await withTaskGroup(of: (Int, [ParsedMediaMetadata]).self) { group in
+                let identifiedItems = await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
                     for (index, item) in itemsToIdentify.enumerated() {
                         let url = item.fileURL
                         group.addTask {
-                            #if SB_SANDBOX
-                            let fileToken = MP42SecurityAccessToken(object: url as NSURL)
-                            #endif
-                            let results = await MetadataParser.collect(from: url)
+                            let hadChapterData = item.hasChapterData
+                            let mediaRead = QueueItemMediaRead(url: url)
+                            item.cacheSubtitleFileHash()
+                            item.cacheExistingMetadataAnalysis(using: mediaRead)
+                            item.analyzeFileReadinessForStartup(using: mediaRead)
+                            item.updateChapterDataAvailability(using: mediaRead)
+                            let foundChapterDataInFile = !hadChapterData && item.hasChapterData
+                            let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
+                                fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.load().language
+                            )
+                            await MainActor.run {
+                                print("[Moover Subtitle Debug] File scan: \(url.lastPathComponent), hash=\(item.subtitleFileHash ?? "<unavailable>"), embedded lookup IDs=\(embeddedSubtitleQuery != nil)")
+                                if let embeddedSubtitleQuery, item.manualMetadataCandidate == nil {
+                                    item.embeddedSubtitleQuery = embeddedSubtitleQuery
+                                    self.scheduleSubtitleLookup(for: item, query: embeddedSubtitleQuery)
+                                }
+                                let row = self.queue.index(of: item)
+                                if row >= 0 {
+                                    self.updateUI(indexes: IndexSet(integer: row))
+                                }
+                                if foundChapterDataInFile {
+                                    try? self.saveToDisk()
+                                }
+                            }
+                            let results = await MetadataParser.collect(from: url, mediaRead: mediaRead)
                             return (index, results)
                         }
                     }
 
-                    var results: [(Int, [ParsedMediaMetadata])] = []
+                    var results: [(Int, ParsedMediaCollection)] = []
                     for await result in group {
                         results.append(result)
                     }
@@ -621,8 +625,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 for (index, results) in identifiedItems.sorted(by: { $0.0 < $1.0 }) {
                     let item = itemsToIdentify[index]
-                    item.setParsedMetadataResults(results)
-                    let highConfidenceAIResults = results.filter {
+                    item.setTechnicalMediaProperties(results.technicalProperties)
+                    item.setParsedMetadataResults(results.candidates)
+
+                    let highConfidenceAIResults = results.candidates.filter {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
                     }
                     let lookupCandidates: [ParsedMediaMetadata]
@@ -640,7 +646,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                     item.finishMetadataReadinessIndicatorCheck()
                     metadataLookupStatuses[ObjectIdentifier(item)] = lookupCandidates.isEmpty ? .complete : .searching
-                                self.lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
+                    if lookupCandidates.isEmpty {
+                        scheduleSubtitleLookup(for: item)
+                    } else {
+                        lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
+                    }
                     let row = self.queue.index(of: item)
                     if row >= 0 && !item.isEditingMediaName {
                         self.updateUI(indexes: IndexSet(integer: row))
@@ -653,6 +663,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func scheduleManualMetadataLookup(for item: QueueItem) {
+        metadataLookupGenerations[ObjectIdentifier(item)] = UUID()
+        item.setPendingSubtitle(nil)
+        item.subtitleLookup.reset()
+        item.embeddedSubtitleQuery = nil
         let row = queue.index(of: item)
         guard let candidate = item.manualMetadataCandidate,
               let title = candidate.title,
@@ -689,6 +703,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         isManualLookup: Bool
     ) {
         guard !candidates.isEmpty else { return }
+        let generation = UUID()
+        metadataLookupGenerations[ObjectIdentifier(item)] = generation
         item.clearFetchedMetadataForEditor()
 
         let pendingValidation = QueueItem.RemoteMetadataValidation(
@@ -717,7 +733,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             var artworkLines: [String] = []
             var detailsMatch = true
             var everyCandidateHasArtwork = true
-            var selectedFetchedMetadata: (candidate: ParsedMediaMetadata, metadata: MP42Metadata)?
+            var selectedFetchedMetadata: (
+                candidate: ParsedMediaMetadata,
+                metadata: MP42Metadata,
+                imdbID: String?,
+                tmdbID: Int?,
+                tvdbID: Int?
+            )?
 
             for candidate in candidates {
                 let provider = candidate.mediaType == .movie ? movieProvider : tvProvider
@@ -767,14 +789,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         ? MetadataPrefs.movieResultMap
                         : MetadataPrefs.tvShowResultMap
                     selectedFetchedMetadata = (
-                        candidate,
-                        loadedResult.mappedMetadata(to: map, keepEmptyKeys: MetadataPrefs.keepEmptyAnnotations)
+                        candidate: candidate,
+                        metadata: loadedResult.mappedMetadata(to: map, keepEmptyKeys: MetadataPrefs.keepEmptyAnnotations),
+                        imdbID: loadedResult.imdbID,
+                        tmdbID: loadedResult.tmdbID,
+                        tvdbID: loadedResult.tvdbID
                     )
                 }
 
                 let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
                 if issues.isEmpty {
-                    detailLines.append("\(source) matches “\(candidate.title ?? "unknown title")”.")
+                    detailLines.append("Info found on \(source).")
                 } else {
                     detailsMatch = false
                     detailLines.append(contentsOf: issues)
@@ -807,17 +832,33 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 return
             }
             let metadataToCache: MP42Metadata?
+            let metadataIdentifiers: (imdbID: String?, tmdbID: Int?, tvdbID: Int?)?
             if let selectedFetchedMetadata,
                selectedFetchedMetadata.candidate == item.selectedParsedMetadataResult {
                 metadataToCache = selectedFetchedMetadata.metadata
+                metadataIdentifiers = (
+                    imdbID: selectedFetchedMetadata.imdbID,
+                    tmdbID: selectedFetchedMetadata.tmdbID,
+                    tvdbID: selectedFetchedMetadata.tvdbID
+                )
             } else {
                 metadataToCache = nil
+                metadataIdentifiers = nil
             }
-            item.setRemoteMetadataValidation(validation, forManualNameChange: isManualLookup)
             DispatchQueue.main.async {
+                guard self.metadataLookupGenerations[ObjectIdentifier(item)] == generation,
+                      self.queue.index(of: item) >= 0 else { return }
+                item.setRemoteMetadataValidation(validation, forManualNameChange: isManualLookup)
                 if isManualLookup, item.manualMetadataCandidate != candidates.first { return }
                 if !isManualLookup, item.manualMetadataCandidate != nil { return }
                 if let metadataToCache {
+                    if let metadataIdentifiers {
+                        item.updateSelectedMetadataIdentifiers(
+                            imdbID: metadataIdentifiers.imdbID,
+                            tmdbID: metadataIdentifiers.tmdbID,
+                            tvdbID: metadataIdentifiers.tvdbID
+                        )
+                    }
                     item.cacheFetchedMetadataForEditor(metadataToCache)
                     if self.metadataEditorItem === item,
                        let file = item.mp4File,
@@ -828,12 +869,247 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                 }
                 self.metadataLookupStatuses[ObjectIdentifier(item)] = detailsMatch ? .complete : .needsReview
+                self.scheduleSubtitleLookup(for: item)
                 let row = self.queue.index(of: item)
                 if row >= 0 {
                     self.updateUI(indexes: IndexSet(integer: row))
                 }
             }
         }
+    }
+
+    /// Called only after metadata completes, or early with IDs read directly from the file.
+    private func scheduleSubtitleLookup(for item: QueueItem, query: SubtitleLookupQuery? = nil) {
+        guard queue.index(of: item) >= 0 else {
+            print("[Moover Subtitle Debug] Skipped: item is no longer in the queue.")
+            return
+        }
+        guard item.subtitleLookup.status == .waiting else {
+            print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): lookup already \(item.subtitleLookup.status).")
+            return
+        }
+        let settings = QueueSubtitleSettings.load()
+        print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): enabled=\(settings.enabled), provider=\(settings.provider.title), language=\(settings.language), OpenSubtitles key configured=\(!settings.openSubtitlesKey.isEmpty), Wyzie key configured=\(!settings.wyzieKey.isEmpty)")
+        guard settings.enabled else {
+            print("[Moover Subtitle Debug] Skipped: online subtitle lookup is disabled.")
+            item.subtitleLookup.skip(.disabled, message: "Online subtitle lookup is disabled. Double click to configure.")
+            return
+        }
+        let selectedProviders: [(name: String, key: String)] = [
+            ("OpenSubtitles", settings.openSubtitlesKey),
+            ("Wyzie", settings.wyzieKey)
+        ].filter {
+            settings.provider == .both ||
+                (settings.provider == .openSubtitles && $0.name == "OpenSubtitles") ||
+                (settings.provider == .wyzie && $0.name == "Wyzie")
+        }
+        for provider in selectedProviders where provider.key.isEmpty {
+            print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): \(provider.name) skipped — no API key configured. Double-click the subtitle cell, then choose Settings.")
+        }
+        let services = settings.services
+        guard !services.isEmpty else {
+            let names = selectedProviders.map(\.name).joined(separator: ", ")
+            item.subtitleLookup.skip(.notConfigured, message: "\(names): no API key configured. Double click to configure.")
+            return
+        }
+        let lookupStatus = metadataLookupStatuses[ObjectIdentifier(item)]
+        let metadataCompleted = lookupStatus == .complete || lookupStatus == .needsReview
+        let baseQuery = query ?? item.embeddedSubtitleQuery ?? QueueSubtitleLookup.query(for: item, language: settings.language)
+        let query = SubtitleLookupQuery(
+            fileURL: baseQuery.fileURL, language: settings.language,
+            imdbID: baseQuery.imdbID, tmdbID: baseQuery.tmdbID, tvdbID: baseQuery.tvdbID,
+            season: baseQuery.season, episode: baseQuery.episode,
+            videoFileName: item.fileURL.lastPathComponent, openSubtitlesHash: item.subtitleFileHash,
+            hashCalculationCompleted: true
+        )
+        guard QueueSubtitleLookup.canSearch(query: query, metadataCompleted: metadataCompleted) else {
+            print("[Moover Subtitle Debug] Deferred: waiting for metadata lookup to finish for \(item.fileURL.lastPathComponent).")
+            return
+        }
+        print("""
+        [Moover Subtitle Debug] Lookup: \(item.fileURL.lastPathComponent)
+        Metadata lookup completed: \(metadataCompleted)
+        IMDb: \(query.imdbID ?? "<none>"), TMDB: \(query.tmdbID ?? "<none>"), TVDB: \(query.tvdbID ?? "<none>")
+        Season: \(query.season.map(String.init) ?? "<none>"), episode: \(query.episode.map(String.init) ?? "<none>")
+        Filename: \(query.videoFileName ?? "<none>"), hash: \(query.openSubtitlesHash ?? "<unavailable>")
+        """)
+        let generation = item.subtitleLookup.begin()
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+
+        DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
+            var responses: [(String, SubtitleServiceResponse)] = []
+            for (name, service) in services {
+                print("[Moover Subtitle Debug] Calling \(name) for \(query.fileURL.lastPathComponent).")
+                let response = service.searchDetailed(query: query)
+                switch response {
+                case .results(let results):
+                    print("[Moover Subtitle Debug] \(name): decoded \(results.count) subtitle results for \(query.fileURL.lastPathComponent).")
+                case .noResults:
+                    print("[Moover Subtitle Debug] \(name): no subtitle results for \(query.fileURL.lastPathComponent).")
+                case .failure(let error):
+                    let message = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey].filter { !$0.isEmpty })
+                    print("[Moover Subtitle Debug] \(name) failed for \(query.fileURL.lastPathComponent): \(message)")
+                }
+                responses.append((name, response))
+            }
+            DispatchQueue.main.async {
+                guard let self, let item, self.queue.index(of: item) >= 0 else { return }
+                item.subtitleLookup.finish(responses, generation: generation)
+                let row = self.queue.index(of: item)
+                if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+            }
+        }
+    }
+
+    private func showSubtitleLookup(for item: QueueItem) {
+        guard item.status != .working, item.status != .editing else { return }
+        let alert = NSAlert()
+        alert.messageText = "Subtitle lookup"
+        let results = item.subtitleLookup.results
+        let pending = item.pendingSubtitle
+        alert.informativeText = item.subtitleLookup.message
+            + "\nChoose a subtitle to download now and embed when the queue saves this file. Existing tracks are preserved."
+        let selection = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 560, height: 28))
+        selection.addItem(withTitle: "None — do not add a subtitle")
+        if let pending {
+            selection.addItem(withTitle: "Keep selected: " + pending.title)
+            selection.selectItem(at: 1)
+        }
+        let resultOffset = selection.numberOfItems
+        for (index, result) in results.enumerated() {
+            let kind = result.isAI || result.isMachineTranslated ? " [AI/translated]" : ""
+            let hi = result.isHearingImpaired ? " [HI]" : ""
+            // Prefix makes every menu title unique, even across providers.
+            selection.addItem(withTitle: "\(index + 1). \(result.displayLanguage ?? result.language) — \(result.release ?? result.fileName ?? result.id)\(kind)\(hi)")
+        }
+        selection.setAccessibilityLabel("Subtitle to add on save")
+        alert.accessoryView = selection
+        alert.addButton(withTitle: "Download & Add on Save")
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Settings…")
+        alert.addButton(withTitle: "Search Again")
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            let index = selection.indexOfSelectedItem
+            if index == 0 {
+                item.setPendingSubtitle(nil)
+                try? saveToDisk()
+                let row = queue.index(of: item)
+                if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+            } else if index >= resultOffset, results.indices.contains(index - resultOffset) {
+                downloadSubtitle(results[index - resultOffset], for: item)
+            }
+        } else if response == .alertThirdButtonReturn {
+            showSubtitleLookupSettings()
+        } else if response.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+            item.subtitleLookup.reset()
+            let status = metadataLookupStatuses[ObjectIdentifier(item)]
+            if status == .complete || status == .needsReview {
+                scheduleSubtitleLookup(for: item)
+            }
+            let row = queue.index(of: item)
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        }
+    }
+
+    private func downloadSubtitle(_ result: SubtitlesResult, for item: QueueItem) {
+        let identity = ObjectIdentifier(item)
+        guard item.status != .working, item.status != .editing,
+              !subtitleDownloadItems.contains(identity) else { return }
+        let settings = QueueSubtitleSettings.load()
+        let originalStatus = item.status
+        let generation = item.subtitleLookup.generation
+        subtitleDownloadItems.insert(identity)
+        item.status = .editing // Hold the row out of queue processing until the download finishes.
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        Task { @MainActor in
+            defer {
+                subtitleDownloadItems.remove(identity)
+                if item.status == .editing { item.status = originalStatus }
+                let row = queue.index(of: item)
+                if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+                try? saveToDisk()
+            }
+            do {
+                let subtitle = try await PendingQueueSubtitle.download(result: result, openSubtitlesKey: settings.openSubtitlesKey)
+                guard queue.index(of: item) >= 0 else { return }
+                guard item.subtitleLookup.generation == generation else {
+                    throw SubtitleServiceFailure.requestFailed("The media selection changed during download. Choose the subtitle again.")
+                }
+                item.status = originalStatus
+                item.setPendingSubtitle(subtitle)
+                print("[Moover Subtitle Debug] Downloaded subtitle selected for next save: \(subtitle.title)")
+            } catch {
+                let safeMessage = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey].filter { !$0.isEmpty })
+                let alert = NSAlert()
+                alert.messageText = "Could not add subtitle"
+                alert.informativeText = safeMessage
+                alert.runModal()
+            }
+        }
+    }
+
+    private func showSubtitleLookupSettings() {
+        let settings = QueueSubtitleSettings.load()
+        let alert = NSAlert()
+        alert.messageText = "Subtitle lookup settings"
+        alert.informativeText = "Search when files are added to the queue. API keys are saved in Keychain."
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 430, height: 210))
+        let enabled = NSButton(checkboxWithTitle: "Look up subtitles during queue setup", target: nil, action: nil)
+        enabled.frame = NSRect(x: 0, y: 180, width: 430, height: 24)
+        enabled.state = settings.enabled ? .on : .off
+        view.addSubview(enabled)
+        func label(_ title: String, y: CGFloat) {
+            let label = NSTextField(labelWithString: title)
+            label.frame = NSRect(x: 0, y: y, width: 150, height: 22)
+            view.addSubview(label)
+        }
+        label("Provider", y: 140)
+        let provider = NSPopUpButton(frame: NSRect(x: 155, y: 138, width: 270, height: 26))
+        provider.addItems(withTitles: QueueSubtitleSettings.Provider.allCases.map(\.title))
+        provider.selectItem(at: QueueSubtitleSettings.Provider.allCases.firstIndex(of: settings.provider) ?? 0)
+        view.addSubview(provider)
+        label("Language code", y: 105)
+        let language = NSTextField(frame: NSRect(x: 155, y: 105, width: 270, height: 24))
+        language.stringValue = settings.language
+        language.placeholderString = "en"
+        view.addSubview(language)
+        label("OpenSubtitles API key", y: 70)
+        let openKey = NSSecureTextField(frame: NSRect(x: 155, y: 70, width: 270, height: 24))
+        openKey.stringValue = settings.openSubtitlesKey
+        view.addSubview(openKey)
+        label("Wyzie API key", y: 35)
+        let wyzieKey = NSSecureTextField(frame: NSRect(x: 155, y: 35, width: 270, height: 24))
+        wyzieKey.stringValue = settings.wyzieKey
+        view.addSubview(wyzieKey)
+        alert.accessoryView = view
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let updated = QueueSubtitleSettings(
+            enabled: enabled.state == .on,
+            provider: QueueSubtitleSettings.Provider.allCases[provider.indexOfSelectedItem],
+            language: language.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            openSubtitlesKey: openKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            wyzieKey: wyzieKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        do {
+            try updated.save()
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+        for index in 0..<queue.count {
+            let item = queue.item(at: index)
+            item.subtitleLookup.reset()
+            let status = metadataLookupStatuses[ObjectIdentifier(item)]
+            if status == .complete || status == .needsReview {
+                scheduleSubtitleLookup(for: item)
+            }
+        }
+        table.reloadData()
     }
 
     private func metadataMatchScore(_ result: MetadataResult, candidate: ParsedMediaMetadata) -> Int {
@@ -1507,26 +1783,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             let lookupStatus = metadataLookupStatuses[ObjectIdentifier(item)] ?? .waiting
             let isLookupStatusColumn = columnIdentifier == detailsReadinessColumn || columnIdentifier == artworkReadinessColumn
-            if isLookupStatusColumn, lookupStatus == .searching {
+            if columnIdentifier == textColumn, subtitleDownloadItems.contains(ObjectIdentifier(item)) {
+                indicator.contentTintColor = nil
+                setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
+            } else if columnIdentifier == textColumn, item.pendingSubtitle != nil {
+                indicator.contentTintColor = .systemGreen
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("plus.circle.fill"), spins: false)
+            } else if columnIdentifier == textColumn, item.subtitleLookup.status == .searching {
+                indicator.contentTintColor = nil
+                setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
+            } else if columnIdentifier == textColumn, readiness == .notApplicable,
+                      item.subtitleLookup.status == .found {
+                indicator.contentTintColor = .systemGreen
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("arrow.down.circle"), spins: false)
+            } else if isLookupStatusColumn, lookupStatus == .searching {
                 indicator.contentTintColor = nil
                 setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
             } else if isLookupStatusColumn, lookupStatus == .waiting || lookupStatus == .parsing {
                 indicator.contentTintColor = .secondaryLabelColor
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
             } else if columnIdentifier == textColumn && readiness == .notApplicable {
-                let ringImage = NSImage(size: NSSize(width: 18, height: 18))
-                ringImage.lockFocus()
-                let ring = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
-                NSColor.white.setFill()
-                ring.fill()
-                NSColor.black.setStroke()
-                ring.lineWidth = 1.25
-                ring.stroke()
-                ringImage.unlockFocus()
-                ringImage.isTemplate = false
-                indicator.image = ringImage
-                indicator.contentTintColor = nil
-                setStatusIndicatorImage(indicator, in: cell, image: ringImage, spins: false)
+                indicator.contentTintColor = .labelColor
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
             } else {
                 let symbolName: String
                 switch readiness {
@@ -1549,7 +1827,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case containerColumn: indicatorToolTip = item.containerFormatTooltip
             case videoColumn: indicatorToolTip = item.videoFormatTooltip
             case audioColumn: indicatorToolTip = item.audioFormatTooltip
-            case textColumn: indicatorToolTip = item.subtitleFormatTooltip
+            case textColumn:
+                let selected = item.pendingSubtitle.map { "\nSelected for next save: " + $0.title } ?? ""
+                let download = subtitleDownloadItems.contains(ObjectIdentifier(item)) ? "\nDownloading selected subtitle." : ""
+                indicatorToolTip = item.subtitleFormatTooltip + "\n" + item.subtitleLookup.message + selected + download + "\nDouble click to select a subtitle or change settings."
             case detailsReadinessColumn:
                 indicatorToolTip = item.detailsReadinessTooltip
             default:
@@ -1799,6 +2080,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         default:
             item.selectParsedMetadataResult(at: sender.selectedTag())
+            item.setPendingSubtitle(nil)
+            item.subtitleLookup.reset()
+            item.embeddedSubtitleQuery = nil
+            if let candidate = item.selectedParsedMetadataResult {
+                metadataLookupStatuses[ObjectIdentifier(item)] = .searching
+                lookupMetadataCandidates(for: item, candidates: [candidate], isManualLookup: false)
+            }
             updateUI(indexes: IndexSet(integer: sender.tag))
             try? saveToDisk()
         }
@@ -1980,6 +2268,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             beginEditingMediaName(for: row)
         case detailsReadinessColumn:
             showMetadataPane(for: item)
+        case textColumn:
+            showSubtitleLookup(for: item)
         case artworkReadinessColumn:
             showArtworkChooser(for: item)
         case chapterLookupStatusColumn:

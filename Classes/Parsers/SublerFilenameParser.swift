@@ -2,6 +2,8 @@
 
 import Foundation
 
+/// Deprecated legacy implementation retained for reference. Use SublerRegexParser.
+@available(*, deprecated, renamed: "SublerRegexParser")
 enum SublerFilenameParser {
     static func parse(from url: URL) -> [ParsedMediaMetadata] {
         let filename = url.deletingPathExtension().lastPathComponent

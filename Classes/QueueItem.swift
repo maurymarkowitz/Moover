@@ -265,18 +265,58 @@ enum ChapterLookupOutcome: String {
 
     var mp4File: MP42File?
     var localizedWorkingDescription: String?
+    private(set) var technicalMediaProperties: TechnicalMediaProperties?
 
     weak var delegate: Queue?
 
     private var statusInternal: Status
     private var failureReasonInternal: FailureReason?
     private var failureOutputFingerprint: String?
-    private var fileReadinessIndicatorsPending = false
+    // Keep readiness cells neutral until the background startup scan finishes.
+    // QueueController's first table layout can ask for these values while the
+    // queue window is still loading, before it has a chance to schedule analysis.
+    private var fileReadinessIndicatorsPending = true
     private var metadataReadinessIndicatorsPending = false
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
     private var completedPreActionIDs = Set<ObjectIdentifier>()
+    // Source-file identity survives changes to the selected metadata candidate.
+    private var cachedSubtitleFileHash: String?
+    private var subtitleFileHashCalculationCompleted = false
+
+    var subtitleFileHash: String? {
+        queue.sync { cachedSubtitleFileHash }
+    }
+
+    /// Called by the background startup scan; caches unsuccessful attempts as well.
+    func cacheSubtitleFileHash() {
+        queue.sync {
+            guard !subtitleFileHashCalculationCompleted else { return }
+            cachedSubtitleFileHash = try? SubtitleFileHash.calculate(for: fileURL)
+            subtitleFileHashCalculationCompleted = true
+        }
+    }
+
+    private var pendingSubtitleInternal: PendingQueueSubtitle?
+
+    var pendingSubtitle: PendingQueueSubtitle? {
+        queue.sync { pendingSubtitleInternal }
+    }
+
+    func setPendingSubtitle(_ subtitle: PendingQueueSubtitle?) {
+        queue.sync {
+            pendingSubtitleInternal = subtitle
+            if statusInternal == .completed || statusInternal == .failed || statusInternal == .cancelled {
+                statusInternal = .ready
+                failureReasonInternal = nil
+                failureOutputFingerprint = nil
+            }
+        }
+    }
+
+    let subtitleLookup = QueueSubtitleLookup()
+    var embeddedSubtitleQuery: SubtitleLookupQuery?
     private var parsedMetadataResults: [ParsedMediaMetadata] = []
     private(set) var selectedMetadataResultIndex: Int?
     private(set) var isEditingMediaName = false
@@ -471,6 +511,17 @@ enum ChapterLookupOutcome: String {
         return parsedMetadataResult(at: selectedMetadataResultIndex)
     }
 
+    func updateSelectedMetadataIdentifiers(imdbID: String?, tmdbID: Int?, tvdbID: Int?) {
+        guard let selectedMetadataResultIndex,
+              parsedMetadataResults.indices.contains(selectedMetadataResultIndex) else { return }
+        parsedMetadataResults[selectedMetadataResultIndex].imdbID =
+            imdbID ?? parsedMetadataResults[selectedMetadataResultIndex].imdbID
+        parsedMetadataResults[selectedMetadataResultIndex].tmdbID =
+            tmdbID ?? parsedMetadataResults[selectedMetadataResultIndex].tmdbID
+        parsedMetadataResults[selectedMetadataResultIndex].tvdbID =
+            tvdbID ?? parsedMetadataResults[selectedMetadataResultIndex].tvdbID
+    }
+
     func parsedMetadataResult(at index: Int) -> ParsedMediaMetadata? {
         guard parsedMetadataResults.indices.contains(index) else { return nil }
         return parsedMetadataResults[index]
@@ -507,6 +558,10 @@ enum ChapterLookupOutcome: String {
 
         selectedMetadataResultIndex = nil
         return false
+    }
+
+    func setTechnicalMediaProperties(_ properties: TechnicalMediaProperties?) {
+        technicalMediaProperties = properties
     }
 
     func selectParsedMetadataResult(at index: Int) {
@@ -645,32 +700,28 @@ enum ChapterLookupOutcome: String {
 
     var containerFormatTooltip: String {
         if fileReadinessIndicatorsArePending {
-            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+            return "Checking the container format."
         }
         let input = containerDescription(for: fileURL)
         let output = containerDescription(for: destURL)
-        let action: String
         switch containerFormatReadiness {
         case .unchanged:
-            action = "No container change required."
+            return "The \(input) container is ready; no change is needed."
         case .ready:
             if usesAVFoundationFallback {
-                action = "Rewrite through AVFoundation because MP42 could not read the file directly; the output remains \(output)."
-            } else {
-                action = "Change the output container to \(output)."
+                return "The \(input) file needs minor changes and will be rewritten with AVFoundation as \(output)."
             }
+            return "The \(input) container will be changed to \(output)."
         case .minorIssues:
             if usesAVFoundationFallback {
-                action = "Rewrite the MP4 through AVFoundation because MP42 could not read the file directly."
-            } else {
-                action = "Import the tracks and rewrite the file as \(output)."
+                return "The \(input) file needs a full rewrite with AVFoundation as \(output)."
             }
+            return "The \(input) container will be converted to \(output)."
         case .blocked:
-            action = "The file could not be read or imported, so it cannot be processed."
+            return "The \(input) container could not be read or converted."
         case .notApplicable, .unknown:
-            action = "Container action could not be determined."
+            return "The container format could not be determined."
         }
-        return "Input: \(input)\nOutput: \(output)\nAction: \(action)"
     }
 
     private var usesAVFoundationFallback: Bool {
@@ -685,7 +736,12 @@ enum ChapterLookupOutcome: String {
 
     /// Reads tracks through MP42 when possible, then falls back to its
     /// AVFoundation-backed importer for MP4s rejected by the atom parser.
-    private func tracksForFormatAnalysis() -> (tracks: [MP42Track], isDirectMP42File: Bool)? {
+    private func tracksForFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> (tracks: [MP42Track], isDirectMP42File: Bool)? {
+        if let mediaRead {
+            guard mediaRead.mp42File != nil || mediaRead.importer != nil else { return nil }
+            return (mediaRead.tracks, mediaRead.mp42File != nil)
+        }
+
         #if SB_SANDBOX
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
@@ -714,7 +770,7 @@ enum ChapterLookupOutcome: String {
         return containerName
     }
 
-    private func determineContainerFormatReadiness() -> FormatReadiness {
+    private func determineContainerFormatReadiness(using mediaRead: QueueItemMediaRead? = nil) -> FormatReadiness {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return .blocked }
 
         #if SB_SANDBOX
@@ -727,7 +783,13 @@ enum ChapterLookupOutcome: String {
         if isExistingMP4Representation {
             // Existing MPEG-4 files are edited in place when the output extension
             // stays the same. A different extension takes the copy-and-update path.
-            if (try? MP42File(url: fileURL)) != nil {
+            let directFile: MP42File?
+            if let mediaRead {
+                directFile = mediaRead.mp42File
+            } else {
+                directFile = try? MP42File(url: fileURL)
+            }
+            if directFile != nil {
                 return queueReadiness(from: ContainerFormatPolicy.readiness(
                     isMP42Representation: true,
                     hasConvertibleTracks: true,
@@ -739,7 +801,13 @@ enum ChapterLookupOutcome: String {
             // MP42's direct reader can reject otherwise playable MP4s. If the
             // AVFoundation importer can read the tracks, processing can continue,
             // but it must write a complete replacement file.
-            guard let importer = try? MP42FileImporter(url: fileURL) else { return .blocked }
+            let importer: MP42FileImporter?
+            if let mediaRead {
+                importer = mediaRead.importer
+            } else {
+                importer = try? MP42FileImporter(url: fileURL)
+            }
+            guard let importer else { return .blocked }
             let convertibleTracks = importer.tracks.filter {
                 isTrackMuxable($0.format) || trackNeedConversion($0.format)
             }
@@ -759,7 +827,13 @@ enum ChapterLookupOutcome: String {
 
         // Other readable formats are imported into a new MP42File and written as
         // a new container. The track checks mirror QueueItem.prepare().
-        guard let importer = try? MP42FileImporter(url: fileURL) else { return .blocked }
+        let importer: MP42FileImporter?
+        if let mediaRead {
+            importer = mediaRead.importer
+        } else {
+            importer = try? MP42FileImporter(url: fileURL)
+        }
+        guard let importer else { return .blocked }
         let convertibleTracks = importer.tracks.filter {
             isTrackMuxable($0.format) || trackNeedConversion($0.format)
         }
@@ -787,38 +861,25 @@ enum ChapterLookupOutcome: String {
 
     var videoFormatTooltip: String {
         if fileReadinessIndicatorsArePending {
-            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+            return "Checking the video format."
         }
-        let analysis = videoFormatAnalysis()
-        let action: String
-        switch analysis.readiness {
-        case .unchanged: action = "No video conversion required."
-        case .ready: action = "Normalize the video format during the MP4 update."
-        case .minorIssues: action = "Rewrite the video track in the output file."
-        case .blocked:
-            action = analysis.tooltip.contains("No video track")
-                ? "Add a video track or choose a file that contains one."
-                : "Resolve the unreadable or unsupported video track before processing."
-        case .notApplicable: action = "No video track requires action."
-        case .unknown: action = "Video action could not be determined."
-        }
-        return "\(analysis.tooltip)\nAction: \(action)"
+        return videoFormatAnalysis().tooltip
     }
 
-    private func videoFormatAnalysis() -> VideoFormatAnalysis {
+    private func videoFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> VideoFormatAnalysis {
         videoFormatAnalysisLock.lock()
         defer { videoFormatAnalysisLock.unlock() }
         if let cachedVideoFormatAnalysis {
             return cachedVideoFormatAnalysis
         }
 
-        let analysis = determineVideoFormatAnalysis()
+        let analysis = determineVideoFormatAnalysis(using: mediaRead)
         cachedVideoFormatAnalysis = analysis
         return analysis
     }
 
-    private func determineVideoFormatAnalysis() -> VideoFormatAnalysis {
-        let blockedTooltip = "Input: Unreadable video format\nOutput: No video conversion available"
+    private func determineVideoFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> VideoFormatAnalysis {
+        let blockedTooltip = "The video format could not be read."
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
@@ -827,14 +888,14 @@ enum ChapterLookupOutcome: String {
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        guard let trackRead = tracksForFormatAnalysis() else {
+        guard let trackRead = tracksForFormatAnalysis(using: mediaRead) else {
             return VideoFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
         let tracks = trackRead.tracks
 
         let videoTracks = tracks.compactMap { $0 as? MP42VideoTrack }
         guard !videoTracks.isEmpty else {
-            return VideoFormatAnalysis(readiness: .blocked, tooltip: "Input: No video track\nOutput: No video conversion available")
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: "No video track was found.")
         }
 
         let unsupportedTracks = videoTracks.filter {
@@ -849,24 +910,27 @@ enum ChapterLookupOutcome: String {
         }.reduce(into: [String]()) { result, format in
             if !result.contains(format) { result.append(format) }
         }
-        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+        let inputDescription = inputFormats.joined(separator: ", ")
+        let outputDescription = outputFormats.joined(separator: ", ")
 
         guard unsupportedTracks.isEmpty else {
-            return VideoFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+            return VideoFormatAnalysis(readiness: .blocked, tooltip: "The \(inputDescription) video format cannot be converted.")
         }
 
         let requiresPreferredFormatChange = videoTracks.contains {
             VideoFormatPolicy.preferredFormat(for: $0.format) != $0.format
         }
         guard requiresPreferredFormatChange else {
-            return VideoFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+            return VideoFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) video is ready; no conversion is needed.")
         }
 
         // HEVC sample-entry normalization can happen during an in-place MP4
         // update. Imported formats need a complete mux into the output container.
         return VideoFormatAnalysis(
             readiness: trackRead.isDirectMP42File ? .ready : .minorIssues,
-            tooltip: tooltip
+            tooltip: trackRead.isDirectMP42File
+                ? "\(inputDescription) video will be normalized to \(outputDescription) during the MP4 update."
+                : "\(inputDescription) video will be rewritten as \(outputDescription)."
         )
     }
 
@@ -877,38 +941,25 @@ enum ChapterLookupOutcome: String {
 
     var audioFormatTooltip: String {
         if fileReadinessIndicatorsArePending {
-            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+            return "Checking the audio format."
         }
-        let analysis = audioFormatAnalysis()
-        let action: String
-        switch analysis.readiness {
-        case .unchanged: action = "No audio conversion required."
-        case .ready: action = "Convert the audio track to the supported output format."
-        case .minorIssues: action = "Re-encode the audio track to the listed output format."
-        case .blocked:
-            action = analysis.tooltip.contains("No audio track")
-                ? "Add an audio track or choose a file that contains one."
-                : "Resolve the unreadable or unsupported audio track before processing."
-        case .notApplicable: action = "No audio track requires action."
-        case .unknown: action = "Audio action could not be determined."
-        }
-        return "\(analysis.tooltip)\nAction: \(action)"
+        return audioFormatAnalysis().tooltip
     }
 
-    private func audioFormatAnalysis() -> AudioFormatAnalysis {
+    private func audioFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> AudioFormatAnalysis {
         audioFormatAnalysisLock.lock()
         defer { audioFormatAnalysisLock.unlock() }
         if let cachedAudioFormatAnalysis {
             return cachedAudioFormatAnalysis
         }
 
-        let analysis = determineAudioFormatAnalysis()
+        let analysis = determineAudioFormatAnalysis(using: mediaRead)
         cachedAudioFormatAnalysis = analysis
         return analysis
     }
 
-    private func determineAudioFormatAnalysis() -> AudioFormatAnalysis {
-        let blockedTooltip = "Input: Unreadable audio format\nOutput: No audio conversion available"
+    private func determineAudioFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> AudioFormatAnalysis {
+        let blockedTooltip = "The audio format could not be read."
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
@@ -917,14 +968,14 @@ enum ChapterLookupOutcome: String {
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        guard let trackRead = tracksForFormatAnalysis() else {
+        guard let trackRead = tracksForFormatAnalysis(using: mediaRead) else {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
         let tracks = trackRead.tracks
 
         let audioTracks = tracks.compactMap { $0 as? MP42AudioTrack }
         guard !audioTracks.isEmpty else {
-            return AudioFormatAnalysis(readiness: .blocked, tooltip: "Input: No audio track\nOutput: No audio conversion available")
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: "No audio track was found.")
         }
 
         let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0) }
@@ -937,17 +988,18 @@ enum ChapterLookupOutcome: String {
         }
         let inputFormats = unique(audioTracks.map(\.formatSummary))
         let outputFormats = unique(plans.flatMap(\.outputFormats))
-        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+        let inputDescription = inputFormats.joined(separator: ", ")
+        let outputDescription = outputFormats.joined(separator: ", ")
 
         guard plans.allSatisfy(\.isSupported) else {
-            return AudioFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+            return AudioFormatAnalysis(readiness: .blocked, tooltip: "The \(inputDescription) audio format cannot be converted.")
         }
         guard plans.contains(where: \.requiresConversion) else {
-            return AudioFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+            return AudioFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) audio is ready; no conversion is needed.")
         }
 
         // Audio codec changes require encoding samples and rewriting the output.
-        return AudioFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
+        return AudioFormatAnalysis(readiness: .minorIssues, tooltip: "\(inputDescription) audio will be re-encoded as \(outputDescription).")
     }
 
     var subtitleFormatReadiness: FormatReadiness {
@@ -957,35 +1009,25 @@ enum ChapterLookupOutcome: String {
 
     var subtitleFormatTooltip: String {
         if fileReadinessIndicatorsArePending {
-            return "Input: Not analyzed yet\nOutput: Not analyzed yet\nAction: Wait for the initial file check."
+            return "Checking the subtitle format."
         }
-        let analysis = subtitleFormatAnalysis()
-        let action: String
-        switch analysis.readiness {
-        case .unchanged: action = "No subtitle conversion required."
-        case .ready: action = "Convert the subtitle track to the supported output format."
-        case .minorIssues: action = "Convert and rewrite the subtitle track in the output file."
-        case .blocked: action = "Resolve the unreadable or unsupported subtitle track before processing."
-        case .notApplicable: action = "No text track is present; no subtitle action is needed."
-        case .unknown: action = "Subtitle action could not be determined."
-        }
-        return "\(analysis.tooltip)\nAction: \(action)"
+        return subtitleFormatAnalysis().tooltip
     }
 
-    private func subtitleFormatAnalysis() -> SubtitleFormatAnalysis {
+    private func subtitleFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> SubtitleFormatAnalysis {
         subtitleFormatAnalysisLock.lock()
         defer { subtitleFormatAnalysisLock.unlock() }
         if let cachedSubtitleFormatAnalysis {
             return cachedSubtitleFormatAnalysis
         }
 
-        let analysis = determineSubtitleFormatAnalysis()
+        let analysis = determineSubtitleFormatAnalysis(using: mediaRead)
         cachedSubtitleFormatAnalysis = analysis
         return analysis
     }
 
-    private func determineSubtitleFormatAnalysis() -> SubtitleFormatAnalysis {
-        let blockedTooltip = "Input: Unreadable subtitle format\nOutput: No subtitle conversion available"
+    private func determineSubtitleFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> SubtitleFormatAnalysis {
+        let blockedTooltip = "The subtitle format could not be read."
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
@@ -994,14 +1036,14 @@ enum ChapterLookupOutcome: String {
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
 
-        guard let trackRead = tracksForFormatAnalysis() else {
+        guard let trackRead = tracksForFormatAnalysis(using: mediaRead) else {
             return SubtitleFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
         let tracks = trackRead.tracks
 
         let subtitleTracks = tracks.compactMap { $0 as? MP42SubtitleTrack }
         guard !subtitleTracks.isEmpty else {
-            return SubtitleFormatAnalysis(readiness: .notApplicable, tooltip: "Input: No text track\nOutput: No text track needed")
+            return SubtitleFormatAnalysis(readiness: .notApplicable, tooltip: "No subtitle tracks are present.")
         }
 
         let plans = subtitleTracks.map { SubtitleFormatPolicy.plan(for: $0) }
@@ -1014,17 +1056,18 @@ enum ChapterLookupOutcome: String {
         }
         let inputFormats = unique(subtitleTracks.map(\.formatSummary))
         let outputFormats = unique(plans.map(\.outputFormat))
-        let tooltip = "Input: \(inputFormats.joined(separator: ", "))\nOutput: \(outputFormats.joined(separator: ", "))"
+        let inputDescription = inputFormats.joined(separator: ", ")
+        let outputDescription = unique(plans.map(\.outputFormat)).joined(separator: ", ")
 
         guard plans.allSatisfy(\.isSupported) else {
-            return SubtitleFormatAnalysis(readiness: .blocked, tooltip: tooltip)
+            return SubtitleFormatAnalysis(readiness: .blocked, tooltip: "The \(inputDescription) subtitle format cannot be converted.")
         }
         guard plans.contains(where: \.requiresConversion) else {
-            return SubtitleFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
+            return SubtitleFormatAnalysis(readiness: .unchanged, tooltip: "Subtitle tracks are ready; no conversion is needed.")
         }
 
         // Subtitle conversion requires rewriting the affected subtitle samples.
-        return SubtitleFormatAnalysis(readiness: .minorIssues, tooltip: tooltip)
+        return SubtitleFormatAnalysis(readiness: .minorIssues, tooltip: "\(inputDescription) subtitles will be converted to \(outputDescription).")
     }
 
     var detailsReadiness: FormatReadiness {
@@ -1075,8 +1118,8 @@ enum ChapterLookupOutcome: String {
         if metadataWasManuallyEdited && !forManualNameChange { return }
         let effectiveValidation: RemoteMetadataValidation
         if !forManualNameChange,
-           existingMetadataAnalysis().hasArtwork,
-           validation.artworkReadiness == .blocked {
+           validation.artworkReadiness == .blocked,
+           existingMetadataAnalysis().hasArtwork {
             effectiveValidation = RemoteMetadataValidation(
                 detailsReadiness: validation.detailsReadiness,
                 detailsTooltip: validation.detailsTooltip,
@@ -1130,40 +1173,27 @@ enum ChapterLookupOutcome: String {
         queue.sync { metadataReadinessIndicatorsPending = false }
     }
 
-    func analyzeFileReadinessForStartup() {
+    func analyzeFileReadinessForStartup(using mediaRead: QueueItemMediaRead) {
         containerReadinessLock.lock()
         if cachedContainerFormatReadiness == nil {
-            cachedContainerFormatReadiness = determineContainerFormatReadiness()
+            cachedContainerFormatReadiness = determineContainerFormatReadiness(using: mediaRead)
         }
         containerReadinessLock.unlock()
-        _ = videoFormatAnalysis()
-        _ = audioFormatAnalysis()
-        _ = subtitleFormatAnalysis()
+        _ = videoFormatAnalysis(using: mediaRead)
+        _ = audioFormatAnalysis(using: mediaRead)
+        _ = subtitleFormatAnalysis(using: mediaRead)
         finishFileReadinessIndicatorCheck()
     }
 
-    func updateChapterDataAvailabilityFromFile() {
-        #if SB_SANDBOX
-        let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
-        #endif
+    func updateChapterDataAvailability(using mediaRead: QueueItemMediaRead) {
+        chapterNameQuality = ChapterNameQuality.classify(chapters: mediaRead.chapterEntries)
+    }
 
-        if let file = try? MP42File(url: fileURL),
-           let chapters = file.chapters?.chapters, !chapters.isEmpty {
-            chapterNameQuality = ChapterNameQuality.classify(chapters: chapters.map {
-                (title: $0.title, timestamp: $0.timestamp)
-            })
-            return
-        }
-
-        if let importer = try? MP42FileImporter(url: fileURL),
-           let track = importer.tracks.compactMap({ $0 as? MP42ChapterTrack }).first,
-           !track.chapters.isEmpty {
-            chapterNameQuality = ChapterNameQuality.classify(chapters: track.chapters.map {
-                (title: $0.title, timestamp: $0.timestamp)
-            })
-        } else {
-            chapterNameQuality = .none
-        }
+    func cacheExistingMetadataAnalysis(using mediaRead: QueueItemMediaRead) {
+        guard let metadata = mediaRead.metadata else { return }
+        existingMetadataAnalysisLock.lock()
+        cachedExistingMetadataAnalysis = existingMetadataAnalysis(in: metadata)
+        existingMetadataAnalysisLock.unlock()
     }
 
     private var fileReadinessIndicatorsArePending: Bool {
@@ -1187,37 +1217,8 @@ enum ChapterLookupOutcome: String {
     }
 
     private func determineExistingMetadataAnalysis() -> ExistingMetadataAnalysis {
-        func presence(in metadata: MP42Metadata) -> ExistingMetadataAnalysis {
-            let hasName = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
-                .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let hasTVShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
-                .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let mediaKind = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
-                .first?.numberValue?.intValue
-            let hasYear = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).contains { item in
-                if item.dateValue != nil { return true }
-                guard let value = item.stringValue else { return false }
-                return value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) != nil
-            }
-            let hasSeason = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason)
-                .contains { $0.numberValue != nil }
-            let hasEpisode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
-                .contains { $0.numberValue != nil }
-            let hasCompleteDetails: Bool
-            switch mediaKind {
-            case MediaKind.movie.rawValue:
-                hasCompleteDetails = hasName && hasYear
-            case MediaKind.tvShow.rawValue:
-                hasCompleteDetails = hasTVShow && hasSeason && hasEpisode
-            default:
-                hasCompleteDetails = false
-            }
-            let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
-            return ExistingMetadataAnalysis(hasDetails: hasCompleteDetails, hasArtwork: hasArtwork)
-        }
-
         if let mp4File {
-            return presence(in: mp4File.metadata)
+            return existingMetadataAnalysis(in: mp4File.metadata)
         }
 
         var result = ExistingMetadataAnalysis(hasDetails: false, hasArtwork: false)
@@ -1234,7 +1235,7 @@ enum ChapterLookupOutcome: String {
             }
             guard let metadata else { continue }
 
-            let current = presence(in: metadata)
+            let current = existingMetadataAnalysis(in: metadata)
             result = ExistingMetadataAnalysis(
                 hasDetails: result.hasDetails || current.hasDetails,
                 hasArtwork: result.hasArtwork || current.hasArtwork
@@ -1244,6 +1245,35 @@ enum ChapterLookupOutcome: String {
             }
         }
         return result
+    }
+
+    private func existingMetadataAnalysis(in metadata: MP42Metadata) -> ExistingMetadataAnalysis {
+        let hasName = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName)
+            .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let hasTVShow = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow)
+            .contains { !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let mediaKind = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind)
+            .first?.numberValue?.intValue
+        let hasYear = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyReleaseDate).contains { item in
+            if item.dateValue != nil { return true }
+            guard let value = item.stringValue else { return false }
+            return value.range(of: #"\b(?:18|19|20|21)\d{2}\b"#, options: .regularExpression) != nil
+        }
+        let hasSeason = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason)
+            .contains { $0.numberValue != nil }
+        let hasEpisode = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber)
+            .contains { $0.numberValue != nil }
+        let hasCompleteDetails: Bool
+        switch mediaKind {
+        case MediaKind.movie.rawValue:
+            hasCompleteDetails = hasName && hasYear
+        case MediaKind.tvShow.rawValue:
+            hasCompleteDetails = hasTVShow && hasSeason && hasEpisode
+        default:
+            hasCompleteDetails = false
+        }
+        let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
+        return ExistingMetadataAnalysis(hasDetails: hasCompleteDetails, hasArtwork: hasArtwork)
     }
 
     private func invalidateExistingMetadataAnalysis() {
@@ -1515,6 +1545,19 @@ enum ChapterLookupOutcome: String {
 
         guard let mp4 = mp4File else { return }
 
+        // Imported only for the save, so editor previews and retries cannot add duplicates.
+        let selectedSubtitle = pendingSubtitle
+        let subtitleResource = try selectedSubtitle?.makeImportResource()
+        defer { withExtendedLifetime(subtitleResource) {} }
+        if let subtitleResource {
+            let hasEnabledSubtitle = mp4.tracks.contains { $0 is MP42SubtitleTrack && $0.isEnabled }
+            for (index, track) in subtitleResource.tracks.enumerated() {
+                track.isEnabled = !hasEnabledSubtitle && index == 0
+                mp4.addTrack(track)
+            }
+            print("[Moover Subtitle Debug] Adding selected subtitle on save: \(selectedSubtitle?.title ?? "")")
+        }
+
         #if SB_SANDBOX
         // A pre-action may change destURL, so acquire access for the final path.
         let destToken = MP42SecurityAccessToken(object: destURL as NSURL)
@@ -1565,6 +1608,14 @@ enum ChapterLookupOutcome: String {
             case .copyAndUpdate, .importAndWrite:
                 // Write the new file to disk
                 try mp4.write(to: destURL, options: attributes)
+            }
+            if sourceURL == destinationURL, let selectedSubtitle {
+                // The source now contains the track; a later in-place save must not add it again.
+                queue.sync {
+                    if pendingSubtitleInternal?.id == selectedSubtitle.id {
+                        pendingSubtitleInternal = nil
+                    }
+                }
             }
             print("[Moover Save Debug] Write completed: " + destURL.path)
         }
@@ -1617,6 +1668,9 @@ enum ChapterLookupOutcome: String {
     func encode(with aCoder: NSCoder) {
         aCoder.encode(5, forKey: "SBQueueItemTagEncodeVersion")
 
+        if let subtitle = pendingSubtitle, let data = try? JSONEncoder().encode(subtitle) {
+            aCoder.encode(data, forKey: "MooverPendingSubtitle")
+        }
         aCoder.encode(uniqueID, forKey: "SBQueueItemID")
         aCoder.encode(mp4File, forKey: "SBQueueItemMp4File")
 
@@ -1652,6 +1706,10 @@ enum ChapterLookupOutcome: String {
     required init?(coder aDecoder: NSCoder) {
         cancelled = false
         queue = DispatchQueue(label: "org.moover.itemQueue")
+        if aDecoder.containsValue(forKey: "MooverPendingSubtitle"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverPendingSubtitle") as Data? {
+            pendingSubtitleInternal = try? JSONDecoder().decode(PendingQueueSubtitle.self, from: data)
+        }
 
         statusInternal = QueueItem.Status(rawValue: Int(aDecoder.decodeInt32(forKey: "SBQueueItemStatus"))) ?? .failed
         mp4File = aDecoder.decodeObject(of: [MP42File.classForCoder()], forKey: "SBQueueItemMp4File") as? MP42File
