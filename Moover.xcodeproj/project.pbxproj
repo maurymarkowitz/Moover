@@ -12,6 +12,8 @@
 		55258B2130C1F037002E3119 /* SubtitlesOpenSubtitles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2030C1F037002E3119 /* SubtitlesOpenSubtitles.swift */; };
 		55258B2430C1F2AF002E3119 /* QueueSubtitleLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2330C1F2AF002E3119 /* QueueSubtitleLookup.swift */; };
 		55258B2630C1FBD9002E3119 /* PendingQueueSubtitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */; };
+		55258B2830C1FF3C002E3119 /* SubtitlesSubDL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */; };
+		55258B2A30C2008F002E3119 /* SubtitleCredentialCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */; };
 		558295D630B712E500305248 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 558295D530B712E500305248 /* README.md */; };
 		55E9956130B8B221006E048F /* MetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955C30B8B221006E048F /* MetadataParser.swift */; };
 		55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955D30B8B221006E048F /* RegexFilenameParser.swift */; };
@@ -218,7 +220,9 @@
 		4AFFB6D12DF751110099E229 /* Moover.sdef */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Moover.sdef; sourceTree = "<group>"; };
 		55258B2030C1F037002E3119 /* SubtitlesOpenSubtitles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesOpenSubtitles.swift; sourceTree = "<group>"; };
 		55258B2330C1F2AF002E3119 /* QueueSubtitleLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueSubtitleLookup.swift; sourceTree = "<group>"; };
-		55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */ = {isa = PBXFileReference; path = PendingQueueSubtitle.swift; sourceTree = "<group>"; };
+		55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingQueueSubtitle.swift; sourceTree = "<group>"; };
+		55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesSubDL.swift; sourceTree = "<group>"; };
+		55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */ = {isa = PBXFileReference; path = SubtitleCredentialCache.swift; sourceTree = "<group>"; };
 		558295D530B712E500305248 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		55E9955B30B8B221006E048F /* AppleIntelligenceParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleIntelligenceParser.swift; sourceTree = "<group>"; };
 		55E9955C30B8B221006E048F /* MetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataParser.swift; sourceTree = "<group>"; };
@@ -786,6 +790,7 @@
 				A932C9F2205C268A004E52FE /* QueueScriptCommand.swift */,
 				55258B2330C1F2AF002E3119 /* QueueSubtitleLookup.swift */,
 				55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */,
+				55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */,
 			);
 			name = Queue;
 			sourceTree = "<group>";
@@ -871,6 +876,7 @@
 				55E9958230C1B486006E048F /* SubtitlesResult.swift */,
 				55E9958430C1B487006E048F /* SubtitlesWyzie.swift */,
 				55258B2030C1F037002E3119 /* SubtitlesOpenSubtitles.swift */,
+				55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */,
 			);
 			name = MetadataImporters;
 			sourceTree = "<group>";
@@ -1131,8 +1137,10 @@
 				A956CE651F99E5BB00093992 /* ActivityWindowController.swift in Sources */,
 				A99189D11F2F88F700623ED7 /* ChapterSearchController.swift in Sources */,
 				A9A77C4E1F306FA70018023B /* AttributedStyles.swift in Sources */,
+				55258B2830C1FF3C002E3119 /* SubtitlesSubDL.swift in Sources */,
 				A92AD0161F3482350082892E /* NetworkUtilities.swift in Sources */,
 				A944E5921F498FC4002E43F6 /* PresetPrefsViewController.swift in Sources */,
+				55258B2A30C2008F002E3119 /* SubtitleCredentialCache.swift in Sources */,
 				A9E97F141F274F1100DBA586 /* iTunesStore.swift in Sources */,
 				A9BE561B220307F100FF6BE3 /* Utilities.swift in Sources */,
 				A9433A8D1F2F5C3600BB38CA /* ChapterResult.swift in Sources */,

@@ -125,7 +125,7 @@ enum SubtitleServiceHTTP {
 /// Keeps subtitle diagnostics together by request ID and removes credentials before printing.
 enum SubtitleServiceDebug {
     private static let credentialNames: Set<String> = [
-        "key", "api-key", "api_key", "apikey", "authorization", "token", "access_token", "password"
+        "key", "api-key", "api_key", "apikey", "x-api-key", "authorization", "token", "access_token", "password"
     ]
 
     static func secrets(in request: URLRequest) -> [String] {
@@ -188,6 +188,8 @@ enum SubtitleServiceDebug {
 }
 
 public struct SubtitleLookupQuery {
+    public enum MediaType: String { case movie, tv }
+    public let mediaType: MediaType?
     public let fileURL: URL
     public let language: String?
     public let imdbID: String?
@@ -202,6 +204,7 @@ public struct SubtitleLookupQuery {
 
     public init(
         fileURL: URL,
+        mediaType: MediaType? = nil,
         language: String? = nil,
         imdbID: String? = nil,
         tmdbID: String? = nil,
@@ -213,6 +216,7 @@ public struct SubtitleLookupQuery {
         hashCalculationCompleted: Bool = false
     ) {
         self.fileURL = fileURL
+        self.mediaType = mediaType
         self.language = language
         self.imdbID = imdbID
         self.tmdbID = tmdbID

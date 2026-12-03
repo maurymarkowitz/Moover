@@ -9,8 +9,8 @@ struct PendingQueueSubtitle: Codable {
     let language: String
     let title: String
 
-    static func download(result: SubtitlesResult, openSubtitlesKey: String) async throws -> Self {
-        let format = (result.format ?? "srt").lowercased()
+    static func download(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "") async throws -> Self {
+        var format = (result.format ?? "srt").lowercased()
         guard ["srt", "ass", "ssa"].contains(format) else {
             throw SubtitleServiceFailure.requestFailed("This subtitle format cannot be imported: \(format).")
         }
@@ -23,12 +23,19 @@ struct PendingQueueSubtitle: Codable {
             throw SubtitleServiceFailure.invalidResponse
         }
         guard url.scheme == "https" else { throw SubtitleServiceFailure.invalidResponse }
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let request = result.source == "SubDL"
+            ? try SubtitlesSubDL.downloadRequest(for: result, apiKey: subDLKey)
+            : URLRequest(url: url)
+        let (data, response) = try await URLSession.shared.data(for: request)
         guard let response = response as? HTTPURLResponse else {
             throw SubtitleServiceFailure.invalidResponse
         }
         guard (200..<300).contains(response.statusCode) else {
             throw SubtitleServiceFailure.httpStatus(response.statusCode)
+        }
+        if result.source == "SubDL", let filename = response.suggestedFilename {
+            let downloadedFormat = (filename as NSString).pathExtension.lowercased()
+            if ["srt", "ass", "ssa"].contains(downloadedFormat) { format = downloadedFormat }
         }
         guard !data.isEmpty, data.count <= 10 * 1024 * 1024 else {
             throw SubtitleServiceFailure.requestFailed("The downloaded subtitle is empty or too large.")

@@ -595,7 +595,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             item.updateChapterDataAvailability(using: mediaRead)
                             let foundChapterDataInFile = !hadChapterData && item.hasChapterData
                             let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
-                                fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.load().language
+                                fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.lookupLanguage
                             )
                             await MainActor.run {
                                 print("[Moover Subtitle Debug] File scan: \(url.lastPathComponent), hash=\(item.subtitleFileHash ?? "<unavailable>"), embedded lookup IDs=\(embeddedSubtitleQuery != nil)")
@@ -889,7 +889,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         }
         let settings = QueueSubtitleSettings.load()
-        print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): enabled=\(settings.enabled), provider=\(settings.provider.title), language=\(settings.language), OpenSubtitles key configured=\(!settings.openSubtitlesKey.isEmpty), Wyzie key configured=\(!settings.wyzieKey.isEmpty)")
+        print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): enabled=\(settings.enabled), provider=\(settings.provider.title), language=\(settings.language), OpenSubtitles key configured=\(!settings.openSubtitlesKey.isEmpty), Wyzie key configured=\(!settings.wyzieKey.isEmpty), SubDL key configured=\(!settings.subDLKey.isEmpty)")
         guard settings.enabled else {
             print("[Moover Subtitle Debug] Skipped: online subtitle lookup is disabled.")
             item.subtitleLookup.skip(.disabled, message: "Online subtitle lookup is disabled. Double click to configure.")
@@ -897,11 +897,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         let selectedProviders: [(name: String, key: String)] = [
             ("OpenSubtitles", settings.openSubtitlesKey),
-            ("Wyzie", settings.wyzieKey)
+            ("Wyzie", settings.wyzieKey),
+            ("SubDL", settings.subDLKey)
         ].filter {
-            settings.provider == .both ||
+            settings.provider == .all ||
+                (settings.provider == .both && $0.name != "SubDL") ||
                 (settings.provider == .openSubtitles && $0.name == "OpenSubtitles") ||
-                (settings.provider == .wyzie && $0.name == "Wyzie")
+                (settings.provider == .wyzie && $0.name == "Wyzie") ||
+                (settings.provider == .subDL && $0.name == "SubDL")
         }
         for provider in selectedProviders where provider.key.isEmpty {
             print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): \(provider.name) skipped — no API key configured. Double-click the subtitle cell, then choose Settings.")
@@ -916,7 +919,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let metadataCompleted = lookupStatus == .complete || lookupStatus == .needsReview
         let baseQuery = query ?? item.embeddedSubtitleQuery ?? QueueSubtitleLookup.query(for: item, language: settings.language)
         let query = SubtitleLookupQuery(
-            fileURL: baseQuery.fileURL, language: settings.language,
+            fileURL: baseQuery.fileURL, mediaType: baseQuery.mediaType, language: settings.language,
             imdbID: baseQuery.imdbID, tmdbID: baseQuery.tmdbID, tvdbID: baseQuery.tvdbID,
             season: baseQuery.season, episode: baseQuery.episode,
             videoFileName: item.fileURL.lastPathComponent, openSubtitlesHash: item.subtitleFileHash,
@@ -948,7 +951,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 case .noResults:
                     print("[Moover Subtitle Debug] \(name): no subtitle results for \(query.fileURL.lastPathComponent).")
                 case .failure(let error):
-                    let message = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey].filter { !$0.isEmpty })
+                    let message = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey, settings.subDLKey].filter { !$0.isEmpty })
                     print("[Moover Subtitle Debug] \(name) failed for \(query.fileURL.lastPathComponent): \(message)")
                 }
                 responses.append((name, response))
@@ -1033,7 +1036,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 try? saveToDisk()
             }
             do {
-                let subtitle = try await PendingQueueSubtitle.download(result: result, openSubtitlesKey: settings.openSubtitlesKey)
+                let subtitle = try await PendingQueueSubtitle.download(result: result, openSubtitlesKey: settings.openSubtitlesKey, subDLKey: settings.subDLKey)
                 guard queue.index(of: item) >= 0 else { return }
                 guard item.subtitleLookup.generation == generation else {
                     throw SubtitleServiceFailure.requestFailed("The media selection changed during download. Choose the subtitle again.")
@@ -1042,7 +1045,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 item.setPendingSubtitle(subtitle)
                 print("[Moover Subtitle Debug] Downloaded subtitle selected for next save: \(subtitle.title)")
             } catch {
-                let safeMessage = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey].filter { !$0.isEmpty })
+                let safeMessage = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey, settings.subDLKey].filter { !$0.isEmpty })
                 let alert = NSAlert()
                 alert.messageText = "Could not add subtitle"
                 alert.informativeText = safeMessage
@@ -1052,13 +1055,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func showSubtitleLookupSettings() {
-        let settings = QueueSubtitleSettings.load()
+        let settings = QueueSubtitleSettings.load(includeAllCredentials: true)
         let alert = NSAlert()
         alert.messageText = "Subtitle lookup settings"
         alert.informativeText = "Search when files are added to the queue. API keys are saved in Keychain."
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 430, height: 210))
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 430, height: 245))
         let enabled = NSButton(checkboxWithTitle: "Look up subtitles during queue setup", target: nil, action: nil)
-        enabled.frame = NSRect(x: 0, y: 180, width: 430, height: 24)
+        enabled.frame = NSRect(x: 0, y: 215, width: 430, height: 24)
         enabled.state = settings.enabled ? .on : .off
         view.addSubview(enabled)
         func label(_ title: String, y: CGFloat) {
@@ -1066,24 +1069,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             label.frame = NSRect(x: 0, y: y, width: 150, height: 22)
             view.addSubview(label)
         }
-        label("Provider", y: 140)
-        let provider = NSPopUpButton(frame: NSRect(x: 155, y: 138, width: 270, height: 26))
+        label("Provider", y: 175)
+        let provider = NSPopUpButton(frame: NSRect(x: 155, y: 173, width: 270, height: 26))
         provider.addItems(withTitles: QueueSubtitleSettings.Provider.allCases.map(\.title))
         provider.selectItem(at: QueueSubtitleSettings.Provider.allCases.firstIndex(of: settings.provider) ?? 0)
         view.addSubview(provider)
-        label("Language code", y: 105)
-        let language = NSTextField(frame: NSRect(x: 155, y: 105, width: 270, height: 24))
+        label("Language code", y: 140)
+        let language = NSTextField(frame: NSRect(x: 155, y: 140, width: 270, height: 24))
         language.stringValue = settings.language
         language.placeholderString = "en"
         view.addSubview(language)
-        label("OpenSubtitles API key", y: 70)
-        let openKey = NSSecureTextField(frame: NSRect(x: 155, y: 70, width: 270, height: 24))
+        label("OpenSubtitles API key", y: 105)
+        let openKey = NSSecureTextField(frame: NSRect(x: 155, y: 105, width: 270, height: 24))
         openKey.stringValue = settings.openSubtitlesKey
         view.addSubview(openKey)
-        label("Wyzie API key", y: 35)
-        let wyzieKey = NSSecureTextField(frame: NSRect(x: 155, y: 35, width: 270, height: 24))
+        label("Wyzie API key", y: 70)
+        let wyzieKey = NSSecureTextField(frame: NSRect(x: 155, y: 70, width: 270, height: 24))
         wyzieKey.stringValue = settings.wyzieKey
         view.addSubview(wyzieKey)
+        label("SubDL API key", y: 35)
+        let subDLKey = NSSecureTextField(frame: NSRect(x: 155, y: 35, width: 270, height: 24))
+        subDLKey.stringValue = settings.subDLKey
+        view.addSubview(subDLKey)
         alert.accessoryView = view
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
@@ -1093,7 +1100,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             provider: QueueSubtitleSettings.Provider.allCases[provider.indexOfSelectedItem],
             language: language.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
             openSubtitlesKey: openKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            wyzieKey: wyzieKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            wyzieKey: wyzieKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            subDLKey: subDLKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         do {
             try updated.save()
@@ -1808,7 +1816,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             } else {
                 let symbolName: String
                 switch readiness {
-                case .unchanged, .ready, .minorIssues:
+                case .ready:
+                    symbolName = isLookupStatusColumn ? "plus.circle.fill" : "checkmark.circle.fill"
+                case .unchanged, .minorIssues:
                     symbolName = "checkmark.circle.fill"
                 case .blocked:
                     symbolName = "xmark.circle.fill"
@@ -2036,13 +2046,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             popup.menu?.addItem(placeholder)
         }
 
+        var displayedCandidates: [ParsedMediaMetadata] = []
         for index in 0..<item.parsedMetadataResultCount {
             guard let candidate = item.parsedMetadataResult(at: index),
                   candidate.isSelectableCandidate && (!item.hasHighConfidenceParsedMetadata || candidate.confidence == .high) else {
                 continue
             }
-            // Keep the selected combo value focused on the parser's title field.
-            // The parser/source details remain available in the candidate list's ordering and logs.
+            // Candidates are ranked by confidence and source trust. Show the first
+            // matching identification, while retaining every parser result internally.
+            guard !displayedCandidates.contains(where: { sameDisplayedIdentification($0, candidate) }) else { continue }
+            displayedCandidates.append(candidate)
             let menuItem = NSMenuItem(title: candidate.title ?? "", action: nil, keyEquivalent: "")
             menuItem.tag = index
             popup.menu?.addItem(menuItem)
@@ -2067,6 +2080,24 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         } else if let firstCandidate = popup.itemArray.first(where: { $0.tag >= 0 }) {
             popup.select(firstCandidate)
         }
+    }
+
+    private func sameDisplayedIdentification(_ first: ParsedMediaMetadata, _ second: ParsedMediaMetadata) -> Bool {
+        func normalizedTitle(_ title: String?) -> String {
+            (title ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        }
+        func agrees<T: Equatable>(_ first: T?, _ second: T?) -> Bool {
+            first == nil || second == nil || first == second
+        }
+        return normalizedTitle(first.title) == normalizedTitle(second.title)
+            && first.mediaType == second.mediaType
+            && agrees(first.year, second.year)
+            && agrees(first.season, second.season)
+            && agrees(first.episode, second.episode)
+            && agrees(first.imdbID, second.imdbID)
+            && agrees(first.tmdbID, second.tmdbID)
+            && agrees(first.tvdbID, second.tvdbID)
     }
 
     @objc private func selectFilenameCandidate(_ sender: NSPopUpButton) {

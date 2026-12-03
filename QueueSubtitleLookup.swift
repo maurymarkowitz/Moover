@@ -73,6 +73,7 @@ final class QueueSubtitleLookup {
         }
         let query = SubtitleLookupQuery(
             fileURL: fileURL,
+            mediaType: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind).first?.numberValue?.intValue == MediaKind.tvShow.rawValue ? .tv : nil,
             language: language,
             imdbID: string(MP42MetadataKeyIMDB),
             tmdbID: string(MP42MetadataKeyTMDB),
@@ -87,6 +88,7 @@ final class QueueSubtitleLookup {
         let candidate = item.selectedParsedMetadataResult
         return SubtitleLookupQuery(
             fileURL: item.fileURL,
+            mediaType: item.format == .tv ? .tv : (item.format == .movie ? .movie : nil),
             language: language,
             imdbID: candidate?.imdbID,
             tmdbID: candidate?.tmdbID.map(String.init),
@@ -102,13 +104,15 @@ final class QueueSubtitleLookup {
 
 struct QueueSubtitleSettings {
     enum Provider: String, CaseIterable {
-        case openSubtitles, wyzie, both
+        case openSubtitles, wyzie, both, subDL, all
 
         var title: String {
             switch self {
             case .openSubtitles: return "OpenSubtitles"
             case .wyzie: return "Wyzie"
-            case .both: return "Both"
+            case .both: return "OpenSubtitles + Wyzie"
+            case .subDL: return "SubDL"
+            case .all: return "All providers"
             }
         }
     }
@@ -118,22 +122,46 @@ struct QueueSubtitleSettings {
     var language: String
     var openSubtitlesKey: String
     var wyzieKey: String
+    var subDLKey: String = ""
 
-    static func load() -> Self {
+    private static let credentials = SubtitleCredentialCache(read: readCredential, write: writeCredential)
+
+    /// Reading a language preference must never trigger credential access.
+    static var lookupLanguage: String {
+        UserDefaults.standard.string(forKey: "MooverSubtitleLanguage") ?? "en"
+    }
+
+    /// Normal lookups read only the selected providers; settings can request every field.
+    static func load(includeAllCredentials: Bool = false) -> Self {
         let defaults = UserDefaults.standard
         let environment = ProcessInfo.processInfo.environment
+        let enabled = defaults.object(forKey: "MooverSubtitleLookupEnabled") as? Bool ?? true
+        let provider = Provider(rawValue: defaults.string(forKey: "MooverSubtitleProvider") ?? "") ?? .openSubtitles
+        func key(_ account: String, environmentName: String, selected: Bool) -> String {
+            guard includeAllCredentials || (enabled && selected) else { return "" }
+            if let value = environment[environmentName] { return value }
+            return credentials.value(for: account)
+        }
         return Self(
-            enabled: defaults.object(forKey: "MooverSubtitleLookupEnabled") as? Bool ?? true,
-            provider: Provider(rawValue: defaults.string(forKey: "MooverSubtitleProvider") ?? "") ?? .openSubtitles,
-            language: defaults.string(forKey: "MooverSubtitleLanguage") ?? "en",
-            openSubtitlesKey: environment["OPENSUBTITLES_API_KEY"] ?? credential("OpenSubtitles"),
-            wyzieKey: environment["WYZIE_API_KEY"] ?? credential("Wyzie")
+            enabled: enabled,
+            provider: provider,
+            language: lookupLanguage,
+            openSubtitlesKey: key("OpenSubtitles", environmentName: "OPENSUBTITLES_API_KEY", selected: [.openSubtitles, .both, .all].contains(provider)),
+            wyzieKey: key("Wyzie", environmentName: "WYZIE_API_KEY", selected: [.wyzie, .both, .all].contains(provider)),
+            subDLKey: key("SubDL", environmentName: "SUBDL_API_KEY", selected: [.subDL, .all].contains(provider))
         )
     }
 
     func save() throws {
-        try Self.store(openSubtitlesKey, account: "OpenSubtitles")
-        try Self.store(wyzieKey, account: "Wyzie")
+        let environment = ProcessInfo.processInfo.environment
+        func saveKey(_ value: String, account: String, environmentName: String) throws {
+            // Environment overrides don't need to be copied into Keychain on Save.
+            if environment[environmentName] == value { return }
+            try Self.credentials.set(value, for: account)
+        }
+        try saveKey(openSubtitlesKey, account: "OpenSubtitles", environmentName: "OPENSUBTITLES_API_KEY")
+        try saveKey(wyzieKey, account: "Wyzie", environmentName: "WYZIE_API_KEY")
+        try saveKey(subDLKey, account: "SubDL", environmentName: "SUBDL_API_KEY")
         let defaults = UserDefaults.standard
         defaults.set(enabled, forKey: "MooverSubtitleLookupEnabled")
         defaults.set(provider.rawValue, forKey: "MooverSubtitleProvider")
@@ -142,11 +170,14 @@ struct QueueSubtitleSettings {
 
     var services: [(String, SubtitleService)] {
         var services: [(String, SubtitleService)] = []
-        if provider != .wyzie, !openSubtitlesKey.isEmpty {
+        if [.openSubtitles, .both, .all].contains(provider), !openSubtitlesKey.isEmpty {
             services.append(("OpenSubtitles", SubtitlesOpenSubtitles(apiKey: openSubtitlesKey)))
         }
-        if provider != .openSubtitles, !wyzieKey.isEmpty {
+        if [.wyzie, .both, .all].contains(provider), !wyzieKey.isEmpty {
             services.append(("Wyzie", SubtitlesWyzie(apiKey: wyzieKey)))
+        }
+        if [.subDL, .all].contains(provider), !subDLKey.isEmpty {
+            services.append(("SubDL", SubtitlesSubDL(apiKey: subDLKey)))
         }
         return services
     }
@@ -159,17 +190,21 @@ struct QueueSubtitleSettings {
         ]
     }
 
-    private static func credential(_ account: String) -> String {
+    private static func readCredential(_ account: String) throws -> String {
         var query = keychainQuery(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return "" }
-        return String(data: data, encoding: .utf8) ?? ""
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return "" }
+        guard status == errSecSuccess, let data = result as? Data,
+              let value = String(data: data, encoding: .utf8) else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status == errSecSuccess ? errSecDecode : status))
+        }
+        return value
     }
 
-    private static func store(_ value: String, account: String) throws {
+    private static func writeCredential(_ value: String, account: String) throws {
         let query = keychainQuery(account)
         let status: OSStatus
         if value.isEmpty {
