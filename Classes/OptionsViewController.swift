@@ -47,7 +47,7 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
         self.movieLanguages = []
 
         self.langManager = MP42Languages.defaultManager
-        self.languages = self.langManager.localizedExtendedLanguages
+        self.languages = MP42Languages.practicalLanguageNames
 
         self.recentDestinations = []
 
@@ -130,18 +130,12 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
     }
 
     private func localizedLanguages(service: MetadataService) -> [String] {
-        let type = service.languageType
-        return service.languages.map { language in
-            if case .ISO = type {
-                return langManager.localizedLang(forExtendedTag: language)
-            }
-            return language
-        }
+        MP42Languages.practicalProviderLanguages(service).map { service.languageType.displayName(language: $0) }
     }
 
     private func populateTVShowLanguagePopUp(service: MetadataService) {
         tvShowLanguagePopUp.removeAllItems()
-        for languageCode in service.languages {
+        for languageCode in MP42Languages.practicalProviderLanguages(service) {
             let item = NSMenuItem(
                 title: service.languageType.displayName(language: languageCode),
                 action: #selector(setTVShowProviderLanguage(_:)),

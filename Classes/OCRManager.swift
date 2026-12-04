@@ -29,7 +29,7 @@ final class OCRLanguage {
 
     var displayName: String {
         get {
-            return OCRLanguage.langManager.localizedLang(forExtendedTag: langCode)
+            return MP42Languages.defaultManager.practicalLanguageName(for: langCode)
         }
     }
 

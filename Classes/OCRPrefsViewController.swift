@@ -6,6 +6,7 @@
 //
 
 import Cocoa
+import MP42Foundation
 
 class OCRTableCellView : NSTableCellView {
 
@@ -46,6 +47,10 @@ class OCRTableCellView : NSTableCellView {
 class OCRPrefsViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
 
     private let manager = OCRManager.shared
+    private lazy var languageItems: [OCRLanguage] = {
+        let supported = Dictionary(grouping: manager.languages, by: \.langCode)
+        return MP42Languages.practicalLanguageTags.flatMap { supported[$0] ?? [] }
+    }()
 
     @IBOutlet var tableView: NSTableView!
     var observer: Any?
@@ -78,13 +83,13 @@ class OCRPrefsViewController: NSViewController, NSTableViewDataSource, NSTableVi
     // MARK: Table View
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        return manager.languages.count
+        return languageItems.count
     }
 
     private let languageItemColumn = NSUserInterfaceItemIdentifier(rawValue: "languageItem")
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let item = manager.languages[row]
+        let item = languageItems[row]
 
         if let cell = tableView.makeView(withIdentifier: languageItemColumn, owner: self) as? OCRTableCellView {
             cell.item = item

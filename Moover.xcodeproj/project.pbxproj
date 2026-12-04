@@ -14,6 +14,9 @@
 		55258B2630C1FBD9002E3119 /* PendingQueueSubtitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */; };
 		55258B2830C1FF3C002E3119 /* SubtitlesSubDL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */; };
 		55258B2A30C2008F002E3119 /* SubtitleCredentialCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */; };
+		55258B2C30C20436002E3119 /* SubtitlesSubSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2B30C20436002E3119 /* SubtitlesSubSource.swift */; };
+		55258B2E30C20464002E3119 /* SubtitleZIP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2D30C20464002E3119 /* SubtitleZIP.swift */; };
+		55258B3030C30AB9002E3119 /* MP42LanguagesAdditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2F30C30AB9002E3119 /* MP42LanguagesAdditions.swift */; };
 		558295D630B712E500305248 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 558295D530B712E500305248 /* README.md */; };
 		55E9956130B8B221006E048F /* MetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955C30B8B221006E048F /* MetadataParser.swift */; };
 		55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955D30B8B221006E048F /* RegexFilenameParser.swift */; };
@@ -222,7 +225,10 @@
 		55258B2330C1F2AF002E3119 /* QueueSubtitleLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueSubtitleLookup.swift; sourceTree = "<group>"; };
 		55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingQueueSubtitle.swift; sourceTree = "<group>"; };
 		55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesSubDL.swift; sourceTree = "<group>"; };
-		55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */ = {isa = PBXFileReference; path = SubtitleCredentialCache.swift; sourceTree = "<group>"; };
+		55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleCredentialCache.swift; sourceTree = "<group>"; };
+		55258B2B30C20436002E3119 /* SubtitlesSubSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesSubSource.swift; sourceTree = "<group>"; };
+		55258B2D30C20464002E3119 /* SubtitleZIP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleZIP.swift; sourceTree = "<group>"; };
+		55258B2F30C30AB9002E3119 /* MP42LanguagesAdditions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP42LanguagesAdditions.swift; sourceTree = "<group>"; };
 		558295D530B712E500305248 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		55E9955B30B8B221006E048F /* AppleIntelligenceParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleIntelligenceParser.swift; sourceTree = "<group>"; };
 		55E9955C30B8B221006E048F /* MetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataParser.swift; sourceTree = "<group>"; };
@@ -621,6 +627,7 @@
 				A9C51DF32E4B4548003E82E6 /* ScriptCommand.swift */,
 				A9BE561A220307F100FF6BE3 /* Utilities.swift */,
 				A9395E341F8B9ACA004C402B /* MP42FileAdditions.swift */,
+				55258B2F30C30AB9002E3119 /* MP42LanguagesAdditions.swift */,
 				A91EB968205ABAF400392E1C /* NSWindowAdditions.swift */,
 				A98D440F2036F661005CB092 /* AppDelegate.swift */,
 				1DDD582A0DA1D0D100B32029 /* MainMenu.xib */,
@@ -791,6 +798,7 @@
 				55258B2330C1F2AF002E3119 /* QueueSubtitleLookup.swift */,
 				55258B2530C1FBD9002E3119 /* PendingQueueSubtitle.swift */,
 				55258B2930C2008F002E3119 /* SubtitleCredentialCache.swift */,
+				55258B2D30C20464002E3119 /* SubtitleZIP.swift */,
 			);
 			name = Queue;
 			sourceTree = "<group>";
@@ -877,6 +885,7 @@
 				55E9958430C1B487006E048F /* SubtitlesWyzie.swift */,
 				55258B2030C1F037002E3119 /* SubtitlesOpenSubtitles.swift */,
 				55258B2730C1FF3C002E3119 /* SubtitlesSubDL.swift */,
+				55258B2B30C20436002E3119 /* SubtitlesSubSource.swift */,
 			);
 			name = MetadataImporters;
 			sourceTree = "<group>";
@@ -1084,6 +1093,7 @@
 				A956C1E4202F1B170050C5E2 /* Document.swift in Sources */,
 				A9F680A81FD06E0200018371 /* OutputPrefsViewController.swift in Sources */,
 				A900CE3E1F3ACF9700CCA08E /* MetadataResultMap.swift in Sources */,
+				55258B2E30C20464002E3119 /* SubtitleZIP.swift in Sources */,
 				A9915AC11F4B28ED003C57D1 /* Preset.swift in Sources */,
 				A92ECCE31F49984C0063BFBD /* PrefsWindowController.swift in Sources */,
 				A9F4FF4B1FB708FB004473A8 /* SoundViewController.swift in Sources */,
@@ -1116,6 +1126,7 @@
 				55E9956130B8B221006E048F /* MetadataParser.swift in Sources */,
 				55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */,
 				55E9956330B8B221006E048F /* RulesBasedFilenameParser.swift in Sources */,
+				55258B2C30C20436002E3119 /* SubtitlesSubSource.swift in Sources */,
 				55258B2630C1FBD9002E3119 /* PendingQueueSubtitle.swift in Sources */,
 				55E9957930BE2EF5006E048F /* SublerRegexParser.swift in Sources */,
 				55E9956430B8B221006E048F /* AppleIntelligenceParser.swift in Sources */,
@@ -1127,6 +1138,7 @@
 				A9067A0C1F3CA4E6008011DC /* MetadataPrefsViewController.swift in Sources */,
 				A9CBAB1E1F29C083001C26B3 /* MetadataImporter.swift in Sources */,
 				A92BBAB41F557CC0007EA182 /* PresetEditorViewController.swift in Sources */,
+				55258B3030C30AB9002E3119 /* MP42LanguagesAdditions.swift in Sources */,
 				A983E80B22365B5400221BAE /* MovieViewController.swift in Sources */,
 				A9FC6FF61EF2E3280034CCED /* TheTVDBService.swift in Sources */,
 				A9C3E44A205C07F4004DE24E /* OptionsViewController.swift in Sources */,

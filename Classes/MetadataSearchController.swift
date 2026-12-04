@@ -142,7 +142,7 @@ final class MetadataSearchController: NSViewController, NSTableViewDataSource, N
 
     private func updateLanguagesMenu(service: MetadataService, popUpButton: NSPopUpButton) {
         popUpButton.removeAllItems()
-        popUpButton.addItems(withTitles: service.languages.map { service.languageType.displayName(language: $0) })
+        popUpButton.addItems(withTitles: MP42Languages.practicalProviderLanguages(service).map { service.languageType.displayName(language: $0) })
 
         let type: MetadataType = popUpButton == movieLanguage ? .movie : .tvShow
 

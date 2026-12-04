@@ -1,5 +1,6 @@
-// Native Swift adaptation of GuessIt's title, year, season, and episode rules used by Moover.
-// The upstream project is licensed under LGPL-3.0-or-later; see Documentation/GuessIt-LICENSE.txt.
+// This is a native Swift version of the ReBulk rule engine and rulesets from
+// the GuessIt project. No code is shared beyond the regex patterns.
+// The original project is licensed under LGPL-3.0-or-later.
 
 import Foundation
 

@@ -14,7 +14,7 @@ public struct TheMovieDB: MetadataService {
 
     public var languages: [String] {
         get {
-            return MP42Languages.defaultManager.iso_639_1Languages
+            return MP42Languages.practicalLanguageTags
         }
     }
 

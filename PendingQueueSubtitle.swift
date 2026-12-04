@@ -8,10 +8,19 @@ struct PendingQueueSubtitle: Codable {
     let format: String
     let language: String
     let title: String
+    var selectionID: String? = nil
 
-    static func download(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "") async throws -> Self {
+    static func download(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "", subSourceKey: String = "") async throws -> Self {
+        let candidates = try await downloadCandidates(result: result, openSubtitlesKey: openSubtitlesKey, subDLKey: subDLKey, subSourceKey: subSourceKey)
+        guard candidates.count == 1, let subtitle = candidates.first else {
+            throw SubtitleServiceFailure.requestFailed("The archive contains multiple subtitle files. Choose a file in the queue subtitle picker.")
+        }
+        return subtitle
+    }
+
+    static func downloadCandidates(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "", subSourceKey: String = "") async throws -> [Self] {
         var format = (result.format ?? "srt").lowercased()
-        guard ["srt", "ass", "ssa"].contains(format) else {
+        guard ["srt", "ass", "ssa"].contains(format) || (result.source == "SubSource" && format == "zip") else {
             throw SubtitleServiceFailure.requestFailed("This subtitle format cannot be imported: \(format).")
         }
         let url: URL
@@ -23,9 +32,12 @@ struct PendingQueueSubtitle: Codable {
             throw SubtitleServiceFailure.invalidResponse
         }
         guard url.scheme == "https" else { throw SubtitleServiceFailure.invalidResponse }
-        let request = result.source == "SubDL"
-            ? try SubtitlesSubDL.downloadRequest(for: result, apiKey: subDLKey)
-            : URLRequest(url: url)
+        let request: URLRequest
+        switch result.source {
+        case "SubDL": request = try SubtitlesSubDL.downloadRequest(for: result, apiKey: subDLKey)
+        case "SubSource": request = try SubtitlesSubSource.downloadRequest(for: result, apiKey: subSourceKey)
+        default: request = URLRequest(url: url)
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let response = response as? HTTPURLResponse else {
             throw SubtitleServiceFailure.invalidResponse
@@ -40,6 +52,20 @@ struct PendingQueueSubtitle: Codable {
         guard !data.isEmpty, data.count <= 10 * 1024 * 1024 else {
             throw SubtitleServiceFailure.requestFailed("The downloaded subtitle is empty or too large.")
         }
+        if result.source == "SubSource", format == "zip" {
+            let files = try await Task.detached { try SubtitleZIP.files(in: data) }.value
+            let subtitles = files.compactMap { file -> Self? in
+                let subtitle = Self(id: UUID(), data: file.data, format: file.format,
+                                    language: result.language, title: file.name)
+                guard let resource = try? subtitle.makeImportResource() else { return nil }
+                withExtendedLifetime(resource) {}
+                return subtitle
+            }
+            guard !subtitles.isEmpty else {
+                throw SubtitleServiceFailure.requestFailed("The archive contains no readable subtitle cues.")
+            }
+            return subtitles
+        }
         let subtitle = Self(
             id: UUID(), data: data, format: format, language: result.language,
             title: result.release ?? result.fileName ?? result.displayLanguage ?? result.language
@@ -47,7 +73,7 @@ struct PendingQueueSubtitle: Codable {
         // Validate before accepting the selection; an HTML/JSON error is not a subtitle.
         let resource = try subtitle.makeImportResource()
         withExtendedLifetime(resource) {}
-        return subtitle
+        return [subtitle]
     }
 
     func makeImportResource() throws -> QueueSubtitleImportResource {
@@ -74,7 +100,8 @@ final class QueueSubtitleImportResource {
             }
             for track in tracks {
                 track.language = subtitle.language
-                track.name = subtitle.title
+                let languageName = Locale(identifier: "en").localizedString(forLanguageCode: subtitle.language) ?? subtitle.language
+                track.name = languageName + " subtitles"
                 SubtitleFormatPolicy.configure(track: track)
             }
         } catch {

@@ -187,9 +187,11 @@ enum SubtitleServiceDebug {
     }
 }
 
-public struct SubtitleLookupQuery {
-    public enum MediaType: String { case movie, tv }
+public struct SubtitleLookupQuery: Sendable {
+    public enum MediaType: String, Sendable { case movie, tv }
     public let mediaType: MediaType?
+    public let title: String?
+    public let year: Int?
     public let fileURL: URL
     public let language: String?
     public let imdbID: String?
@@ -205,6 +207,8 @@ public struct SubtitleLookupQuery {
     public init(
         fileURL: URL,
         mediaType: MediaType? = nil,
+        title: String? = nil,
+        year: Int? = nil,
         language: String? = nil,
         imdbID: String? = nil,
         tmdbID: String? = nil,
@@ -217,6 +221,8 @@ public struct SubtitleLookupQuery {
     ) {
         self.fileURL = fileURL
         self.mediaType = mediaType
+        self.title = title
+        self.year = year
         self.language = language
         self.imdbID = imdbID
         self.tmdbID = tmdbID

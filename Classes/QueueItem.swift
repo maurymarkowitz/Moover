@@ -127,6 +127,7 @@ enum ChapterLookupOutcome: String {
     private struct ExistingMetadataAnalysis {
         let hasDetails: Bool
         let hasArtwork: Bool
+        var hasAnyDetails: Bool = false
     }
 
     struct RemoteMetadataValidation {
@@ -276,7 +277,7 @@ enum ChapterLookupOutcome: String {
     // QueueController's first table layout can ask for these values while the
     // queue window is still loading, before it has a chance to schedule analysis.
     private var fileReadinessIndicatorsPending = true
-    private var metadataReadinessIndicatorsPending = false
+    private var metadataReadinessIndicatorsPending = true
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
@@ -298,15 +299,33 @@ enum ChapterLookupOutcome: String {
         }
     }
 
-    private var pendingSubtitleInternal: PendingQueueSubtitle?
+    private var existingSubtitleLanguagesInternal: [String] = []
+    var existingSubtitleLanguages: [String] { queue.sync { existingSubtitleLanguagesInternal } }
+
+    private var pendingSubtitlesInternal: [PendingQueueSubtitle] = []
+    private var subtitleSavePolicyInternal: SubtitleSavePolicy?
+
+    var pendingSubtitles: [PendingQueueSubtitle] { queue.sync { pendingSubtitlesInternal } }
+    var subtitleSavePolicy: SubtitleSavePolicy? { queue.sync { subtitleSavePolicyInternal } }
+
+    func configureSubtitleSavePolicy(_ policy: SubtitleSavePolicy) {
+        queue.sync { subtitleSavePolicyInternal = policy }
+    }
+
+    func addPendingSubtitle(_ subtitle: PendingQueueSubtitle) {
+        queue.sync {
+            pendingSubtitlesInternal.removeAll { $0.language == subtitle.language }
+            pendingSubtitlesInternal.append(subtitle)
+        }
+    }
 
     var pendingSubtitle: PendingQueueSubtitle? {
-        queue.sync { pendingSubtitleInternal }
+        queue.sync { pendingSubtitlesInternal.first }
     }
 
     func setPendingSubtitle(_ subtitle: PendingQueueSubtitle?) {
         queue.sync {
-            pendingSubtitleInternal = subtitle
+            pendingSubtitlesInternal = subtitle.map { [$0] } ?? []
             if statusInternal == .completed || statusInternal == .failed || statusInternal == .cancelled {
                 statusInternal = .ready
                 failureReasonInternal = nil
@@ -1011,7 +1030,21 @@ enum ChapterLookupOutcome: String {
         if fileReadinessIndicatorsArePending {
             return "Checking the subtitle format."
         }
-        return subtitleFormatAnalysis().tooltip
+        let analysis = subtitleFormatAnalysis()
+        if analysis.readiness != .notApplicable, let policy = subtitleSavePolicy {
+            if policy.removeAll { return "Existing subtitles will be cleared." }
+            if policy.removeUnselected { return "Subtitles are already present in the file. Unselected languages will be removed." }
+        }
+        switch analysis.readiness {
+        case .notApplicable:
+            return "No subtitles are present in the file."
+        case .unchanged:
+            return "Subtitles are already present in the file."
+        case .minorIssues:
+            return "Subtitles are already present in the file. " + analysis.tooltip
+        default:
+            return analysis.tooltip
+        }
     }
 
     private func subtitleFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> SubtitleFormatAnalysis {
@@ -1055,7 +1088,6 @@ enum ChapterLookupOutcome: String {
             }
         }
         let inputFormats = unique(subtitleTracks.map(\.formatSummary))
-        let outputFormats = unique(plans.map(\.outputFormat))
         let inputDescription = inputFormats.joined(separator: ", ")
         let outputDescription = unique(plans.map(\.outputFormat)).joined(separator: ", ")
 
@@ -1086,10 +1118,12 @@ enum ChapterLookupOutcome: String {
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
-        if let validation { return validation.detailsTooltip }
-        return detailsReadiness == .unchanged || detailsReadiness == .ready
-            ? "Metadata details are present.\nAction: No change is required unless you want to edit them."
-            : "Metadata details are missing.\nAction: Select a match or enter the title and episode details."
+        let existing = existingMetadataAnalysis()
+        let presence = existing.hasAnyDetails
+            ? (actions.contains { $0 is QueueClearExistingMetadataAction }
+                ? "Existing metadata will be cleared." : "Metadata is already present in the file.")
+            : "No metadata is present in the file."
+        return presence + " " + (validation?.detailsTooltip ?? "Double click to edit.")
     }
 
     var artworkReadiness: FormatReadiness {
@@ -1108,10 +1142,11 @@ enum ChapterLookupOutcome: String {
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
-        if let validation { return validation.artworkTooltip }
-        return artworkReadiness == .unchanged || artworkReadiness == .ready
-            ? "Artwork is present.\nAction: No change is required unless you want to replace it."
-            : "Artwork is missing.\nAction: Find or add artwork."
+        let presence = existingMetadataAnalysis().hasArtwork
+            ? (actions.contains { $0 is QueueClearExistingMetadataAction }
+                ? "Existing artwork will be cleared." : "Artwork is already present in the file.")
+            : "No artwork is present in the file."
+        return presence + " " + (validation?.artworkTooltip ?? "Double click to edit.")
     }
 
     func setRemoteMetadataValidation(_ validation: RemoteMetadataValidation, forManualNameChange: Bool = false) {
@@ -1124,7 +1159,7 @@ enum ChapterLookupOutcome: String {
                 detailsReadiness: validation.detailsReadiness,
                 detailsTooltip: validation.detailsTooltip,
                 artworkReadiness: .ready,
-                artworkTooltip: "Artwork is already present in the file.\n\(validation.artworkTooltip)"
+                artworkTooltip: validation.artworkTooltip
             )
         } else {
             effectiveValidation = validation
@@ -1182,6 +1217,12 @@ enum ChapterLookupOutcome: String {
         _ = videoFormatAnalysis(using: mediaRead)
         _ = audioFormatAnalysis(using: mediaRead)
         _ = subtitleFormatAnalysis(using: mediaRead)
+        queue.sync {
+            existingSubtitleLanguagesInternal = mediaRead.tracks.compactMap { track in
+                guard track is MP42SubtitleTrack else { return nil }
+                return SubtitleSavePolicy.normalized(track.language)
+            }
+        }
         finishFileReadinessIndicatorCheck()
     }
 
@@ -1196,11 +1237,11 @@ enum ChapterLookupOutcome: String {
         existingMetadataAnalysisLock.unlock()
     }
 
-    private var fileReadinessIndicatorsArePending: Bool {
+    var fileReadinessIndicatorsArePending: Bool {
         queue.sync { fileReadinessIndicatorsPending }
     }
 
-    private var metadataReadinessIndicatorsArePending: Bool {
+    var metadataReadinessIndicatorsArePending: Bool {
         queue.sync { metadataReadinessIndicatorsPending }
     }
 
@@ -1238,7 +1279,8 @@ enum ChapterLookupOutcome: String {
             let current = existingMetadataAnalysis(in: metadata)
             result = ExistingMetadataAnalysis(
                 hasDetails: result.hasDetails || current.hasDetails,
-                hasArtwork: result.hasArtwork || current.hasArtwork
+                hasArtwork: result.hasArtwork || current.hasArtwork,
+                hasAnyDetails: result.hasAnyDetails || current.hasAnyDetails
             )
             if result.hasDetails && result.hasArtwork {
                 break
@@ -1273,7 +1315,11 @@ enum ChapterLookupOutcome: String {
             hasCompleteDetails = false
         }
         let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
-        return ExistingMetadataAnalysis(hasDetails: hasCompleteDetails, hasArtwork: hasArtwork)
+        return ExistingMetadataAnalysis(
+            hasDetails: hasCompleteDetails,
+            hasArtwork: hasArtwork,
+            hasAnyDetails: !metadata.items.filter { $0.identifier != MP42MetadataKeyCoverArt }.isEmpty
+        )
     }
 
     private func invalidateExistingMetadataAnalysis() {
@@ -1546,16 +1592,29 @@ enum ChapterLookupOutcome: String {
         guard let mp4 = mp4File else { return }
 
         // Imported only for the save, so editor previews and retries cannot add duplicates.
-        let selectedSubtitle = pendingSubtitle
-        let subtitleResource = try selectedSubtitle?.makeImportResource()
-        defer { withExtendedLifetime(subtitleResource) {} }
-        if let subtitleResource {
-            let hasEnabledSubtitle = mp4.tracks.contains { $0 is MP42SubtitleTrack && $0.isEnabled }
-            for (index, track) in subtitleResource.tracks.enumerated() {
-                track.isEnabled = !hasEnabledSubtitle && index == 0
+        let selectedSubtitles = pendingSubtitles
+        let policy = subtitleSavePolicy
+        let subtitleResources = try selectedSubtitles.map { try $0.makeImportResource() }
+        defer { withExtendedLifetime(subtitleResources) {} }
+        if let policy {
+            let removed = mp4.tracks.filter { $0 is MP42SubtitleTrack && policy.removes(language: $0.language) }
+            mp4.removeTracks(removed)
+        }
+        if let policy, !policy.mainLanguage.isEmpty,
+           selectedSubtitles.contains(where: { SubtitleSavePolicy.normalized($0.language) == SubtitleSavePolicy.normalized(policy.mainLanguage) }) {
+            // The chosen main language is the default; additional languages remain available.
+            for track in mp4.tracks where track is MP42SubtitleTrack { track.isEnabled = false }
+        }
+        let hasEnabledSubtitle = mp4.tracks.contains { $0 is MP42SubtitleTrack && $0.isEnabled }
+        var enabledNewSubtitle = false
+        for (subtitle, resource) in zip(selectedSubtitles, subtitleResources) {
+            for track in resource.tracks {
+                let isMain = policy.map { SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized($0.mainLanguage) } ?? true
+                track.isEnabled = !hasEnabledSubtitle && !enabledNewSubtitle && isMain
+                enabledNewSubtitle = enabledNewSubtitle || track.isEnabled
                 mp4.addTrack(track)
             }
-            print("[Moover Subtitle Debug] Adding selected subtitle on save: \(selectedSubtitle?.title ?? "")")
+            print("[Moover Subtitle Debug] Adding selected subtitle on save: \(subtitle.title)")
         }
 
         #if SB_SANDBOX
@@ -1609,12 +1668,16 @@ enum ChapterLookupOutcome: String {
                 // Write the new file to disk
                 try mp4.write(to: destURL, options: attributes)
             }
-            if sourceURL == destinationURL, let selectedSubtitle {
-                // The source now contains the track; a later in-place save must not add it again.
+            if sourceURL == destinationURL {
+                // The source now contains these tracks; do not add or clear them again on retry.
+                let savedIDs = Set(selectedSubtitles.map(\.id))
                 queue.sync {
-                    if pendingSubtitleInternal?.id == selectedSubtitle.id {
-                        pendingSubtitleInternal = nil
+                    pendingSubtitlesInternal.removeAll { savedIDs.contains($0.id) }
+                    existingSubtitleLanguagesInternal = mp4.tracks.compactMap { track in
+                        guard track is MP42SubtitleTrack else { return nil }
+                        return SubtitleSavePolicy.normalized(track.language)
                     }
+                    subtitleSavePolicyInternal?.removeAll = false
                 }
             }
             print("[Moover Save Debug] Write completed: " + destURL.path)
@@ -1668,8 +1731,11 @@ enum ChapterLookupOutcome: String {
     func encode(with aCoder: NSCoder) {
         aCoder.encode(5, forKey: "SBQueueItemTagEncodeVersion")
 
-        if let subtitle = pendingSubtitle, let data = try? JSONEncoder().encode(subtitle) {
-            aCoder.encode(data, forKey: "MooverPendingSubtitle")
+        if let data = try? JSONEncoder().encode(pendingSubtitles) {
+            aCoder.encode(data, forKey: "MooverPendingSubtitles")
+        }
+        if let policy = subtitleSavePolicy, let data = try? JSONEncoder().encode(policy) {
+            aCoder.encode(data, forKey: "MooverSubtitleSavePolicy")
         }
         aCoder.encode(uniqueID, forKey: "SBQueueItemID")
         aCoder.encode(mp4File, forKey: "SBQueueItemMp4File")
@@ -1706,11 +1772,18 @@ enum ChapterLookupOutcome: String {
     required init?(coder aDecoder: NSCoder) {
         cancelled = false
         queue = DispatchQueue(label: "org.moover.itemQueue")
-        if aDecoder.containsValue(forKey: "MooverPendingSubtitle"),
+        if aDecoder.containsValue(forKey: "MooverPendingSubtitles"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverPendingSubtitles") as Data? {
+            pendingSubtitlesInternal = (try? JSONDecoder().decode([PendingQueueSubtitle].self, from: data)) ?? []
+        } else if aDecoder.containsValue(forKey: "MooverPendingSubtitle"),
            let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverPendingSubtitle") as Data? {
-            pendingSubtitleInternal = try? JSONDecoder().decode(PendingQueueSubtitle.self, from: data)
+            pendingSubtitlesInternal = (try? JSONDecoder().decode(PendingQueueSubtitle.self, from: data)).map { [$0] } ?? []
         }
 
+        if aDecoder.containsValue(forKey: "MooverSubtitleSavePolicy"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverSubtitleSavePolicy") as Data? {
+            subtitleSavePolicyInternal = try? JSONDecoder().decode(SubtitleSavePolicy.self, from: data)
+        }
         statusInternal = QueueItem.Status(rawValue: Int(aDecoder.decodeInt32(forKey: "SBQueueItemStatus"))) ?? .failed
         mp4File = aDecoder.decodeObject(of: [MP42File.classForCoder()], forKey: "SBQueueItemMp4File") as? MP42File
         uniqueID = aDecoder.decodeObject(of: [NSString.classForCoder()], forKey: "SBQueueItemID") as? String ?? UUID().uuidString
@@ -1799,5 +1872,26 @@ extension QueueItem.ProcessError: LocalizedError {
         case .overwriteDeclined:
             return NSLocalizedString("Choose a different destination or retry the item to overwrite it.", comment: "QueueItem Error")
         }
+    }
+}
+
+/// Snapshot with the queue item, so later preference changes cannot alter a queued save.
+struct SubtitleSavePolicy: Codable {
+    var mainLanguage: String
+    var languages: [String]
+    var removeAll: Bool
+    var removeUnselected: Bool
+
+    func removes(language: String) -> Bool {
+        if removeAll { return true }
+        guard removeUnselected else { return false }
+        let code = Self.normalized(language)
+        return !languages.contains { Self.normalized($0) == code }
+    }
+
+    static func normalized(_ language: String) -> String {
+        let tag = language.count == 3
+            ? MP42Languages.defaultManager.extendedTag(forISO_639_2: language) : language
+        return tag.lowercased().replacingOccurrences(of: "_", with: "-")
     }
 }

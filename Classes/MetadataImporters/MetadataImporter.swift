@@ -16,10 +16,10 @@ public enum LanguageType {
     public func displayName(language: String) -> String {
         switch self {
         case .ISO:
-            return MP42Languages.defaultManager.localizedLang(forExtendedTag: language)
+            return MP42Languages.defaultManager.practicalLanguageName(for: language)
         case .ISO_639_2:
             let extendedTag = MP42Languages.defaultManager.extendedTag(forISO_639_2: language)
-            return MP42Languages.defaultManager.localizedLang(forExtendedTag: extendedTag)
+            return MP42Languages.defaultManager.practicalLanguageName(for: extendedTag)
         case .custom:
             return language
         }
@@ -28,9 +28,9 @@ public enum LanguageType {
     public func extendedTag(displayName: String) -> String {
         switch self {
         case .ISO:
-            return MP42Languages.defaultManager.extendedTag(forLocalizedLang: displayName)
+            return MP42Languages.defaultManager.practicalLanguageTag(for: displayName)
         case .ISO_639_2:
-            return MP42Languages.defaultManager.extendedTag(forLocalizedLang: displayName)
+            return MP42Languages.defaultManager.practicalLanguageTag(for: displayName)
         case .custom:
             return displayName
         }
@@ -39,7 +39,7 @@ public enum LanguageType {
     public func tag(displayName: String) -> String {
         switch self {
         case .ISO:
-            return MP42Languages.defaultManager.extendedTag(forLocalizedLang: displayName)
+            return MP42Languages.defaultManager.practicalLanguageTag(for: displayName)
         case .ISO_639_2:
             let extendedTag = MP42Languages.defaultManager.extendedTag(forLocalizedLang: displayName)
             return MP42Languages.defaultManager.iso_639_2Code(forExtendedTag: extendedTag)

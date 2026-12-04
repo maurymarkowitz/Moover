@@ -35,7 +35,7 @@ final class TracksViewController: NSViewController, NSTableViewDataSource, NSTab
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        for title in MP42Languages.defaultManager.localizedExtendedLanguages {
+        for title in MP42Languages.practicalLanguageNames {
             menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         }
 
@@ -131,14 +131,9 @@ final class TracksViewController: NSViewController, NSTableViewDataSource, NSTab
     }
 
     @IBAction func setTrackLanguage(_ sender: NSPopUpButton) {
-        let manager = MP42Languages.defaultManager
         let row = tracksTable.row(for: sender)
-        let index = sender.indexOfSelectedItem
-        var language = sender.selectedItem?.title
-
-        if index >= 0 && index < manager.localizedExtendedLanguages.count {
-            let localizedLanguage = MP42Languages.defaultManager.localizedExtendedLanguages[sender.indexOfSelectedItem]
-            language = MP42Languages.defaultManager.extendedTag(forLocalizedLang: localizedLanguage)
+        let language = sender.titleOfSelectedItem.map { name in
+            MP42Languages.practicalLanguageNames.contains(name) ? MP42Languages.defaultManager.practicalLanguageTag(for: name) : name
         }
 
         if let track = track(at: row), track.language != language {
@@ -200,14 +195,14 @@ final class TracksViewController: NSViewController, NSTableViewDataSource, NSTab
                     cell?.popUpButton.menu = TracksViewController.languagesMenu.copy() as? NSMenu
                 }
 
-                cell?.popUpButton.selectItem(withTitle: MP42Languages.defaultManager.localizedLang(forExtendedTag: track.language))
+                cell?.popUpButton.selectItem(withTitle: MP42Languages.defaultManager.practicalLanguageName(for: track.language))
 
                 if (cell?.popUpButton.indexOfSelectedItem == -1) {
                     cell?.popUpButton.addItem(withTitle: track.language)
                     cell?.popUpButton.selectItem(withTitle: track.language)
                 }
 
-                cell?.textField?.stringValue = MP42Languages.defaultManager.localizedLang(forExtendedTag: track.language)
+                cell?.textField?.stringValue = MP42Languages.defaultManager.practicalLanguageName(for: track.language)
                 return cell
 
             case trackInfoColumn?:

@@ -705,7 +705,6 @@ private enum EmbeddedFileMetadataParser {
     }
 
     static func collect(from url: URL, mediaRead: QueueItemMediaRead) -> EmbeddedFileMetadataCollection {
-        let mp42File = mediaRead.mp42File
         let metadata = mediaRead.metadata
         guard let metadata else {
             return EmbeddedFileMetadataCollection(candidates: [], technicalProperties: nil)

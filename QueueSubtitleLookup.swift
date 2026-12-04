@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import AppKit
 import MP42Foundation
 
 /// Transient lookup state; queue setup only discovers subtitles, never downloads them.
@@ -11,6 +11,7 @@ final class QueueSubtitleLookup {
 
     private(set) var status: Status = .waiting
     private(set) var results: [SubtitlesResult] = []
+    private(set) var foundProviders: [String] = []
     private(set) var message = "Waiting for metadata lookup to finish."
     private(set) var generation = UUID()
 
@@ -18,6 +19,7 @@ final class QueueSubtitleLookup {
         generation = UUID()
         status = .waiting
         results = []
+        foundProviders = []
         message = "Waiting for metadata lookup to finish."
     }
 
@@ -35,12 +37,14 @@ final class QueueSubtitleLookup {
     func finish(_ responses: [(String, SubtitleServiceResponse)], generation: UUID) {
         guard self.generation == generation else { return }
         var found: [SubtitlesResult] = []
+        var providers: [String] = []
         var lines: [String] = []
         var failed = false
         for (provider, response) in responses {
             switch response {
             case .results(let results):
                 found.append(contentsOf: results)
+                if !results.isEmpty && !providers.contains(provider) { providers.append(provider) }
                 lines.append("\(provider): \(results.count) subtitle files found.")
             case .noResults:
                 lines.append("\(provider): no matching subtitles.")
@@ -50,10 +54,25 @@ final class QueueSubtitleLookup {
             }
         }
         results = found
+        foundProviders = providers
         status = !found.isEmpty ? .found : (failed ? .failed : .notFound)
         message = lines.joined(separator: "\n")
         if !found.isEmpty {
             message += "\nSubtitles are available online; no files have been downloaded."
+        }
+    }
+
+    func hasCurrentSelection(_ pending: [PendingQueueSubtitle]) -> Bool {
+        guard status == .found else { return false }
+        return pending.contains { subtitle in
+            results.contains { result in
+                if let selectionID = subtitle.selectionID {
+                    return selectionID == SubtitleEditorModel.selectionID(result)
+                }
+                // Older queue archives predate provider result IDs.
+                return SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized(result.language)
+                    && (subtitle.title == result.release || subtitle.title == result.fileName)
+            }
         }
     }
 
@@ -89,6 +108,8 @@ final class QueueSubtitleLookup {
         return SubtitleLookupQuery(
             fileURL: item.fileURL,
             mediaType: item.format == .tv ? .tv : (item.format == .movie ? .movie : nil),
+            title: item.mediaName.isEmpty ? nil : item.mediaName,
+            year: item.yearNumber,
             language: language,
             imdbID: candidate?.imdbID,
             tmdbID: candidate?.tmdbID.map(String.init),
@@ -104,15 +125,14 @@ final class QueueSubtitleLookup {
 
 struct QueueSubtitleSettings {
     enum Provider: String, CaseIterable {
-        case openSubtitles, wyzie, both, subDL, all
+        case openSubtitles, wyzie, subDL, subSource
 
         var title: String {
             switch self {
             case .openSubtitles: return "OpenSubtitles"
             case .wyzie: return "Wyzie"
-            case .both: return "OpenSubtitles + Wyzie"
             case .subDL: return "SubDL"
-            case .all: return "All providers"
+            case .subSource: return "SubSource"
             }
         }
     }
@@ -123,8 +143,24 @@ struct QueueSubtitleSettings {
     var openSubtitlesKey: String
     var wyzieKey: String
     var subDLKey: String = ""
+    var subSourceKey: String = ""
+    var additionalLanguages: [String] = []
+    var removeAllSubtitles: Bool = false
+    var removeUnselectedLanguages: Bool = false
 
-    private static let credentials = SubtitleCredentialCache(read: readCredential, write: writeCredential)
+    var selectedLanguages: [String] {
+        ([language] + additionalLanguages).reduce(into: [String]()) { result, code in
+            if !code.isEmpty && !result.contains(code) { result.append(code) }
+        }
+    }
+
+    var savePolicy: SubtitleSavePolicy {
+        SubtitleSavePolicy(mainLanguage: language, languages: selectedLanguages,
+            removeAll: enabled && removeAllSubtitles,
+            removeUnselected: enabled && removeUnselectedLanguages)
+    }
+
+    private static let credentials = SubtitleCredentialPreferences(defaults: .standard)
 
     /// Reading a language preference must never trigger credential access.
     static var lookupLanguage: String {
@@ -146,80 +182,512 @@ struct QueueSubtitleSettings {
             enabled: enabled,
             provider: provider,
             language: lookupLanguage,
-            openSubtitlesKey: key("OpenSubtitles", environmentName: "OPENSUBTITLES_API_KEY", selected: [.openSubtitles, .both, .all].contains(provider)),
-            wyzieKey: key("Wyzie", environmentName: "WYZIE_API_KEY", selected: [.wyzie, .both, .all].contains(provider)),
-            subDLKey: key("SubDL", environmentName: "SUBDL_API_KEY", selected: [.subDL, .all].contains(provider))
+            openSubtitlesKey: key("OpenSubtitles", environmentName: "OPENSUBTITLES_API_KEY", selected: provider == .openSubtitles),
+            wyzieKey: key("Wyzie", environmentName: "WYZIE_API_KEY", selected: provider == .wyzie),
+            subDLKey: key("SubDL", environmentName: "SUBDL_API_KEY", selected: provider == .subDL),
+            subSourceKey: key("SubSource", environmentName: "SUBSOURCE_API_KEY", selected: provider == .subSource),
+            additionalLanguages: defaults.stringArray(forKey: "MooverSubtitleAdditionalLanguages") ?? [],
+            removeAllSubtitles: defaults.bool(forKey: "MooverSubtitleRemoveAll"),
+            removeUnselectedLanguages: defaults.bool(forKey: "MooverSubtitleRemoveUnselected")
         )
     }
 
     func save() throws {
         let environment = ProcessInfo.processInfo.environment
         func saveKey(_ value: String, account: String, environmentName: String) throws {
-            // Environment overrides don't need to be copied into Keychain on Save.
+            // Environment overrides do not need to be copied into preferences.
             if environment[environmentName] == value { return }
-            try Self.credentials.set(value, for: account)
+            Self.credentials.set(value, for: account)
         }
         try saveKey(openSubtitlesKey, account: "OpenSubtitles", environmentName: "OPENSUBTITLES_API_KEY")
         try saveKey(wyzieKey, account: "Wyzie", environmentName: "WYZIE_API_KEY")
         try saveKey(subDLKey, account: "SubDL", environmentName: "SUBDL_API_KEY")
+        try saveKey(subSourceKey, account: "SubSource", environmentName: "SUBSOURCE_API_KEY")
         let defaults = UserDefaults.standard
         defaults.set(enabled, forKey: "MooverSubtitleLookupEnabled")
         defaults.set(provider.rawValue, forKey: "MooverSubtitleProvider")
         defaults.set(language, forKey: "MooverSubtitleLanguage")
+        defaults.set(additionalLanguages.filter { $0 != language }, forKey: "MooverSubtitleAdditionalLanguages")
+        defaults.set(removeAllSubtitles, forKey: "MooverSubtitleRemoveAll")
+        defaults.set(removeUnselectedLanguages, forKey: "MooverSubtitleRemoveUnselected")
     }
 
     var services: [(String, SubtitleService)] {
         var services: [(String, SubtitleService)] = []
-        if [.openSubtitles, .both, .all].contains(provider), !openSubtitlesKey.isEmpty {
+        if provider == .openSubtitles, !openSubtitlesKey.isEmpty {
             services.append(("OpenSubtitles", SubtitlesOpenSubtitles(apiKey: openSubtitlesKey)))
         }
-        if [.wyzie, .both, .all].contains(provider), !wyzieKey.isEmpty {
+        if provider == .wyzie, !wyzieKey.isEmpty {
             services.append(("Wyzie", SubtitlesWyzie(apiKey: wyzieKey)))
         }
-        if [.subDL, .all].contains(provider), !subDLKey.isEmpty {
+        if provider == .subDL, !subDLKey.isEmpty {
             services.append(("SubDL", SubtitlesSubDL(apiKey: subDLKey)))
+        }
+        if provider == .subSource, !subSourceKey.isEmpty {
+            services.append(("SubSource", SubtitlesSubSource(apiKey: subSourceKey)))
         }
         return services
     }
 
-    private static func keychainQuery(_ account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Moover.Subtitles",
-            kSecAttrAccount as String: account
-        ]
+
+}
+
+
+/// Uses the same language-name mapping as the metadata provider preferences.
+final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    private let table = NSTableView()
+    private enum Row {
+        case section(String)
+        case language(String)
     }
 
-    private static func readCredential(_ account: String) throws -> String {
-        var query = keychainQuery(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let data = result as? Data,
-              let value = String(data: data, encoding: .utf8) else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status == errSecSuccess ? errSecDecode : status))
+    private var rows: [Row] = []
+    private var selected: Set<String>
+
+    var selectedLanguages: [String] {
+        MP42Languages.orderedPracticalLanguageTags(Array(selected), preservingOtherLanguages: true)
+    }
+
+    init(selectedLanguages: [String]) {
+        selected = Set(selectedLanguages.filter { !$0.isEmpty }.map(SubtitleSavePolicy.normalized))
+        super.init(frame: NSRect(x: 0, y: 0, width: 450, height: 260))
+        let label = NSTextField(labelWithString: "Languages")
+        label.frame = NSRect(x: 0, y: 235, width: 445, height: 22)
+        addSubview(label)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 445, height: 230))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("language"))
+        column.width = 420
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.rowHeight = 24
+        table.dataSource = self
+        table.delegate = self
+        table.allowsEmptySelection = true
+        table.floatsGroupRows = false
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.setAccessibilityLabel("Subtitle languages")
+        scroll.documentView = table
+        addSubview(scroll)
+        rebuildRows()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func rebuildRows() {
+        let preferred = MP42Languages.preferredPracticalLanguageTags()
+        let preferredSet = Set(preferred)
+        let unselected = MP42Languages.practicalLanguageTags.filter {
+            !selected.contains($0) && !preferredSet.contains($0)
+        }
+        rows = preferred.map(Row.language)
+        rows += selectedLanguages.filter { !preferredSet.contains($0) }.map(Row.language)
+        rows.append(.section("Common"))
+        rows += unselected.filter { MP42Languages.practicalLanguagePriority(for: $0) < 2 }.map(Row.language)
+        rows.append(.section("Other languages"))
+        rows += unselected.filter { MP42Languages.practicalLanguagePriority(for: $0) == 2 }.map(Row.language)
+        table.reloadData()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+        if case .section = rows[row] { return true }
+        return false
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if case .section = rows[row] { return 28 }
+        return 24
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let cell = NSTableCellView()
+        switch rows[row] {
+        case .section(let title):
+            let label = NSTextField(labelWithString: title)
+            label.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+            label.textColor = .secondaryLabelColor
+            let line = NSBox()
+            line.boxType = .separator
+            for view in [label, line] {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(view)
+            }
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                line.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+                line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+                line.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+            ])
+        case .language(let code):
+            let name = MP42Languages.defaultManager.practicalLanguageName(for: code)
+            let button = NSButton(checkboxWithTitle: name, target: self, action: #selector(toggleLanguage(_:)))
+            button.identifier = NSUserInterfaceItemIdentifier(code)
+            button.state = selected.contains(code) ? .on : .off
+            button.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+                button.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+                button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                button.heightAnchor.constraint(equalToConstant: 20)
+            ])
+        }
+        return cell
+    }
+
+    @objc private func toggleLanguage(_ sender: NSButton) {
+        guard let code = sender.identifier?.rawValue else { return }
+        if sender.state == .on { selected.insert(code) } else { selected.remove(code) }
+        rebuildRows()
+    }
+}
+
+struct SubtitleEditorModel {
+    struct Release {
+        let name: String
+        var results: [SubtitlesResult]
+    }
+
+    struct LanguageRow {
+        let code: String
+        let result: SubtitlesResult?
+        let exists: Bool
+        var checked: Bool
+    }
+
+    let releases: [Release]
+    let preferredLanguages: [String]
+    let existingLanguages: Set<String>
+    var removeAll: Bool
+    var removeUnselected: Bool
+    private(set) var selectedIndex = 0
+    private(set) var rows: [LanguageRow] = []
+
+    init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy) {
+        preferredLanguages = settings.selectedLanguages.map(SubtitleSavePolicy.normalized)
+        self.existingLanguages = Set(existingLanguages.map(SubtitleSavePolicy.normalized))
+        removeAll = policy.removeAll
+        removeUnselected = policy.removeUnselected
+        let languageOrder = settings.selectedLanguages + results.map(\.language).filter { !settings.selectedLanguages.contains($0) }
+        var ordered: [SubtitlesResult] = []
+        var seen: Set<String> = []
+        for language in languageOrder {
+            for result in SubtitleRanking.ordered(results, fileName: fileName, language: language) {
+                if seen.insert(Self.selectionID(result)).inserted { ordered.append(result) }
+            }
+        }
+        var grouped: [Release] = []
+        var indices: [String: Int] = [:]
+        for result in ordered {
+            let name = result.release ?? result.fileName ?? result.media ?? result.id
+            let key = (result.source ?? "") + ":" + Self.releaseKey(name, language: result.language)
+            if let index = indices[key] {
+                grouped[index].results.append(result)
+            } else {
+                indices[key] = grouped.count
+                grouped.append(Release(name: name, results: [result]))
+            }
+        }
+        releases = grouped
+        let index = grouped.firstIndex { release in
+            release.results.contains { result in
+                pending.contains { $0.selectionID == Self.selectionID(result) || ($0.language == result.language && ($0.title == result.release || $0.title == result.fileName)) }
+            }
+        } ?? 0
+        selectRelease(index)
+    }
+
+    static func selectionID(_ result: SubtitlesResult) -> String {
+        (result.source ?? "") + ":" + result.id
+    }
+
+    private static func releaseKey(_ name: String, language: String) -> String {
+        var value = name.lowercased()
+        for suffix in [".srt", ".ass", ".ssa"] where value.hasSuffix(suffix) { value.removeLast(suffix.count) }
+        // Providers often append a language tag to otherwise identical release names.
+        for suffix in ["." + language.lowercased(), "-" + language.lowercased(), "_" + language.lowercased()] where value.hasSuffix(suffix) {
+            value.removeLast(suffix.count)
         }
         return value
     }
 
-    private static func writeCredential(_ value: String, account: String) throws {
-        let query = keychainQuery(account)
-        let status: OSStatus
-        if value.isEmpty {
-            status = SecItemDelete(query as CFDictionary)
-        } else {
-            let attributes = [kSecValueData as String: Data(value.utf8)]
-            let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-            if update == errSecItemNotFound {
-                status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-            } else {
-                status = update
+    mutating func selectRelease(_ index: Int) {
+        selectedIndex = index
+        let results = releases.indices.contains(index) ? releases[index].results : []
+        let codes = Set(preferredLanguages + Array(existingLanguages) + results.map { SubtitleSavePolicy.normalized($0.language) })
+        rows = MP42Languages.orderedPracticalLanguageTags(Array(codes), preservingOtherLanguages: true).map { code in
+            let result = results.first { SubtitleSavePolicy.normalized($0.language) == code }
+            let exists = existingLanguages.contains(code)
+            let keepsExisting = exists && !removeAll && (!removeUnselected || preferredLanguages.contains(code))
+            return LanguageRow(code: code, result: result, exists: exists,
+                checked: preferredLanguages.contains(code) && result != nil && !keepsExisting)
+        }
+    }
+
+    mutating func setRemoveAll(_ value: Bool) {
+        removeAll = value
+        selectRelease(selectedIndex)
+    }
+
+    mutating func setRemoveUnselected(_ value: Bool) {
+        removeUnselected = value
+        selectRelease(selectedIndex)
+    }
+
+    mutating func setChecked(_ checked: Bool, row: Int) {
+        guard rows.indices.contains(row), rows[row].result != nil else { return }
+        rows[row].checked = checked
+    }
+
+    func keepsExisting(_ row: LanguageRow) -> Bool {
+        row.exists && !removeAll && (!removeUnselected || preferredLanguages.contains(row.code))
+    }
+
+    var selectedResults: [SubtitlesResult] { rows.filter(\.checked).compactMap(\.result) }
+}
+
+final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    private(set) var model: SubtitleEditorModel
+    private let popup = NSPopUpButton()
+    private let table = NSTableView()
+    private let removeAll = NSButton(checkboxWithTitle: "Remove any existing subtitles before fetching", target: nil, action: nil)
+    private let removeUnused = NSButton(checkboxWithTitle: "Remove any existing languages not selected", target: nil, action: nil)
+
+    init(model: SubtitleEditorModel) {
+        self.model = model
+        super.init(frame: NSRect(x: 0, y: 0, width: 520, height: 285))
+        popup.frame = NSRect(x: 0, y: 255, width: bounds.width, height: 26)
+        popup.autoresizingMask = [.width]
+        popup.addItems(withTitles: model.releases.isEmpty ? ["No subtitles found"] : model.releases.enumerated().map { index, release in
+            Self.fittedTitle("\(index + 1). " + release.name, width: bounds.width - 45)
+        })
+        for (index, release) in model.releases.enumerated() {
+            popup.item(at: index)?.toolTip = release.name
+        }
+        popup.selectItem(at: model.selectedIndex)
+        popup.isEnabled = !model.releases.isEmpty
+        popup.target = self
+        popup.action = #selector(releaseChanged(_:))
+        popup.setAccessibilityLabel("Ranked subtitle releases")
+        addSubview(popup)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 65, width: bounds.width, height: 180))
+        scroll.autoresizingMask = [.width]
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("language"))
+        column.width = bounds.width - 20
+        table.addTableColumn(column)
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.headerView = nil
+        table.rowHeight = 26
+        table.dataSource = self
+        table.delegate = self
+        table.setAccessibilityLabel("Subtitle languages")
+        scroll.documentView = table
+        addSubview(scroll)
+        removeAll.frame = NSRect(x: 0, y: 30, width: bounds.width, height: 26)
+        removeAll.autoresizingMask = [.width]
+        removeAll.state = model.removeAll ? .on : .off
+        removeAll.target = self
+        removeAll.action = #selector(removeAllChanged(_:))
+        addSubview(removeAll)
+        removeUnused.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 26)
+        removeUnused.autoresizingMask = [.width]
+        removeUnused.state = model.removeUnselected ? .on : .off
+        removeUnused.target = self
+        removeUnused.action = #selector(removalChanged(_:))
+        addSubview(removeUnused)
+        table.reloadData()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func fittedTitle(_ title: String, width: CGFloat) -> String {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
+        var result = title
+        while (result as NSString).size(withAttributes: attributes).width > width && result.count > 1 { result.removeLast() }
+        return result == title ? title : result + "..."
+    }
+
+    @objc private func releaseChanged(_ sender: NSPopUpButton) {
+        model.selectRelease(sender.indexOfSelectedItem)
+        table.reloadData()
+    }
+
+    @objc private func removeAllChanged(_ sender: NSButton) {
+        model.setRemoveAll(sender.state == .on)
+        table.reloadData()
+    }
+
+    @objc private func removalChanged(_ sender: NSButton) {
+        model.setRemoveUnselected(sender.state == .on)
+        table.reloadData()
+    }
+
+    @objc private func languageChanged(_ sender: NSButton) {
+        model.setChecked(sender.state == .on, row: sender.tag)
+        table.reloadData()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let entry = model.rows[row]
+        let name = LanguageType.ISO.displayName(language: entry.code)
+        let cell = NSTableCellView()
+        let checkbox = NSButton(checkboxWithTitle: "", target: self, action: #selector(languageChanged(_:)))
+        checkbox.tag = row
+        checkbox.state = entry.checked ? .on : .off
+        checkbox.isEnabled = entry.result != nil
+        checkbox.setAccessibilityLabel("Download " + name + " subtitles")
+
+        let indicator = NSImageView()
+        let added = entry.checked && entry.result != nil
+        let existing = model.keepsExisting(entry)
+        let unavailable = model.preferredLanguages.contains(entry.code) && entry.result == nil && !existing
+        let symbol = added ? "plus.circle.fill" : (existing ? "checkmark.circle.fill" : (unavailable ? "xmark.circle.fill" : "circle"))
+        indicator.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+        indicator.imageScaling = .scaleProportionallyUpOrDown
+        indicator.imageAlignment = .alignCenter
+        indicator.contentTintColor = added ? .systemGreen : (existing ? .systemBlue : (unavailable ? .systemRed : .secondaryLabelColor))
+        let status = added ? "Selected for download" : (existing ? "Already in the file" : (unavailable ? "Selected in settings but unavailable for this release" : "No subtitle selected"))
+        indicator.toolTip = status
+        indicator.setAccessibilityLabel(name + ": " + status)
+        let label = NSTextField(labelWithString: name)
+        label.lineBreakMode = .byTruncatingTail
+        for view in [checkbox, indicator, label] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            checkbox.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+            checkbox.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            checkbox.widthAnchor.constraint(equalToConstant: 20),
+            checkbox.heightAnchor.constraint(equalToConstant: 20),
+            indicator.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: 6),
+            indicator.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            indicator.widthAnchor.constraint(equalToConstant: 18),
+            indicator.heightAnchor.constraint(equalToConstant: 18),
+            label.leadingAnchor.constraint(equalTo: indicator.trailingAnchor, constant: 6),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6)
+        ])
+        return cell
+    }
+}
+
+
+/// A settings panel avoids the icon column reserved by NSAlert.
+final class SubtitleSettingsPanel: NSWindowController, NSWindowDelegate {
+    init(settingsView: NSView) {
+        let width = settingsView.frame.width + 40
+        let height = settingsView.frame.height + 110
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.title = "Subtitle lookup settings"
+        super.init(window: panel)
+        panel.delegate = self
+        guard let content = panel.contentView else { return }
+        let description = NSTextField(wrappingLabelWithString: "Search when files are added to the queue. API keys are saved in user preferences.")
+        description.frame = NSRect(x: 20, y: height - 55, width: width - 40, height: 35)
+        content.addSubview(description)
+        settingsView.frame.origin = NSPoint(x: 20, y: 50)
+        content.addSubview(settingsView)
+        let save = NSButton(title: "Save", target: self, action: #selector(save(_:)))
+        save.bezelStyle = .rounded
+        save.frame = NSRect(x: width - 100, y: 12, width: 80, height: 28)
+        save.keyEquivalent = "\r"
+        content.addSubview(save)
+        panel.defaultButtonCell = save.cell as? NSButtonCell
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel(_:)))
+        cancel.bezelStyle = .rounded
+        cancel.frame = NSRect(x: width - 190, y: 12, width: 80, height: 28)
+        cancel.keyEquivalent = "\u{1b}"
+        content.addSubview(cancel)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func runModal() -> NSApplication.ModalResponse {
+        guard let window else { return .cancel }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        let response = NSApp.runModal(for: window)
+        window.orderOut(nil)
+        return response
+    }
+
+    @objc private func save(_ sender: NSButton) { NSApp.stopModal(withCode: .OK) }
+    @objc private func cancel(_ sender: NSButton) { NSApp.stopModal(withCode: .cancel) }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.stopModal(withCode: .cancel)
+        return true
+    }
+}
+
+final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
+    init(editor: SubtitleEditorView) {
+        let width = editor.frame.width + 40
+        let height = editor.frame.height + 110
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.title = "Subtitle lookup"
+        super.init(window: panel)
+        panel.delegate = self
+        guard let content = panel.contentView else { return }
+        let description = NSTextField(labelWithString: "Choose a release and the languages to download.")
+        description.frame = NSRect(x: 20, y: height - 42, width: width - 40, height: 22)
+        description.autoresizingMask = [.width, .minYMargin]
+        content.addSubview(description)
+        editor.frame.origin = NSPoint(x: 20, y: 50)
+        editor.autoresizingMask = [.width]
+        content.addSubview(editor)
+        for (title, x, buttonWidth, response) in [
+            ("Settings…", 20.0, 95.0, NSApplication.ModalResponse.alertThirdButtonReturn.rawValue),
+            ("Search Again", 125.0, 110.0, NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3),
+            ("Close", width - 190, 80.0, NSApplication.ModalResponse.alertSecondButtonReturn.rawValue),
+            ("Apply", width - 100, 80.0, NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
+        ] {
+            let button = NSButton(title: title, target: self, action: #selector(selectAction(_:)))
+            button.bezelStyle = .rounded
+            button.frame = NSRect(x: x, y: 12, width: buttonWidth, height: 28)
+            button.tag = response
+            if title == "Apply" {
+                button.keyEquivalent = "\r"
+                panel.defaultButtonCell = button.cell as? NSButtonCell
+            } else if title == "Close" {
+                button.keyEquivalent = "\u{1b}"
             }
+            content.addSubview(button)
         }
-        guard status == errSecSuccess || (value.isEmpty && status == errSecItemNotFound) else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func runModal() -> NSApplication.ModalResponse {
+        guard let window else { return .alertSecondButtonReturn }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        let response = NSApp.runModal(for: window)
+        window.orderOut(nil)
+        return response
+    }
+
+    @objc private func selectAction(_ sender: NSButton) {
+        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: sender.tag))
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.stopModal(withCode: .alertSecondButtonReturn)
+        return true
     }
 }
