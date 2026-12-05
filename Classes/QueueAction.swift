@@ -84,7 +84,6 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
 
     /// Scan only the source folder and its descendants; never follow directory symlinks.
     static func externalSubtitleURLs(for movieURL: URL) -> [URL] {
-        let movieFilename = movieURL.deletingPathExtension().lastPathComponent
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         guard let entries = FileManager.default.enumerator(
             at: movieURL.deletingLastPathComponent(),
@@ -101,8 +100,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
                 continue
             }
             guard values.isRegularFile == true,
-                  ["srt", "ass", "ssa", "idx"].contains(url.pathExtension.lowercased()),
-                  url.deletingPathExtension().lastPathComponent.hasPrefix(movieFilename) else { continue }
+                  ["srt", "ass", "ssa", "idx"].contains(url.pathExtension.lowercased()) else { continue }
             // VobSub is imported through its index; the paired .sub is read by MP42.
             if url.pathExtension.lowercased() == "idx",
                !FileManager.default.fileExists(atPath: url.deletingPathExtension().appendingPathExtension("sub").path) {
@@ -113,10 +111,6 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
         return matches.sorted { $0.path < $1.path }
     }
 
-    private func loadExternalSubtitles(url: URL) -> [MP42FileImporter] {
-        Self.externalSubtitleURLs(for: url).compactMap { try? MP42FileImporter(url: $0) }
-    }
-
     func runAction(_ item: QueueItem) -> Bool {
         guard let file = item.mp4File else { return false }
         let state = file.queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
@@ -125,21 +119,66 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
             item.recordSubtitleSources(state.localTracks, append: true)
             return true
         }
-        let subtitlesImporters = loadExternalSubtitles(url: item.fileURL)
-        let sources = subtitlesImporters.flatMap(\.tracks).compactMap { $0 as? MP42SubtitleTrack }
-        // Embedded tracks for a retained selected language take precedence over sidecars.
-        let retained = item.sourceSubtitles.filter { $0.isRetained(by: item.subtitleSavePolicy) }
-        let selected = sources.filter { track in
-            !retained.contains { SubtitleSourceSummary.matches($0.language, track.language) }
-                && (item.subtitleSavePolicy?.languages.contains { SubtitleSourceSummary.matches($0, track.language) } ?? true)
+        let embeddedSeries = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue
+        let embeddedSeason = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue
+        let embeddedEpisode = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
+        let series = item.manualMetadataCandidate?.title ?? embeddedSeries ?? item.selectedParsedMetadataResult?.title
+        let season = item.seasonNumber ?? embeddedSeason
+        let episode = item.episodeNumber ?? embeddedEpisode
+        let matches = Self.externalSubtitleURLs(for: item.fileURL).compactMap { url -> (URL, Int)? in
+            guard let score = LocalSubtitleMatching.score(video: item.fileURL, subtitle: url,
+                title: series, year: item.selectedParsedMetadataResult?.year, season: season, episode: episode) else { return nil }
+            return (url, score)
         }
+        var subtitlesImporters: [MP42FileImporter] = []
+        var rankedTracks: [(track: MP42SubtitleTrack, url: URL, score: Int)] = []
+        for (url, score) in matches {
+            guard let importer = try? MP42FileImporter(url: url) else { continue }
+            subtitlesImporters.append(importer)
+            for track in importer.tracks.compactMap({ $0 as? MP42SubtitleTrack }) {
+                rankedTracks.append((track, url, score))
+            }
+        }
+        // Choose per requested language so a generic English selection does not import
+        // separate American and British alternatives, while explicit variants stay distinct.
+        let retained = item.sourceSubtitles.filter { $0.isRetained(by: item.subtitleSavePolicy) }
+        let requested = item.subtitleSavePolicy?.languages
+            ?? Array(Set(rankedTracks.map { SubtitleSavePolicy.normalized($0.track.language) })).sorted()
+        var selected: [MP42SubtitleTrack] = []
+        var selectedIDs: Set<ObjectIdentifier> = []
+        for language in requested {
+            guard !retained.contains(where: { SubtitleSourceSummary.matches($0.language, language) }) else { continue }
+            let candidates = rankedTracks.filter { SubtitleSourceSummary.matches($0.track.language, language) }
+                .sorted { left, right in
+                    let leftExact = SubtitleSavePolicy.normalized(left.track.language) == SubtitleSavePolicy.normalized(language)
+                    let rightExact = SubtitleSavePolicy.normalized(right.track.language) == SubtitleSavePolicy.normalized(language)
+                    if leftExact != rightExact { return leftExact }
+                    if left.score != right.score { return left.score > right.score }
+                    let leftFormat = LocalSubtitleMatching.formatPreference(left.url.pathExtension)
+                    let rightFormat = LocalSubtitleMatching.formatPreference(right.url.pathExtension)
+                    return leftFormat == rightFormat ? left.url.path < right.url.path : leftFormat > rightFormat
+                }
+            guard !LocalSubtitleMatching.isAmbiguous(video: item.fileURL, subtitles: candidates.map(\.url),
+                year: item.selectedParsedMetadataResult?.year, season: season) else {
+                print("[Moover Subtitle Debug] Local subtitles skipped for \(item.fileURL.lastPathComponent), language=\(language): conflicting release years or seasons.")
+                continue
+            }
+            // Keep one best text track plus one original VobSub counterpart.
+            for bitmap in [false, true] {
+                guard let entry = candidates.first(where: { ($0.track.format == kMP42SubtitleCodecType_VobSub) == bitmap }),
+                      selectedIDs.insert(ObjectIdentifier(entry.track)).inserted else { continue }
+                entry.track.name = SubtitleSourceSummary.languageName(entry.track.language) + " subtitles"
+                selected.append(entry.track)
+            }
+        }
+        print("[Moover Subtitle Debug] Local subtitles for \(item.fileURL.lastPathComponent): \(matches.count) identity matches; \(selected.count) selected tracks.")
         item.recordSubtitleSources(selected, append: true)
         let before = Set(file.tracks.map(ObjectIdentifier.init))
         SubtitleFormatPolicy.addSourceTracks(selected, to: file)
         state.localTracks = file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
         state.localImporters = subtitlesImporters
 
-        return subtitlesImporters.isEmpty == false
+        return !selected.isEmpty
     }
 
     func encode(with aCoder: NSCoder) {}
@@ -778,4 +817,127 @@ class QueueChangeSubtitleLanguageAction : NSObject, QueueActionProtocol {
     }
 
     static var supportsSecureCoding: Bool { return true }
+}
+
+/// Compare file identities without relying on subtitle directory names or performing network lookups.
+enum LocalSubtitleMatching {
+    private struct Identity {
+        let titles: Set<String>
+        let year: Int?
+        let season: Int?
+        let episode: Int?
+    }
+
+    private static func capture(_ pattern: String, in value: String, group: Int = 1) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let range = Range(match.range(at: group), in: value) else { return nil }
+        return Int(value[range])
+    }
+
+    private static let episodePatterns = [
+        #"\bs\d{1,2}[ ._-]*e(\d{1,3})(?!\d)"#,
+        #"\b\d{1,2}x(\d{1,3})(?!\d)"#,
+        #"\b(?:episode|ep|e)[ ._-]*(\d{1,3})(?!\d)"#,
+        #"\bpart[ ._-]*(\d{1,3})[ ._-]*of[ ._-]*\d+\b"#
+    ]
+
+    private static func replacing(_ pattern: String, in value: String, with replacement: String = " ") -> String {
+        value.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+    }
+
+    private static let languageSuffixPattern: String = {
+        let locale = Locale(identifier: "en")
+        let manager = MP42Languages.defaultManager
+        var labels = ["sdh", "hi", "forced", "full", "subtitles", "subs", "fre", "ger", "chi", "dut"]
+        for language in MP42Languages.practicalLanguages() {
+            labels += [language.tag, language.name, manager.iso_639_2Code(forExtendedTag: language.tag)]
+            if let name = locale.localizedString(forIdentifier: language.tag) { labels.append(name) }
+        }
+        let normalized = Set(labels.map {
+            replacing(#"[^\p{L}\p{N}]+"#, in: $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: locale))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty })
+        let choices = normalized.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+        return #"\s+(?:"# + choices.joined(separator: "|") + #")\s*$"#
+    }()
+
+    private static func titleKey(_ name: String, year: Int?, episodic: Bool) -> String {
+        var value = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        // Keep possessives together: Hitchhiker's and Hitchhikers denote the same title.
+        value = value.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "")
+        for pattern in episodePatterns { value = replacing(pattern, in: value) }
+        value = replacing(#"\b(?:season[ ._-]*\d{1,2}|mini[ ._-]*series)\b"#, in: value)
+        if episodic { value = replacing(#"^\s*\d{1,3}[ ._-]+"#, in: value) }
+        if let year { value = replacing("\\b\(year)\\b", in: value) }
+        // Technical release suffixes do not identify the movie or episode.
+        value = replacing(#"\b(?:\d{3,4}p|\d{3,4}i|blu[ ._-]?ray|bdrip|brrip|dvd(?:rip)?|web[ ._-]?(?:dl|rip)|h[ ._-]?26[45]|x26[45]|hevc|avc|remux|hdtv|aac|ac3|dts|flac)\b.*$"#, in: value)
+        value = replacing(#"[^\p{L}\p{N}]+"#, in: value)
+        return value.split(whereSeparator: \.isWhitespace).filter { $0 != "the" }.joined(separator: " ")
+    }
+
+    private static func identity(_ url: URL, title: String? = nil, year: Int? = nil, season: Int? = nil,
+                                 episode: Int? = nil, subtitle: Bool) -> Identity {
+        let stem = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
+        // A basename-only parse deliberately excludes potentially unrelated folder context.
+        let parsed = RulesBasedFilenameParser.parseNew(url.lastPathComponent, originalFilename: url.lastPathComponent).first
+        let fileEpisode = episodePatterns.lazy.compactMap { capture($0, in: stem) }.first
+        let fileSeason = capture(#"\bs(\d{1,2})[ ._-]*e\d"#, in: stem)
+            ?? capture(#"\b(\d{1,2})x\d{1,3}\b"#, in: stem)
+            ?? capture(#"\bseason[ ._-]*(\d{1,2})\b"#, in: stem)
+        let episode = episode ?? fileEpisode
+        let base = titleKey(stem, year: parsed?.year, episodic: episode != nil)
+        var titles: Set<String> = [base]
+        if subtitle {
+            // Keep intermediate keys so a title ending in a language word (Johnny English)
+            // is not lost while removing suffixes such as English.en.SDH.
+            var key = base
+            for _ in 0..<4 {
+                let trimmed = replacing(languageSuffixPattern, in: key).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed != key else { break }
+                titles.insert(trimmed)
+                key = trimmed
+            }
+        }
+        if let title, !title.isEmpty {
+            titles.insert(titleKey(title, year: nil, episodic: false))
+        }
+        titles.remove("")
+        return Identity(titles: titles, year: year ?? parsed?.year, season: season ?? fileSeason, episode: episode)
+    }
+
+    /// Nil means insufficient identity evidence or an explicit year/episode conflict.
+    static func score(video: URL, subtitle: URL, title: String? = nil, year: Int? = nil, season: Int? = nil, episode: Int? = nil) -> Int? {
+        let target = identity(video, title: title, year: year, season: season, episode: episode, subtitle: false)
+        let candidate = identity(subtitle, subtitle: true)
+        if let year = target.year, let otherYear = candidate.year, year != otherYear { return nil }
+        if let season = target.season, let otherSeason = candidate.season, season != otherSeason { return nil }
+        // A series title alone cannot establish which episode a subtitle belongs to.
+        if target.episode != candidate.episode { return nil }
+        guard !target.titles.isDisjoint(with: candidate.titles) else { return nil }
+        var score = 100
+        if target.year != nil && target.year == candidate.year { score += 10 }
+        if target.season != nil && target.season == candidate.season { score += 10 }
+        if target.episode != nil { score += 20 }
+        let videoStem = video.deletingPathExtension().lastPathComponent.lowercased()
+        if subtitle.deletingPathExtension().lastPathComponent.lowercased().hasPrefix(videoStem) { score += 30 }
+        return score
+    }
+
+    /// Without a known year/season, competing remakes or seasons cannot be settled by filename order.
+    static func isAmbiguous(video: URL, subtitles: [URL], year: Int? = nil, season: Int? = nil) -> Bool {
+        let target = identity(video, year: year, season: season, subtitle: false)
+        let candidates = subtitles.map { identity($0, subtitle: true) }
+        return (target.year == nil && Set(candidates.compactMap(\.year)).count > 1)
+            || (target.season == nil && Set(candidates.compactMap(\.season)).count > 1)
+    }
+
+    static func formatPreference(_ fileExtension: String) -> Int {
+        switch fileExtension.lowercased() {
+        case "srt": return 3
+        case "ass": return 2
+        case "ssa": return 1
+        default: return 0
+        }
+    }
 }

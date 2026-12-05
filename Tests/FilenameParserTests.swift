@@ -165,7 +165,7 @@ struct QueueEpisodeEnrichmentTests {
 
 @Suite("Local subtitle discovery")
 struct LocalSubtitleDiscoveryTests {
-    @Test("Nested subtitles include VobSub pairs and exclude unrelated files and symlinks")
+    @Test("Recursive discovery filters formats and VobSub pairs and ignores symlinks")
     func recursiveDiscovery() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -179,7 +179,7 @@ struct LocalSubtitleDiscoveryTests {
         try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Episode2.link.srt"),
                                                   withDestinationURL: root.appendingPathComponent("Episode2.en.srt"))
         let matches = QueueSubtitlesAction.externalSubtitleURLs(for: root.appendingPathComponent("Episode2.mp4"))
-        #expect(Set(matches.map(\.lastPathComponent)) == ["Episode2.en.srt", "Episode2.fr.ass", "Episode2.idx"])
+        #expect(Set(matches.map(\.lastPathComponent)) == ["Episode2.en.srt", "Episode2.fr.ass", "Episode2.idx", "Episode1.en.srt"])
     }
 }
 
@@ -289,10 +289,10 @@ struct LocalSubtitleRetentionTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let srt = root.appendingPathComponent("Episode2.fr.srt")
+        let srt = root.appendingPathComponent("Example.Series.Episode2.fr.srt")
         try Data("1\n00:00:01,000 --> 00:00:02,000\nBonjour\n\n".utf8).write(to: srt)
-        let item = QueueItem(fileURL: root.appendingPathComponent("Episode2.mkv"),
-                             destination: root.appendingPathComponent("Episode2.mp4"))
+        let item = QueueItem(fileURL: root.appendingPathComponent("Example.Series.Episode2.mkv"),
+                             destination: root.appendingPathComponent("Example.Series.Episode2.mp4"))
         let file = MP42File()
         let original = MP42SubtitleTrack()
         original.language = "fr"
@@ -315,5 +315,104 @@ struct LocalSubtitleRetentionTests {
         let restored = try #require(decoded)
         #expect(action.runAction(restored))
         #expect(restored.mp4File?.tracks.count == 1)
+    }
+}
+
+@Suite("Local subtitle identity matching")
+struct LocalSubtitleMatchingTests {
+    struct MatchCase: Sendable {
+        let video: String
+        let subtitle: String
+        let matches: Bool
+    }
+
+    static let cases: [MatchCase] = [
+        .init(video: "01 The Hitchhikers Guide To The Galaxy - Part 1 Of 6 Mini-Series 1981 1080p [H264-mp4].mp4",
+              subtitle: "The Hitchhikers Guide To The Galaxy - Mini-Series 1981 Episode 1 English.srt", matches: true),
+        .init(video: "01 The Hitchhikers Guide To The Galaxy - Part 1 Of 6 Mini-Series 1981 1080p [H264-mp4].mp4",
+              subtitle: "The Hitchhikers Guide To The Galaxy - Mini-Series 1981 Episode 2 English.srt", matches: false),
+        .init(video: "White Christmas.mp4", subtitle: "White.Christmas.BluRay.1080p.x264.5.1.Judas.srt", matches: true),
+        .init(video: "White Christmas.mp4", subtitle: "Black.Christmas.BluRay.1080p.srt", matches: false),
+        .init(video: "White Christmas.mp4", subtitle: "White.Christmas.S01E01.en.srt", matches: false),
+        .init(video: "Show.Name.S01E02.mkv", subtitle: "Show.Name.S02E02.en.srt", matches: false),
+        .init(video: "Show.Name.S01E02.mkv", subtitle: "Show.Name.S01E20.en.srt", matches: false),
+        .init(video: "Show.Name.S01E02.mkv", subtitle: "Show.Name.en.srt", matches: false),
+        .init(video: "Show.Name.S01E02.mkv", subtitle: "Show.Name.1x02.en.ass", matches: true),
+        .init(video: "Show_Name_S01E02.mkv", subtitle: "Show.Name.1x02.en.ass", matches: true),
+        .init(video: "White Christmas.mp4", subtitle: "White.Christmas.Dutch.srt", matches: true),
+        .init(video: "Dune.2021.mp4", subtitle: "Dune.1984.en.srt", matches: false),
+        .init(video: "Amélie.2001.mp4", subtitle: "Amelie.2001.fr.srt", matches: true),
+        .init(video: "Leonard.Part.6.1987.mp4", subtitle: "Leonard.Part.6.1987.en.srt", matches: true),
+        .init(video: "Leonard.Part.6.1987.mp4", subtitle: "Leonard.1987.en.srt", matches: false)
+    ]
+
+    @Test("Title, release, year, and episode identity", arguments: cases)
+    func identity(_ fixture: MatchCase) {
+        let video = URL(fileURLWithPath: "/Media/" + fixture.video)
+        let subtitle = URL(fileURLWithPath: "/Media/Unrelated Folder/Another Folder/" + fixture.subtitle)
+        #expect((LocalSubtitleMatching.score(video: video, subtitle: subtitle) != nil) == fixture.matches)
+    }
+
+    @Test("Embedded episode metadata can identify an episode with a misspelled filename")
+    func embeddedIdentity() {
+        let video = URL(fileURLWithPath: "/Media/01 The Hitchhikers Guide To The Galaxy - Eposode 1.1 1981.mp4")
+        let subtitle = URL(fileURLWithPath: "/Media/Unknown/Subs/The Hitchhikers Guide To The Galaxy - Mini-Series 1981 Episode 1 English.srt")
+        #expect(LocalSubtitleMatching.score(video: video, subtitle: subtitle,
+            title: "The Hitchhiker's Guide to the Galaxy", season: 1, episode: 1) != nil)
+    }
+
+    @Test("Competing remakes remain unselected when the video year is unknown")
+    func ambiguousRemakes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cues = Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n".utf8)
+        let subtitles = [root.appendingPathComponent("Dune.1984.en.srt"), root.appendingPathComponent("Dune.2021.en.srt")]
+        for url in subtitles { try cues.write(to: url) }
+        let video = root.appendingPathComponent("Dune.mp4")
+        #expect(LocalSubtitleMatching.isAmbiguous(video: video, subtitles: subtitles))
+        #expect(!LocalSubtitleMatching.isAmbiguous(video: video, subtitles: subtitles, year: 2021))
+        let item = QueueItem(fileURL: video, destination: root.appendingPathComponent("out.mp4"))
+        let file = MP42File()
+        item.mp4File = file
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false))
+        #expect(!QueueSubtitlesAction().runAction(item))
+        #expect(file.tracks.isEmpty)
+        #expect(item.missingSubtitleLanguages == ["en"])
+    }
+
+    @Test("Select one best text track per language")
+    func localFormatSelection() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let nested = root.appendingPathComponent("Unrelated Folder/Nested")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let cues = Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n".utf8)
+        try cues.write(to: nested.appendingPathComponent("White.Christmas.BluRay.1080p.x264.5.1.Judas.en.srt"))
+        try cues.write(to: nested.appendingPathComponent("White.Christmas.1080p.en.srt"))
+        try cues.write(to: nested.appendingPathComponent("Black.Christmas.en.srt"))
+        let ass = """
+        [Script Info]
+        ScriptType: v4.00+
+        [V4+ Styles]
+        Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+        Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello
+        """
+        let assURL = nested.appendingPathComponent("White.Christmas.1080p.en.ass")
+        try Data(ass.utf8).write(to: assURL)
+        _ = try MP42FileImporter(url: assURL)
+        let item = QueueItem(fileURL: root.appendingPathComponent("White Christmas.mp4"),
+                             destination: root.appendingPathComponent("out.mp4"))
+        let file = MP42File()
+        item.mp4File = file
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false))
+        #expect(QueueSubtitlesAction().runAction(item))
+        #expect(file.tracks.count == 1)
+        #expect(file.tracks.first?.name == "English subtitles")
+        #expect(file.tracks.first?.url?.lastPathComponent.hasPrefix("White.") == true)
+        #expect(file.tracks.first?.url?.pathExtension == "srt")
     }
 }
