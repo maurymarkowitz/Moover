@@ -977,7 +977,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         let missingLanguages = item.missingSubtitleLanguages
         guard !missingLanguages.isEmpty else {
-            item.subtitleLookup.skip(.disabled, message: "Selected subtitle languages are already available; no online lookup is needed.")
+            let message = item.pendingSubtitles.isEmpty
+                ? "Selected subtitle languages are already available; no online lookup is needed."
+                : "Downloaded subtitles cover the selected languages."
+            item.subtitleLookup.skip(.disabled, message: message)
             return
         }
         let selectedProviders: [(name: String, key: String)] = [
@@ -2082,7 +2085,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 indicator.contentTintColor = nil
                 setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
             } else if columnIdentifier == textColumn, item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles) {
-                indicator.contentTintColor = .systemGreen
+                indicator.contentTintColor = item.hasRetainedTextSubtitles ? .systemBlue : .systemGreen
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("plus.circle.fill"), spins: false)
             } else if columnIdentifier == textColumn, item.subtitleLookup.status == .searching {
                 indicator.contentTintColor = nil
@@ -2123,19 +2126,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case videoColumn: indicatorToolTip = item.videoFormatTooltip
             case audioColumn: indicatorToolTip = item.audioFormatTooltip
             case textColumn:
-                let lookup: String
-                switch item.subtitleLookup.status {
-                case .found: lookup = "Subtitles were found on " + item.subtitleLookup.foundProviders.joined(separator: ", ") + "."
-                case .waiting: lookup = "Waiting to search for subtitles."
-                case .searching: lookup = "Searching for subtitles."
-                case .notFound: lookup = "No subtitles were found."
-                case .failed: lookup = "Subtitle lookup failed."
-                case .notConfigured: lookup = "Subtitle lookup is not configured."
-                case .disabled: lookup = item.missingSubtitleLanguages.isEmpty
-                    ? "All selected subtitle languages are available; no online lookup is needed."
-                    : "Subtitle lookup is disabled."
-                }
-                indicatorToolTip = item.subtitleFormatTooltip + " " + lookup + " Double click to edit."
+                indicatorToolTip = item.subtitleTooltip
             case detailsReadinessColumn:
                 indicatorToolTip = item.detailsReadinessTooltip
             default:

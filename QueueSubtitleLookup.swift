@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import MP42Foundation
 
-/// Transient lookup state; queue setup only discovers subtitles, never downloads them.
+/// Transient provider search state; downloaded selections are retained separately by QueueItem.
 /// Accessed on the main thread with the rest of the queue's presentation state.
 final class QueueSubtitleLookup {
     enum Status {
@@ -62,18 +62,10 @@ final class QueueSubtitleLookup {
         }
     }
 
+    /// Downloads survive queue restoration and search resets; provider results do not.
+    /// The addition indicator must describe queued tracks, independently of a fresh search.
     func hasCurrentSelection(_ pending: [PendingQueueSubtitle]) -> Bool {
-        guard status == .found else { return false }
-        return pending.contains { subtitle in
-            results.contains { result in
-                if let selectionID = subtitle.selectionID {
-                    return selectionID == SubtitleEditorModel.selectionID(result)
-                }
-                // Older queue archives predate provider result IDs.
-                return SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized(result.language)
-                    && (subtitle.title == result.release || subtitle.title == result.fileName)
-            }
-        }
+        !pending.isEmpty
     }
 
     static func canSearch(query: SubtitleLookupQuery, metadataCompleted: Bool) -> Bool {

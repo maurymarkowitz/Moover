@@ -322,9 +322,23 @@ enum ChapterLookupOutcome: String {
             policy: policy, added: pendingSubtitles.map(\.language))
     }
 
+    /// Retained embedded/local tracks take precedence over earlier queued downloads.
+    func discardRedundantSubtitleDownloads() {
+        let retained = sourceSubtitles.filter { $0.isRetained(by: subtitleSavePolicy) }
+        queue.sync {
+            pendingSubtitlesInternal.removeAll { pending in
+                retained.contains { SubtitleSourceSummary.matches($0.language, pending.language) }
+            }
+        }
+    }
+
     func prepareLocalSubtitles() throws {
         let localActions = actions.filter { $0 is QueueSubtitlesAction }
-        guard !localActions.isEmpty else { return }
+        discardRedundantSubtitleDownloads()
+        guard !localActions.isEmpty else {
+            try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
+            return
+        }
         try prepare(runActions: false)
         for action in localActions {
             let id = ObjectIdentifier(action)
@@ -332,6 +346,7 @@ enum ChapterLookupOutcome: String {
             _ = action.runAction(self)
             _ = queue.sync { completedPreActionIDs.insert(id) }
         }
+        discardRedundantSubtitleDownloads()
         try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
     }
 
@@ -376,6 +391,9 @@ enum ChapterLookupOutcome: String {
     }
 
     func addPendingSubtitle(_ subtitle: PendingQueueSubtitle) {
+        guard !sourceSubtitles.contains(where: {
+            $0.isRetained(by: subtitleSavePolicy) && SubtitleSourceSummary.matches($0.language, subtitle.language)
+        }) else { return }
         queue.sync {
             pendingSubtitlesInternal.removeAll { $0.language == subtitle.language }
             pendingSubtitlesInternal.append(subtitle)
@@ -1130,6 +1148,10 @@ enum ChapterLookupOutcome: String {
         return .notApplicable
     }
 
+    var hasRetainedTextSubtitles: Bool {
+        sourceSubtitles.contains { !$0.isBitmap && $0.isRetained(by: subtitleSavePolicy) }
+    }
+
     var subtitleFormatTooltip: String {
         if fileReadinessIndicatorsArePending { return "Checking the subtitle format." }
         let policy = subtitleSavePolicy
@@ -1157,18 +1179,15 @@ enum ChapterLookupOutcome: String {
                 if needsOCR {
                     lines.append("\(name) subtitles already exist \(suffix) and will be used to create tx3g subtitle tracks.")
                 }
-                if format == kMP42SubtitleCodecType_PGS {
-                    lines.append("Original PGS tracks cannot be copied as-is into MP4.")
-                } else {
-                    lines.append("\(needsOCR ? "The original" : "Existing") VobSub tracks \(suffix) will be copied as-is.")
-                }
             }
         }
-        if retained.isEmpty { lines.append("No retained subtitles are present in the file.") }
         let added = pendingSubtitles.map(\.language)
-        if !added.isEmpty {
-            let names = added.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
-            lines.append(added.count == 1
+        let missing = added.filter { language in
+            !retained.contains { SubtitleSourceSummary.matches($0.language, language) }
+        }
+        if !missing.isEmpty {
+            let names = missing.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
+            lines.append(missing.count == 1
                 ? "\(names) subtitles were missing but were found online and will be added."
                 : "Some languages were missing but were found online and will be added: \(names).")
         }
@@ -1176,6 +1195,46 @@ enum ChapterLookupOutcome: String {
             lines.append("Selected languages still missing: " + missingSubtitleLanguages.map(SubtitleSourceSummary.languageName).joined(separator: ", ") + ".")
         }
         return lines.joined(separator: " ")
+    }
+
+    /// Bitmap preservation is secondary information and follows coverage and lookup outcomes.
+    var subtitlePreservationTooltip: String {
+        let retained = sourceSubtitles.filter { $0.isBitmap && $0.isRetained(by: subtitleSavePolicy) }
+        var notes: [String] = []
+        if retained.contains(where: { $0.format == kMP42SubtitleCodecType_VobSub }) {
+            let languages = Array(Set(retained.filter { $0.format == kMP42SubtitleCodecType_VobSub }.map(\.language))).sorted()
+            let names = languages.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
+            notes.append("Existing VobSub tracks in \(names) will be copied as-is.")
+        }
+        if retained.contains(where: { $0.format == kMP42SubtitleCodecType_PGS }) {
+            notes.append("Original PGS tracks cannot be copied as-is into MP4.")
+        }
+        return notes.joined(separator: " ")
+    }
+
+    var subtitleTooltip: String {
+        [subtitleFormatTooltip, subtitleLookupStatusTooltip, subtitlePreservationTooltip, "Double click to edit."]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var subtitleLookupStatusTooltip: String {
+        // Restored downloads can satisfy coverage without any new provider search.
+        // Their addition is already explained by subtitleFormatTooltip.
+        if !pendingSubtitles.isEmpty && missingSubtitleLanguages.isEmpty { return "" }
+        switch subtitleLookup.status {
+        case .found:
+            return "Subtitles were found on " + subtitleLookup.foundProviders.joined(separator: ", ") + "."
+        case .waiting: return "Waiting to search for subtitles."
+        case .searching: return "Searching for subtitles."
+        case .notFound: return "No subtitles were found for the missing languages."
+        case .failed: return "Subtitle lookup failed."
+        case .notConfigured: return "Subtitle lookup is not configured."
+        case .disabled:
+            if subtitleSavePolicy?.languages.isEmpty == true { return "No subtitle languages selected." }
+            return missingSubtitleLanguages.isEmpty
+                ? "All selected subtitle languages are available; no online lookup is needed."
+                : "Subtitle lookup is disabled."
+        }
     }
 
     private func subtitleFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> SubtitleFormatAnalysis {
@@ -1675,6 +1734,7 @@ enum ChapterLookupOutcome: String {
                 _ = queue.sync { completedPreActionIDs.insert(actionID) }
             }
         }
+        discardRedundantSubtitleDownloads()
         try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
     }
 

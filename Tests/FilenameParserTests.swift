@@ -217,7 +217,7 @@ struct SubtitleCoverageTests {
         let item = item(["en"], tracks: [source])
         #expect(item.subtitleFormatReadiness == .ready)
         #expect(item.missingSubtitleLanguages.isEmpty)
-        #expect(item.subtitleFormatTooltip.contains("will be copied as-is"))
+        #expect(item.subtitleTooltip.contains("will be copied as-is"))
         let file = MP42File()
         SubtitleFormatPolicy.addSourceTracks([source], to: file)
         #expect(file.tracks.count == 2)
@@ -278,7 +278,7 @@ struct SubtitleCoverageTests {
     func pgsLimitation() {
         let item = item(["en"], tracks: [track(kMP42SubtitleCodecType_PGS, "en")])
         #expect(item.subtitleFormatReadiness == .ready)
-        #expect(item.subtitleFormatTooltip.contains("Original PGS tracks cannot be copied as-is into MP4."))
+        #expect(item.subtitleTooltip.contains("Original PGS tracks cannot be copied as-is into MP4."))
     }
 }
 
@@ -414,5 +414,125 @@ struct LocalSubtitleMatchingTests {
         #expect(file.tracks.first?.name == "English subtitles")
         #expect(file.tracks.first?.url?.lastPathComponent.hasPrefix("White.") == true)
         #expect(file.tracks.first?.url?.pathExtension == "srt")
+    }
+}
+
+@Suite("Restored subtitle additions")
+struct RestoredSubtitleAdditionTests {
+    @Test("Queued downloads keep the plus state after provider results are reset")
+    func restoredDownload() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false))
+        item.addPendingSubtitle(PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "en", title: "English"))
+        let data = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: data)
+        let restored = try #require(decoded)
+        restored.finishFileReadinessIndicatorCheck()
+        restored.subtitleLookup.reset()
+        restored.subtitleLookup.skip(.disabled, message: "Downloaded subtitles cover the selected languages.")
+        #expect(restored.subtitleLookup.hasCurrentSelection(restored.pendingSubtitles))
+        #expect(restored.subtitleFormatTooltip.contains("English subtitles were missing but were found online and will be added."))
+        #expect(!restored.subtitleFormatTooltip.contains("No retained"))
+        #expect(restored.subtitleLookupStatusTooltip.isEmpty)
+        restored.setPendingSubtitle(nil)
+        #expect(!restored.subtitleLookup.hasCurrentSelection(restored.pendingSubtitles))
+    }
+
+    @Test("No-lookup message applies to retained coverage without downloads")
+    func retainedCoverage() {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let track = MP42SubtitleTrack()
+        track.language = "en"
+        item.recordSubtitleSources([track])
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false))
+        item.subtitleLookup.skip(.disabled, message: "Already covered")
+        #expect(item.subtitleLookupStatusTooltip == "All selected subtitle languages are available; no online lookup is needed.")
+        #expect(!item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles))
+    }
+}
+
+@Suite("Mixed subtitle status wording")
+struct MixedSubtitleStatusTests {
+    @Test("Text plus online additions uses blue and puts bitmap notes immediately before edit help",
+          arguments: ["en", "fr"])
+    func mixedCoverage(_ addedLanguage: String) {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let text = MP42SubtitleTrack()
+        text.setValue(NSNumber(value: kMP42SubtitleCodecType_3GText), forKey: "format")
+        text.language = "en"
+        let bitmap = MP42SubtitleTrack()
+        bitmap.setValue(NSNumber(value: kMP42SubtitleCodecType_VobSub), forKey: "format")
+        bitmap.language = "en"
+        item.recordSubtitleSources([bitmap, text])
+        item.finishFileReadinessIndicatorCheck()
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: Array(Set(["en", addedLanguage])), removeAll: false, removeUnselected: false))
+        item.addPendingSubtitle(.init(id: UUID(), data: Data(), format: "srt", language: addedLanguage, title: "Downloaded"))
+        #expect(item.hasRetainedTextSubtitles)
+        #expect(item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles) == (addedLanguage != "en"))
+        let tooltip = item.subtitleTooltip
+        #expect(tooltip.hasPrefix("tx3g subtitles already exist in English."))
+        #expect(!tooltip.contains("English subtitles were missing"))
+        if addedLanguage == "en" {
+            #expect(item.pendingSubtitles.isEmpty)
+            #expect(!tooltip.contains("found online"))
+            #expect(!tooltip.contains("Additional English"))
+        } else {
+            #expect(tooltip.contains("French subtitles were missing but were found online and will be added."))
+        }
+        #expect(tooltip.hasSuffix("Existing VobSub tracks in English will be copied as-is. Double click to edit."))
+    }
+
+    @Test("Text scheduled for removal does not give online additions the blue state")
+    func removedText() {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let text = MP42SubtitleTrack()
+        text.setValue(NSNumber(value: kMP42SubtitleCodecType_3GText), forKey: "format")
+        text.language = "en"
+        item.recordSubtitleSources([text])
+        item.finishFileReadinessIndicatorCheck()
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: true, removeUnselected: false))
+        item.addPendingSubtitle(.init(id: UUID(), data: Data(), format: "srt", language: "en", title: "Downloaded"))
+        #expect(!item.hasRetainedTextSubtitles)
+        #expect(item.subtitleFormatTooltip.contains("English subtitles were missing but were found online and will be added."))
+        #expect(!item.subtitleFormatTooltip.contains("Additional English"))
+    }
+}
+
+@Suite("Retained subtitles take precedence over downloads")
+struct RedundantSubtitleDownloadTests {
+    @Test("An earlier queued English download is removed from both selections and working tracks")
+    func discardEarlierDownload() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let policy = SubtitleSavePolicy(mainLanguage: "en", languages: ["en", "fr"], removeAll: false, removeUnselected: false)
+        item.configureSubtitleSavePolicy(policy)
+        let cues = Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n".utf8)
+        // Simulate old/restored selections made before embedded coverage was discovered.
+        item.addPendingSubtitle(.init(id: UUID(), data: cues, format: "srt", language: "en", title: "English download"))
+        item.addPendingSubtitle(.init(id: UUID(), data: cues, format: "srt", language: "fr", title: "French download"))
+        let file = MP42File()
+        let original = MP42SubtitleTrack()
+        original.setValue(NSNumber(value: kMP42SubtitleCodecType_3GText), forKey: "format")
+        original.language = "en"
+        file.addTrack(original)
+        item.mp4File = file
+        try file.applyQueueSubtitles(item.pendingSubtitles, policy: policy)
+        #expect(file.tracks.count == 3)
+        item.recordSubtitleSources([original])
+        item.finishFileReadinessIndicatorCheck()
+        try item.prepareLocalSubtitles()
+        #expect(item.pendingSubtitles.map(\.language) == ["fr"])
+        #expect(file.tracks.count == 2)
+        #expect(file.tracks.contains { $0 === original })
+        #expect(file.tracks.filter { $0.language == "en" }.count == 1)
+        #expect(item.hasRetainedTextSubtitles)
+        #expect(item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles))
+        #expect(!item.subtitleTooltip.contains("English subtitles were missing"))
+        #expect(!item.subtitleTooltip.contains("Additional English"))
+        #expect(item.subtitleTooltip.contains("French subtitles were missing but were found online and will be added."))
     }
 }
