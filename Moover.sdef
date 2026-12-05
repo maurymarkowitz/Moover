@@ -5,12 +5,12 @@
     <xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)" />
 
 
-    <suite name="Moover Automation Suite" code="Subl" description="Automation functions for Moover.">
+    <suite name="Moover Automation Suite" code="Subl" description="Unattended queue processing and document/track editing for Moover.">
         
         <!-- Commands -->
 
         <!-- File Commands -->
-        <command name="import file" code="SublFilI" description="Import a file into the active document.">
+        <command name="import file" code="SublFilI" description="Import tracks into the frontmost or specified open document; does not add a file to the queue.">
             <cocoa class="SBImportFileScriptCommand" />
             <direct-parameter description="The file to import.">
                 <type type="file" />
@@ -18,7 +18,7 @@
             <parameter name="into" code="into" type="document" optional="yes" description="The target document to import into." />
         </command>
 
-        <command name="save as" code="SublSave" description="Save the active document to a file.">
+        <command name="save as" code="SublSave" description="Begin an asynchronous protected save of the frontmost or specified document. May ask before replacing existing output. Use queue commands for unattended processing and completion reporting.">
             <cocoa class="SBSaveAsScriptCommand" />
             <direct-parameter description="The destination file path.">
                 <type type="file" />
@@ -26,7 +26,7 @@
             <parameter name="doc" code="docu" type="document" optional="yes" description="The target document to save." />
         </command>
 
-        <command name="send to queue" code="SublSenQ" description="Send the active document to the queue.">
+        <command name="send to queue" code="SublSenQ" description="Add the frontmost or specified document working file to the queue with the given output destination, then close its window. Automatic starts triggered by this command are unattended.">
             <cocoa class="SBSendToQueueScriptCommand" />
             <direct-parameter description="The destination file path.">
                 <type type="file" />
@@ -40,12 +40,12 @@
         </command>
 
         <!-- Metadata Commands -->
-        <command name="fetch metadata" code="SublMeta" description="Fetch metadata for the active document.">
+        <command name="fetch metadata" code="SublMeta" description="Begin fetching and applying metadata to the frontmost or specified open document. Returns before the asynchronous update finishes; does not save the file.">
             <cocoa class="SBFetchMetadataScriptCommand" />
             <parameter name="into" code="into" type="document" optional="yes" description="The target document to fetch metadata for." />
         </command>
 
-        <command name="fetch metadata candidates" code="SublFRes" description="Fetch metadata results without applying them.">
+        <command name="fetch metadata candidates" code="SublFRes" description="Search metadata for the frontmost or specified open document and return display strings without applying or saving them.">
             <cocoa class="SBFetchMetadataResultsScriptCommand" />
             <parameter name="into" code="into" type="document" optional="yes" description="The target document to fetch metadata candidates for." />
             <parameter name="limit" code="limt" type="integer" optional="yes" description="Maximum number of results to return." />
@@ -56,7 +56,7 @@
             </result>
         </command>
 
-        <command name="fetch and set metadata candidate" code="SublSetM" description="Fetch metadata and set the specified result.">
+        <command name="fetch and set metadata candidate" code="SublSetM" description="Begin a new metadata search and apply its 1-based result index to the frontmost or specified document. Returns before the asynchronous update finishes; does not save the file.">
             <cocoa class="SBFetchAndSetMetadataResultScriptCommand" />
             <direct-parameter description="The result index to set (1-based).">
                 <type type="integer" />
@@ -67,7 +67,7 @@
         </command>
 
         <!-- Edit Commands -->
-        <command name="organize alternate groups" code="SublOrgG" description="Organize alternate audio groups.">
+        <command name="organize alternate groups" code="SublOrgG" description="Organize track groups in the frontmost or specified open document; does not save the file.">
             <cocoa class="SBOrganizeAlternateGroupsScriptCommand" />
             <parameter name="into" code="into" type="document" optional="yes" description="The target document to organize alternate groups for." />
         </command>
@@ -88,30 +88,31 @@
         </command>
 
         <!-- Queue Commands -->
-        <command name="add to queue" code="SublQAdd" description="Add a file to queue.">
+        <command name="add to queue" code="SublQAdd" description="Add supported files or folders to the queue. Validates the entire argument before insertion; invalid arguments, missing files, unreadable paths, and unsupported file types return scripting errors.">
             <cocoa class="SBQueueScriptCommand"/>
-            <direct-parameter description="The file(s) to be added.">
+            <direct-parameter description="A file or folder, or a nonempty list of file references. Folder contents are expanded using the supported media formats.">
                 <type type="file" list="yes"/>
             </direct-parameter>
         </command>
 
-        <command name="start queue and wait" code="SublQStw" description="Start the queue and wait until its completion.">
+        <command name="start queue and wait" code="SublQStw" description="Wait for required lookups, then process unattended. Uncertain metadata, Home Video, and overwrite conflicts are skipped without dialogs. Errors and TV handoff failures are reported without modal alerts. Returns when the run finishes or is stopped; an empty queue returns immediately. Joins a run already in progress and makes its remaining processing unattended.">
             <cocoa class="SBQueueStartAndWaitScriptCommand"/>
+            <result type="text" description="Run counts: Completed, Failed, Skipped, Cancelled, Stopped (yes/no), and TV handoff failures. Skipped items remain queued; stopped runs may leave unprocessed items. No ready items is reported explicitly."/>
         </command>
 
-        <command name="start queue" code="SublQSta" description="Start the queue.">
+        <command name="start queue" code="SublQSta" description="Start the queue unattended without waiting for a result. Skip uncertain metadata, Home Video, and overwrite conflicts without dialogs; errors do not show modal alerts.">
             <cocoa class="SBQueueStartScriptCommand"/>
         </command>
 
-        <command name="stop queue" code="SublQSto" description="Stop the queue.">
+        <command name="stop queue" code="SublQSto" description="Cancel a deferred start or request cancellation of processing. Returns before an active worker finishes; poll get queue status for stopped.">
             <cocoa class="SBQueueStopScriptCommand"/>
         </command>
 
-        <command name="remove completed items from queue" code="SublQRem" description="Remove all completed items from the queue.">
+        <command name="remove completed items from queue" code="SublQRem" description="Remove completed queue rows, leaving skipped, failed, and cancelled items. Does not delete media files.">
             <cocoa class="SBQueueRemoveCompletedScriptCommand"/>
         </command>
 
-        <command name="get queue status" code="SublQSts" description="Get the current status of the queue.">
+        <command name="get queue status" code="SublQSts" description="Get idle, waiting for lookups, running, completed, or stopped. Waiting means a requested start is deferred for required lookups. A stop during processing remains running until the active worker finishes.">
             <cocoa class="SBQueueStatusScriptCommand"/>
             <result description="The status of the queue.">
                 <type type="queue status"/>
@@ -129,9 +130,15 @@
             <enumerator name="completed" code="QCOM" description="Queue has completed.">
                 <cocoa integer-value="2"/>
             </enumerator>
+            <enumerator name="waiting for lookups" code="QWAI" description="A requested run is waiting for required startup lookups to finish.">
+                <cocoa integer-value="3"/>
+            </enumerator>
+            <enumerator name="stopped" code="QSTP" description="Processing was stopped, or a deferred start was cancelled. Ready items may remain queued.">
+                <cocoa integer-value="4"/>
+            </enumerator>
         </enumeration>
 
-        <enumeration name="queue item status" code="QISt" description="A status">
+        <enumeration name="queue item status" code="QISt" description="The processing state of one queue item; skipped items remain ready for retry.">
             <enumerator name="ready" code="STA1" description="Ready status.">
                 <cocoa integer-value="0"/>
             </enumerator>
@@ -182,18 +189,18 @@
             <property name="name" code="pnam" type="text" access="r" description="The name of the queue item.">
             </property>
 
-            <property name="sourcePath" code="SOUR" type="text" access="r" description="The source URL of the queue item.">
+            <property name="sourcePath" code="SOUR" type="text" access="r" description="The source filesystem path of the queue item.">
                 <cocoa key="sourcePath"/>
             </property>
 
-            <property name="destinationPath" code="DEST" type="text" access="r" description="The destination URL of the queue item.">
+            <property name="destinationPath" code="DEST" type="text" access="r" description="The destination filesystem path of the queue item.">
                 <cocoa key="destinationPath"/>
             </property>
 
         </class>
         
         <class-extension extends="application" description="Queue's top level scripting object.">
-            <element type="queue item" access="r" description="The queue items">
+            <element type="queue item" access="r" description="Read-only queue items, including skipped items retained as ready for review.">
                 <cocoa key="queueItems"/>
             </element>
         </class-extension>

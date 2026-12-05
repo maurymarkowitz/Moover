@@ -26,7 +26,7 @@ When you first open Moover, Gatekeeper may block it because it has not been nota
 
 ## Using Moover
 
-Complete details, with useful (??) images are available in the [Moover user manual](Documentation/Moover%20user%20manual.md). But here's the TLDR version:
+Complete details, with useful (??) images are available in the [Moover user manual](Documentation/Moover%20user%20manual.md). For unattended processing, see the [AppleScript guide](Documentation/AppleScript.md). But here's the TLDR version:
 
 The main window that appears when you open Moover shows media files you dropped on the Moover icon or into the queue window, or added through **File > Open in Queue…** or the **Add Item** toolbar button. When you drop or choose a folder, Moover scans it and adds supported video files, including those in nested folders. The window is divided into two parts, the file information on the left and the program/metadata information on the right.
 

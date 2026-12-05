@@ -280,7 +280,9 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
                 + "\nProvider: " + provider
                 + "\nLanguage: " + language
                 + "\nSearch terms: " + String(describing: searchTerms))
-            if let metadata = searchMetadata(terms: searchTerms) {
+            let cached = item.metadataLookupResultForProcessing
+            let metadata = cached ?? (item.metadataLookupFinished ? nil : searchMetadata(terms: searchTerms))
+            if let metadata {
 
                 for item in metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyHDVideo) {
                     metadata.removeItem(item)
@@ -665,7 +667,7 @@ class QueueSendToiTunesAction: NSObject, QueueActionProtocol {
     override init() {}
 
     func runAction(_ item: QueueItem) -> Bool {
-        return sendToFileExternalApp(fileURL: item.destURL)
+        return sendToFileExternalApp(fileURL: item.destURL, promptIfNeeded: !item.unattendedProcessing)
     }
 
     func encode(with aCoder: NSCoder) {}

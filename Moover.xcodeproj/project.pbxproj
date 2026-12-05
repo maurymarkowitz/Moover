@@ -167,6 +167,8 @@
 		A9F7F8E01837C44B0036AE7E /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A9ED7B21180067A2008FD3A8 /* IOKit.framework */; };
 		A9FC6FF61EF2E3280034CCED /* TheTVDBService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9FC6FF51EF2E3280034CCED /* TheTVDBService.swift */; };
 		CD71FEA612F1B62600F0A98D /* MetadataSearch.xib in Resources */ = {isa = PBXBuildFile; fileRef = CD71FEA412F1B62600F0A98D /* MetadataSearch.xib */; };
+		079B2534D44A4837AF70D592 = {isa = PBXBuildFile; fileRef = FFC6DF07F0B84367B094F52A; };
+		EB28BC7AA7B34392A6EECEF6 = {isa = PBXBuildFile; fileRef = 4C10CC1F45A6419C87AD0B32; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -191,6 +193,7 @@
 			remoteGlobalIDString = A910B5A318394E900064028F;
 			remoteInfo = mp42;
 		};
+		E03F5D1FAF9E4CCF94376040 = {isa = PBXContainerItemProxy; containerPortal = 2A37F4A9FDCFA73011CA2CEA; proxyType = 1; remoteGlobalIDString = 8D15AC270486D014006FF6A4; remoteInfo = Moover; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -561,6 +564,10 @@
 		A9F5820B1DCC861F005F3E92 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A9F680A61FD06E0200018371 /* OutputPrefsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OutputPrefsViewController.swift; path = Classes/OutputPrefsViewController.swift; sourceTree = "<group>"; };
 		A9FC6FF51EF2E3280034CCED /* TheTVDBService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TheTVDBService.swift; path = Classes/MetadataImporters/TheTVDBService.swift; sourceTree = "<group>"; };
+		6D42B5F5079E4D4A8985CBCB = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MooverTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FFC6DF07F0B84367B094F52A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParserFixtures.swift; sourceTree = "<group>"; };
+		4C10CC1F45A6419C87AD0B32 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParserTests.swift; sourceTree = "<group>"; };
+		41184865794E45968D53F341 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -579,6 +586,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		75C542FBF01245CEB2E29BAF = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -596,6 +604,7 @@
 			isa = PBXGroup;
 			children = (
 				8D15AC370486D014006FF6A4 /* Moover.app */,
+				6D42B5F5079E4D4A8985CBCB /* MooverTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -603,6 +612,7 @@
 		2A37F4AAFDCFA73011CA2CEA /* MP4Sub */ = {
 			isa = PBXGroup;
 			children = (
+				FF17D6DFFA6142BBBFE5F9F5 /* Tests */,
 				558295D530B712E500305248 /* README.md */,
 				4AFFB6D12DF751110099E229 /* Moover.sdef */,
 				A9B4EE4E1643EBF3009AF6BC /* Moover.entitlements */,
@@ -890,6 +900,7 @@
 			name = MetadataImporters;
 			sourceTree = "<group>";
 		};
+		FF17D6DFFA6142BBBFE5F9F5 /* Tests */ = {isa = PBXGroup; children = (FFC6DF07F0B84367B094F52A, 4C10CC1F45A6419C87AD0B32, 41184865794E45968D53F341,); path = Tests; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -920,6 +931,17 @@
 			productReference = 8D15AC370486D014006FF6A4 /* Moover.app */;
 			productType = "com.apple.product-type.application";
 		};
+		5B3788D1622E49629B41B48A /* MooverTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 16D9386708AC43C08BE3E037;
+			buildPhases = (B59FCC79ACEA46CD97A2EA85, 75C542FBF01245CEB2E29BAF, E65F767D494E4312ACCE7B24,);
+			buildRules = ();
+			dependencies = (606B6EC8AD5B4BEC829AA2F9,);
+			name = MooverTests;
+			productName = MooverTests;
+			productReference = 6D42B5F5079E4D4A8985CBCB;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -929,6 +951,7 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
+                    5B3788D1622E49629B41B48A = { TestTargetID = 8D15AC270486D014006FF6A4; };
 					8D15AC270486D014006FF6A4 = {
 						LastSwiftMigration = 1020;
 						ProvisioningStyle = Automatic;
@@ -971,6 +994,7 @@
 			projectRoot = "";
 			targets = (
 				8D15AC270486D014006FF6A4 /* Moover */,
+				5B3788D1622E49629B41B48A /* MooverTests */,
 			);
 		};
 /* End PBXProject section */
@@ -1049,6 +1073,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E65F767D494E4312ACCE7B24 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -1165,6 +1190,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B59FCC79ACEA46CD97A2EA85 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (079B2534D44A4837AF70D592, EB28BC7AA7B34392A6EECEF6,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1173,6 +1199,7 @@
 			name = MP42Foundation;
 			targetProxy = A925AA8618378DC400BE84D4 /* PBXContainerItemProxy */;
 		};
+		606B6EC8AD5B4BEC829AA2F9 = {isa = PBXTargetDependency; target = 8D15AC270486D014006FF6A4; targetProxy = E03F5D1FAF9E4CCF94376040; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -1915,6 +1942,46 @@
 			};
 			name = Release;
 		};
+		C74FCA0E40D74C7D85863ADB = {isa = XCBuildConfiguration; buildSettings = {
+ BUNDLE_LOADER = "$(TEST_HOST)";
+ ALWAYS_SEARCH_USER_PATHS = NO;
+ HEADER_SEARCH_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";
+ CLANG_ENABLE_MODULES = YES;
+ CONFIGURATION_BUILD_DIR = "$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)";
+ SWIFT_INCLUDE_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";
+ CODE_SIGN_IDENTITY = "-";
+ CODE_SIGN_STYLE = Automatic;
+ GENERATE_INFOPLIST_FILE = YES;
+ MACOSX_DEPLOYMENT_TARGET = 14.0;
+ PRODUCT_BUNDLE_IDENTIFIER = com.atria.MooverTests;
+ PRODUCT_NAME = "$(TARGET_NAME)";
+ SDKROOT = macosx;
+ SWIFT_VERSION = 5.0;
+ SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+ FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(BUILT_PRODUCTS_DIR)",);
+ LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@loader_path/../Frameworks", "@executable_path/../Frameworks",);
+ TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Moover.app/Contents/MacOS/Moover";
+ }; name = Debug; };
+		8AB5772DED2B415DB753E411 = {isa = XCBuildConfiguration; buildSettings = {
+ BUNDLE_LOADER = "$(TEST_HOST)";
+ ALWAYS_SEARCH_USER_PATHS = NO;
+ HEADER_SEARCH_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";
+ CLANG_ENABLE_MODULES = YES;
+ CONFIGURATION_BUILD_DIR = "$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)";
+ SWIFT_INCLUDE_PATHS = "$(SRCROOT)/MP42Foundation/contrib/mp4v2/";
+ CODE_SIGN_IDENTITY = "-";
+ CODE_SIGN_STYLE = Automatic;
+ GENERATE_INFOPLIST_FILE = YES;
+ MACOSX_DEPLOYMENT_TARGET = 14.0;
+ PRODUCT_BUNDLE_IDENTIFIER = com.atria.MooverTests;
+ PRODUCT_NAME = "$(TARGET_NAME)";
+ SDKROOT = macosx;
+ SWIFT_VERSION = 5.0;
+ SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+ FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(BUILT_PRODUCTS_DIR)",);
+ LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@loader_path/../Frameworks", "@executable_path/../Frameworks",);
+ TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Moover.app/Contents/MacOS/Moover";
+ }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1936,6 +2003,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		16D9386708AC43C08BE3E037 = {isa = XCConfigurationList; buildConfigurations = (C74FCA0E40D74C7D85863ADB, 8AB5772DED2B415DB753E411,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */

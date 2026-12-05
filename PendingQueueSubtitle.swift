@@ -85,7 +85,7 @@ struct PendingQueueSubtitle: Codable {
 final class QueueSubtitleImportResource {
     let directory: URL
     let importer: MP42FileImporter
-    let tracks: [MP42SubtitleTrack]
+    var tracks: [MP42SubtitleTrack]
 
     init(subtitle: PendingQueueSubtitle) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("MooverSubtitle-" + UUID().uuidString, isDirectory: true)

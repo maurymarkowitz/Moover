@@ -20,8 +20,9 @@ func automationConsent(bundleIdentifier: String, promptIfNeeded: Bool) -> Privac
         bundleIdentifier.withCString { (identifier) in
             let workspace = NSWorkspace.shared
 
-            // Make sure the target is running, otherwise the consent prompt may not appear.
-            if let applicationURL = workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier).first {
+            // Launch only for interactive consent; unattended checks must not open first-run UI.
+            if promptIfNeeded,
+               let applicationURL = workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier).first {
                 workspace.openApplication(at: applicationURL, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
             }
 
@@ -51,19 +52,20 @@ func automationConsent(bundleIdentifier: String, promptIfNeeded: Bool) -> Privac
     }
 }
 
-func sendToFileExternalApp(fileURL: URL) -> Bool {
-    let filePath = fileURL.path
+func sendToFileExternalApp(fileURL: URL, promptIfNeeded: Bool = true) -> Bool {
+    let filePath = fileURL.path.replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "\"", with: "\\\"")
 
     if #available(macOS 10.15, *) {
         if let script = NSAppleScript(source: """
             tell application "TV" to add (POSIX file "\(filePath)")
             """) {
 
-            let result = automationConsent(bundleIdentifier: "com.apple.TV", promptIfNeeded: true)
+            let result = automationConsent(bundleIdentifier: "com.apple.TV", promptIfNeeded: promptIfNeeded)
             if result == .granted {
                 var error: NSDictionary?
                 script.executeAndReturnError(&error)
-                return error != nil
+                return error == nil
             }
         }
     } else {
@@ -71,11 +73,11 @@ func sendToFileExternalApp(fileURL: URL) -> Bool {
             tell application "iTunes" to add (POSIX file "\(filePath)")
             """) {
 
-            let result = automationConsent(bundleIdentifier: "com.apple.iTunes", promptIfNeeded: true)
+            let result = automationConsent(bundleIdentifier: "com.apple.iTunes", promptIfNeeded: promptIfNeeded)
             if result == .granted {
                 var error: NSDictionary?
                 script.executeAndReturnError(&error)
-                return error != nil
+                return error == nil
             }
         }
     }

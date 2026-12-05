@@ -350,6 +350,19 @@ class SBSaveAsScriptCommand: NSScriptCommand, ScriptCommandDocumentTargeting {
         
         let destinationURL = URL(fileURLWithPath: path)
         let fileName = destinationURL.lastPathComponent
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "A file already exists at the destination."
+            alert.informativeText = "\(fileName)\n\nDo you want to replace it?"
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Overwrite")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                scriptErrorNumber = NSUserCancelledError
+                scriptErrorString = "The existing destination file was not overwritten."
+                return nil
+            }
+        }
         
         // Build options dictionary with 64-bit settings from UI preferences
         var options: [String: Any] = [:]
@@ -369,9 +382,10 @@ class SBSaveAsScriptCommand: NSScriptCommand, ScriptCommandDocumentTargeting {
         // Perform the save operation asynchronously to keep UI responsive
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try mooverDoc.mp4.write(to: destinationURL, options: options)
+                let savedFile = try mooverDoc.saveWorkingFileSafely(to: destinationURL, options: options)
                 
                 DispatchQueue.main.async {
+                    mooverDoc.adoptSavedFile(savedFile)
                     
                     // Optimize if requested in UI save dialog preferences
                     if Prefs.mp4SaveAsOptimize {
@@ -443,7 +457,9 @@ class SBSendToQueueScriptCommand: NSScriptCommand, ScriptCommandDocumentTargetin
         let item = QueueItem(mp4: mooverDoc.mp4, destURL: destinationURL, attributes: options, optimize: Prefs.mp4SaveAsOptimize)
         
         // Add the queue item
-        QueueController.shared.add(item)
+        QueueController.shared.performScriptedInsertion {
+            QueueController.shared.add(item)
+        }
         logger.write(toLog: "Script successfully sent document to queue: \(fileName)")
         
         // Close the document window since it's now in the queue

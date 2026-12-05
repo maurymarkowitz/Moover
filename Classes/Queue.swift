@@ -31,6 +31,28 @@ final class Queue {
     private let logger = Logger.shared
 
     var overwriteConfirmationHandler: ((URL, URL) -> Bool)?
+    var metadataConfirmationHandler: ((URL, String) -> Bool)?
+    var homeVideoConfirmationHandler: ((URL) -> Bool)?
+    private var skippedItems: Set<ObjectIdentifier> = []
+
+    struct RunSummary {
+        var completed: UInt = 0
+        var failed: UInt = 0
+        var skipped: UInt = 0
+        var cancelled: UInt = 0
+        var stopped = false
+        var handoffFailures = 0
+
+        var scriptResult: String {
+            "Completed: \(completed); Failed: \(failed); Skipped: \(skipped); Cancelled: \(cancelled); Stopped: \(stopped ? "yes" : "no"); TV handoff failures: \(handoffFailures)"
+        }
+    }
+
+    private var unattendedInternal = false
+    var isUnattended: Bool { arrayQueue.sync { unattendedInternal } }
+
+    private var runIDInternal: UUID?
+    var runID: UUID? { arrayQueue.sync { runIDInternal } }
 
     enum Status {
         case unknown
@@ -79,6 +101,7 @@ final class Queue {
         case completed
         case failed
         case cancelled
+        case skipped
     }
 
     private func process(_ item: QueueItem) -> ProcessResult {
@@ -89,9 +112,11 @@ final class Queue {
 
             item.status = .working
             item.delegate = self
+            item.unattendedProcessing = isUnattended
 
             defer {
                 item.delegate = nil
+                item.unattendedProcessing = false
                 self.arrayQueue.sync {
                     self.currentItem = nil
                 }
@@ -99,9 +124,13 @@ final class Queue {
 
             self.handleSBStatusWorking(progress: 0, index: self.index(of: item))
             do {
-                try item.process { sourceURL, destinationURL in
+                try item.process(confirmHomeVideo: { sourceURL in
+                    self.confirmHomeVideo(sourceURL: sourceURL)
+                }, confirmMetadata: { sourceURL, explanation in
+                    self.confirmMetadata(sourceURL: sourceURL, explanation: explanation)
+                }, confirmOverwrite: { sourceURL, destinationURL in
                     self.confirmOverwrite(sourceURL: sourceURL, destinationURL: destinationURL)
-                }
+                })
 
                 var cancelled = false
                 self.arrayQueue.sync {
@@ -118,6 +147,20 @@ final class Queue {
                     return .completed
                 }
             } catch {
+                let shouldSkip: Bool
+                if let processError = error as? QueueItem.ProcessError {
+                    switch processError {
+                    case .processingDeclined: shouldSkip = true
+                    case .overwriteDeclined: shouldSkip = isUnattended
+                    default: shouldSkip = false
+                    }
+                } else { shouldSkip = false }
+                if shouldSkip {
+                    item.status = .ready
+                    self.arrayQueue.sync { _ = self.skippedItems.insert(ObjectIdentifier(item)) }
+                    self.handleSBStatusWorking(progress: 0, index: self.index(of: item))
+                    return .skipped
+                }
                 item.recordFailure(error)
                 let overwriteWasDeclined: Bool
                 if let processError = error as? QueueItem.ProcessError,
@@ -146,37 +189,52 @@ final class Queue {
     }
 
     /// Starts the queue.
-    func start() {
+    func start(unattended: Bool = false) {
         var shouldStart = false
         arrayQueue.sync {
+            if self.statusInternal == .working, unattended {
+                self.unattendedInternal = true
+                self.currentItem?.unattendedProcessing = true
+            }
             if self.statusInternal != .working {
+                self.unattendedInternal = unattended
                 shouldStart = true
                 self.statusInternal = .working
                 self.cancelled = false
+                self.runIDInternal = UUID()
+                self.skippedItems.removeAll()
             }
         }
         if shouldStart == false {
             return
         }
 
+        guard let runID else { return }
         workQueue.async {
             self.disableSleep()
 
-            var completed: UInt = 0
-            var failed: UInt = 0
+            var summary = RunSummary()
+            var handoffAttempts = 0
+            var handoffFailures: [URL] = []
 
             while(true) {
                 try? self.saveToDisk()
 
                 if let currentItem = self.firstItemInQueue {
                     let result = self.process(currentItem)
+                    if currentItem.tvHandoffAttempted { handoffAttempts += 1 }
+                    if currentItem.tvHandoffFailed { handoffFailures.append(currentItem.destURL) }
                     if .completed == result {
-                        completed += 1
+                        summary.completed += 1
                         self.logger.write(toLog: currentItem.fileURL.lastPathComponent + " completed")
                     } else if .failed == result {
-                        failed += 1
+                        summary.failed += 1
                         self.logger.write(toLog: currentItem.fileURL.lastPathComponent + " failed")
+                    } else if .skipped == result {
+                        summary.skipped += 1
+                        self.logger.write(toLog: currentItem.fileURL.lastPathComponent + " skipped")
                     } else if .cancelled == result {
+                        summary.cancelled += 1
                         self.logger.write(toLog: currentItem.fileURL.lastPathComponent + " cancelled")
                         break
                     }
@@ -185,10 +243,14 @@ final class Queue {
                 }
             }
             self.enableSleep()
+            var unattendedRun = false
             self.arrayQueue.sync {
+                unattendedRun = self.unattendedInternal
+                summary.stopped = self.cancelled
                 self.statusInternal = .completed
             }
-            self.handleSBStatusCompleted(completed: completed, failed: failed)
+            summary.handoffFailures = handoffFailures.count
+            self.handleSBStatusCompleted(summary: summary, runID: runID, unattended: unattendedRun, handoffAttempts: handoffAttempts, handoffFailures: handoffFailures)
         }
     }
 
@@ -208,6 +270,10 @@ final class Queue {
         }
     }
 
+    var automationState: (status: Status, stopped: Bool) {
+        arrayQueue.sync { (statusInternal, cancelled) }
+    }
+
     var count: Int {
         get {
             return arrayQueue.sync { items.count }
@@ -223,7 +289,8 @@ final class Queue {
     private var firstItemInQueue: QueueItem? {
         get {
             return arrayQueue.sync {
-                let first = items.first(where: { $0.status == .ready })
+                guard !cancelled else { return nil }
+                let first = items.first(where: { $0.status == .ready && !$0.lookupPreparationPending && !skippedItems.contains(ObjectIdentifier($0)) })
                 first?.status = .working
                 return first
             }
@@ -299,7 +366,22 @@ final class Queue {
         }
     }
 
+    private func confirmMetadata(sourceURL: URL, explanation: String) -> Bool {
+        guard !isUnattended else { return false }
+        guard let handler = metadataConfirmationHandler else { return false }
+        if Thread.isMainThread { return handler(sourceURL, explanation) }
+        return DispatchQueue.main.sync { handler(sourceURL, explanation) }
+    }
+
+    private func confirmHomeVideo(sourceURL: URL) -> Bool {
+        guard !isUnattended else { return false }
+        guard let handler = homeVideoConfirmationHandler else { return false }
+        if Thread.isMainThread { return handler(sourceURL) }
+        return DispatchQueue.main.sync { handler(sourceURL) }
+    }
+
     private func confirmOverwrite(sourceURL: URL, destinationURL: URL) -> Bool {
+        guard !isUnattended else { return false }
         guard let handler = overwriteConfirmationHandler else { return false }
         if Thread.isMainThread {
             return handler(sourceURL, destinationURL)
@@ -326,14 +408,19 @@ final class Queue {
 
     /// Processes SBQueueStatusCompleted state information. Current implementation just
     /// sends SBQueueCompletedNotification.
-    private func handleSBStatusCompleted(completed: UInt, failed: UInt) {
-        NotificationCenter.default.post(name: Queue.Completed, object: self, userInfo: ["CompletedCount": completed, "FailedCount": failed])
+    private func handleSBStatusCompleted(summary: RunSummary, runID: UUID, unattended: Bool, handoffAttempts: Int, handoffFailures: [URL]) {
+        NotificationCenter.default.post(name: Queue.Completed, object: self, userInfo: [
+            "CompletedCount": summary.completed, "FailedCount": summary.failed,
+            "SkippedCount": summary.skipped, "CancelledCount": summary.cancelled,
+            "Stopped": summary.stopped, "Unattended": unattended, "RunID": runID, "ScriptResult": summary.scriptResult,
+            "TVHandoffAttempts": handoffAttempts, "TVHandoffFailures": handoffFailures
+        ])
     }
 
     /// Processes SBQueueStatusFailed state information. Current implementation just
     /// sends SBQueueFailedNotification.
     private func handleSBStatusFailed(error: Error) {
-        NotificationCenter.default.post(name: Queue.Failed, object: self, userInfo: ["Error": error])
+        NotificationCenter.default.post(name: Queue.Failed, object: self, userInfo: ["Error": error, "Unattended": isUnattended])
     }
 
     /// Processes SBQueueStatusCancelled state information. Current implementation just

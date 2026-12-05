@@ -7,6 +7,7 @@
 
 import Foundation
 import MP42Foundation
+import ObjectiveC
 
 private extension String {
     func condensingWhitespace() -> String {
@@ -369,6 +370,248 @@ extension MP42AudioTrack {
             return NSLocalizedString("Stereo Audio", comment: "")
         } else {
             return NSLocalizedString("Surround Audio", comment: "")
+        }
+    }
+}
+
+/// Owns imported subtitle sources for exactly as long as the working file needs them.
+/// The archived track references let queue restoration replace temporary imports safely.
+final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
+    static var supportsSecureCoding: Bool { true }
+    var resources: [UUID: QueueSubtitleImportResource] = [:]
+    var managedTracks: [MP42Track] = []
+    var removedOriginals: [MP42Track] = []
+    var removedPositions: [Int] = []
+    var policy: SubtitleSavePolicy?
+    var needsRestoration = false
+    var archivedSelectionIDs: [UUID] = []
+    var archivedTrackCounts: [Int] = []
+
+    override init() { super.init() }
+
+    func encode(with coder: NSCoder) {
+        let ids = resources.keys.sorted { $0.uuidString < $1.uuidString }
+        coder.encode(ids.map(\.uuidString), forKey: "selectionIDs")
+        coder.encode(ids.map { resources[$0]?.tracks.count ?? 0 }, forKey: "trackCounts")
+        coder.encode(ids.flatMap { resources[$0]?.tracks ?? [] }, forKey: "managedTracks")
+        coder.encode(removedOriginals, forKey: "removedOriginals")
+        coder.encode(removedPositions, forKey: "removedPositions")
+    }
+
+    required init?(coder: NSCoder) {
+        managedTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "managedTracks") as? [MP42Track] ?? []
+        removedOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedOriginals") as? [MP42Track] ?? []
+        removedPositions = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "removedPositions") as? [NSNumber])?.map(\.intValue) ?? []
+        archivedSelectionIDs = (coder.decodeObject(of: [NSArray.self, NSString.self], forKey: "selectionIDs") as? [String] ?? []).compactMap(UUID.init(uuidString:))
+        archivedTrackCounts = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "trackCounts") as? [NSNumber] ?? []).map(\.intValue)
+        needsRestoration = true
+        super.init()
+    }
+}
+
+private var queueSubtitleWorkingStateKey: UInt8 = 0
+
+extension MP42File {
+    var queueSubtitleWorkingState: QueueSubtitleWorkingState? {
+        get { objc_getAssociatedObject(self, &queueSubtitleWorkingStateKey) as? QueueSubtitleWorkingState }
+        set { objc_setAssociatedObject(self, &queueSubtitleWorkingStateKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+
+    /// Apply selections to the working model, without writing the media file.
+    /// Repeated calls preserve track edits and never import the same selection twice.
+    func applyQueueSubtitles(_ selections: [PendingQueueSubtitle], policy: SubtitleSavePolicy?) throws {
+        let state = queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
+        if !state.needsRestoration, state.policy == policy,
+           Set(state.resources.keys) == Set(selections.map(\.id)) { return }
+
+        // Validate every new source before changing the model.
+        var imported: [UUID: QueueSubtitleImportResource] = [:]
+        for subtitle in selections where state.resources[subtitle.id] == nil {
+            imported[subtitle.id] = try subtitle.makeImportResource()
+        }
+        queueSubtitleWorkingState = state
+        var restoredPositions: [ObjectIdentifier: Int] = [:]
+        let isRestoring = state.needsRestoration
+        if isRestoring {
+            var offset = 0
+            for (id, count) in zip(state.archivedSelectionIDs, state.archivedTrackCounts) {
+                let end = min(offset + max(0, count), state.managedTracks.count)
+                guard offset <= end else { continue }
+                let archived = Array(state.managedTracks[offset..<end])
+                offset = end
+                guard let resource = imported[id] else { continue }
+                var retained: [MP42SubtitleTrack] = []
+                for (old, replacement) in zip(archived, resource.tracks) {
+                    // Preserve both edits and explicit deletions made in the track editor.
+                    guard let position = tracks.firstIndex(where: { $0 === old }) else { continue }
+                    replacement.name = old.name
+                    replacement.language = old.language
+                    replacement.isEnabled = old.isEnabled
+                    replacement.alternateGroup = old.alternateGroup
+                    replacement.startOffset = old.startOffset
+                    replacement.conversionSettings = old.conversionSettings
+                    replacement.mediaCharacteristicTags = old.mediaCharacteristicTags
+                    retained.append(replacement)
+                    restoredPositions[ObjectIdentifier(replacement)] = position
+                }
+                resource.tracks = retained
+            }
+            removeTracks(state.managedTracks.filter { track in tracks.contains { $0 === track } })
+            state.managedTracks = []
+            state.needsRestoration = false
+        }
+        let wantedIDs = Set(selections.map(\.id))
+        for id in Array(state.resources.keys) where !wantedIDs.contains(id) {
+            if let resource = state.resources.removeValue(forKey: id) {
+                removeTracks(resource.tracks.filter { track in tracks.contains { $0 === track } })
+            }
+        }
+
+        // Restore originals whose removal was deselected. Add copies so MP42's
+        // deletion bookkeeping retains the original track IDs for the eventual save.
+        for index in state.removedOriginals.indices.reversed() {
+            let track = state.removedOriginals[index]
+            if policy?.removes(language: track.language) != true {
+                addTrack(track)
+                if let current = tracks.firstIndex(where: { $0 === track }) {
+                    moveTrack(at: UInt(current), to: UInt(min(state.removedPositions[index], tracks.count - 1)))
+                }
+                state.removedOriginals.remove(at: index)
+                state.removedPositions.remove(at: index)
+            }
+        }
+        let managed = Set(state.resources.values.flatMap(\.tracks).map(ObjectIdentifier.init))
+        let originalsToRemove = tracks.enumerated().filter {
+            $0.element is MP42SubtitleTrack && !managed.contains(ObjectIdentifier($0.element))
+                && policy?.removes(language: $0.element.language) == true
+        }
+        for (position, track) in originalsToRemove {
+            if let backup = track.copy() as? MP42Track {
+                state.removedOriginals.append(backup)
+                state.removedPositions.append(position)
+            }
+        }
+        removeTracks(originalsToRemove.map(\.element))
+
+        if !isRestoring, let policy, state.policy != policy || selections.contains(where: { imported[$0.id] != nil && SubtitleSavePolicy.normalized($0.language) == SubtitleSavePolicy.normalized(policy.mainLanguage) }),
+           let main = selections.first(where: { SubtitleSavePolicy.normalized($0.language) == SubtitleSavePolicy.normalized(policy.mainLanguage) }) {
+            for track in tracks where track is MP42SubtitleTrack { track.isEnabled = false }
+            if let existing = state.resources[main.id]?.tracks.first,
+               tracks.contains(where: { $0 === existing }) { existing.isEnabled = true }
+        }
+        var hasEnabled = tracks.contains { $0 is MP42SubtitleTrack && $0.isEnabled }
+        for subtitle in selections {
+            guard let resource = imported[subtitle.id] else { continue }
+            for track in resource.tracks {
+                let main = policy.map { SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized($0.mainLanguage) } ?? true
+                if !isRestoring { track.isEnabled = !hasEnabled && main }
+                hasEnabled = hasEnabled || track.isEnabled
+                addTrack(track)
+                if let position = restoredPositions[ObjectIdentifier(track)],
+                   let current = tracks.firstIndex(where: { $0 === track }) {
+                    moveTrack(at: UInt(current), to: UInt(min(position, tracks.count - 1)))
+                }
+            }
+            state.resources[subtitle.id] = resource
+        }
+        state.managedTracks = selections.flatMap { state.resources[$0.id]?.tracks ?? [] }
+        state.policy = policy
+    }
+}
+
+/// Writes a separate working copy and commits it only after validation.
+/// The editor's model remains usable when writing or cancellation fails.
+enum ProtectedMediaSave {
+    static func sameFile(_ first: URL, _ second: URL) -> Bool {
+        if first.resolvingSymlinksInPath().standardizedFileURL == second.resolvingSymlinksInPath().standardizedFileURL { return true }
+        guard let a = try? FileManager.default.attributesOfItem(atPath: first.path),
+              let b = try? FileManager.default.attributesOfItem(atPath: second.path) else { return false }
+        guard let firstVolume = a[.systemNumber] as? NSNumber,
+              let secondVolume = b[.systemNumber] as? NSNumber,
+              let firstID = a[.systemFileNumber] as? NSNumber,
+              let secondID = b[.systemFileNumber] as? NSNumber else { return false }
+        return firstVolume == secondVolume && firstID == secondID
+    }
+
+    private static func fingerprint(_ url: URL) throws -> NSDictionary? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else {
+            throw CocoaError(.fileWriteUnsupportedScheme)
+        }
+        return attributes.filter { [.systemNumber, .systemFileNumber, .size, .modificationDate].contains($0.key) } as NSDictionary
+    }
+
+    static func save(_ file: MP42File, to requestedURL: URL, options: [String: Any],
+                     isCancelled: @escaping () -> Bool = { false },
+                     confirmOverwrite: (() -> Bool)? = nil) throws -> MP42File {
+        let manager = FileManager.default
+        let destination = requestedURL.resolvingSymlinksInPath().standardizedFileURL
+        let original = try fingerprint(destination)
+        if original != nil, let confirmOverwrite, !confirmOverwrite() {
+            throw QueueItem.ProcessError.overwriteDeclined
+        }
+        if isCancelled() { throw CocoaError(.userCancelled) }
+        // In-place edits also need room for a full staged copy now.
+        if let capacity = try? destination.deletingLastPathComponent()
+            .resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+           file.dataSize > capacity {
+            throw QueueItem.ProcessError.outOfDiskSpace
+        }
+        let directory = destination.deletingLastPathComponent()
+            .appendingPathComponent(".Moover-save-" + UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: directory) }
+        let stagedURL = directory.appendingPathComponent(destination.lastPathComponent)
+
+        // Archive a copy so framework writes cannot mutate the editor's track state or URL.
+        func archivedCopy() throws -> MP42File {
+            let data = try NSKeyedArchiver.archivedData(withRootObject: file, requiringSecureCoding: true)
+            guard let copy = try NSKeyedUnarchiver.unarchivedObject(ofClass: MP42File.self, from: data) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return copy
+        }
+        var working = try archivedCopy()
+        // The framework's sandbox encoder can clear an already cached file bookmark.
+        // Re-encoding regenerates it; never write a represented file without its source URL.
+        if file.hasFileRepresentation && working.url == nil { working = try archivedCopy() }
+        guard !file.hasFileRepresentation || working.url != nil else { throw CocoaError(.fileReadUnknown) }
+        working.progressHandler = { [weak working] progress in
+            file.progressHandler?(progress)
+            if isCancelled() { working?.cancel() }
+        }
+        defer { working.progressHandler = nil }
+        try working.write(to: stagedURL, options: options)
+        if isCancelled() { throw CocoaError(.userCancelled) }
+        let validated = try MP42File(url: stagedURL)
+        guard validated.tracks.count >= file.tracks.count else { throw CocoaError(.fileWriteUnknown) }
+        // Never replace a file that appeared or changed while the lengthy media write ran.
+        let current = try fingerprint(destination)
+        guard current == original else { throw CocoaError(.fileWriteFileExists) }
+        if isCancelled() { throw CocoaError(.userCancelled) }
+        let backupName = ".Moover-backup-" + UUID().uuidString + "." + destination.pathExtension
+        let backupURL = destination.deletingLastPathComponent().appendingPathComponent(backupName)
+        do {
+            if original != nil {
+                _ = try manager.replaceItemAt(destination, withItemAt: stagedURL,
+                    backupItemName: backupName, options: .withoutDeletingBackupItem)
+            } else {
+                try manager.moveItem(at: stagedURL, to: destination)
+            }
+            // A fresh URL avoids retaining the old destination's cached file reference.
+            let saved = try MP42File(url: URL(fileURLWithPath: requestedURL.path))
+            if original != nil { try? manager.removeItem(at: backupURL) }
+            return saved
+        } catch {
+            // Never clean up the recovery copy if replacement or reopening failed.
+            if manager.fileExists(atPath: backupURL.path) {
+                let originalError = error as NSError
+                var info = originalError.userInfo
+                info[NSLocalizedRecoverySuggestionErrorKey] = "The original file is preserved at \(backupURL.path)."
+                throw NSError(domain: originalError.domain, code: originalError.code, userInfo: info)
+            }
+            throw error
         }
     }
 }

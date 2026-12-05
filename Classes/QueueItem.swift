@@ -302,6 +302,34 @@ enum ChapterLookupOutcome: String {
     private var existingSubtitleLanguagesInternal: [String] = []
     var existingSubtitleLanguages: [String] { queue.sync { existingSubtitleLanguagesInternal } }
 
+    private var lookupPreparationPendingInternal = false
+    var lookupPreparationPending: Bool {
+        get { queue.sync { lookupPreparationPendingInternal } }
+        set { queue.sync { lookupPreparationPendingInternal = newValue } }
+    }
+    private var metadataLookupFinishedInternal = false
+    var metadataLookupFinished: Bool {
+        get { queue.sync { metadataLookupFinishedInternal } }
+        set { queue.sync { metadataLookupFinishedInternal = newValue } }
+    }
+
+    var needsChapterLookupPreparation: Bool {
+        let chapterActions = actions.filter { $0 is QueueOnlineChapterNamesAction }
+        return !chapterActions.isEmpty && (mp4File == nil || queue.sync {
+            chapterActions.contains { !completedPreActionIDs.contains(ObjectIdentifier($0)) }
+        })
+    }
+
+    func prepareChapterLookups() throws {
+        try prepare(runActions: false)
+        for action in actions where action is QueueOnlineChapterNamesAction {
+            let identity = ObjectIdentifier(action)
+            guard !queue.sync(execute: { completedPreActionIDs.contains(identity) }) else { continue }
+            _ = action.runAction(self)
+            _ = queue.sync { completedPreActionIDs.insert(identity) }
+        }
+    }
+
     private var pendingSubtitlesInternal: [PendingQueueSubtitle] = []
     private var subtitleSavePolicyInternal: SubtitleSavePolicy?
 
@@ -337,6 +365,7 @@ enum ChapterLookupOutcome: String {
     let subtitleLookup = QueueSubtitleLookup()
     var embeddedSubtitleQuery: SubtitleLookupQuery?
     private var parsedMetadataResults: [ParsedMediaMetadata] = []
+    private var fetchedEpisodeTitles: [Int: String] = [:]
     private(set) var selectedMetadataResultIndex: Int?
     private(set) var isEditingMediaName = false
     private var metadataWasManuallyEdited = false
@@ -357,6 +386,13 @@ enum ChapterLookupOutcome: String {
     private var remoteMetadataValidation: RemoteMetadataValidation?
     private let fetchedMetadataForEditorLock = NSLock()
     private var fetchedMetadataForEditor: MP42Metadata?
+    private var fetchedMetadataForProcessing: MP42Metadata?
+
+    var metadataLookupResultForProcessing: MP42Metadata? {
+        fetchedMetadataForEditorLock.lock()
+        defer { fetchedMetadataForEditorLock.unlock() }
+        return fetchedMetadataForProcessing
+    }
 
     private static let formatAttributeKey = "MooverQueueItemFormat"
     private static let yearAttributeKey = "MooverQueueItemYear"
@@ -541,6 +577,25 @@ enum ChapterLookupOutcome: String {
             tvdbID ?? parsedMetadataResults[selectedMetadataResultIndex].tvdbID
     }
 
+    /// Presentation only: lookup titles and candidate identity remain unchanged.
+    func metadataCandidateDisplayTitle(at index: Int) -> String {
+        guard let candidate = parsedMetadataResult(at: index) else { return "" }
+        let series = candidate.title ?? ""
+        guard candidate.mediaType == .tv, let episode = fetchedEpisodeTitles[index],
+              episode.localizedCaseInsensitiveCompare(series) != .orderedSame else { return series }
+        return series + " — " + episode
+    }
+
+    func setFetchedEpisodeTitle(_ title: String?, for candidate: ParsedMediaMetadata) {
+        guard let index = parsedMetadataResults.firstIndex(of: candidate) else { return }
+        let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        fetchedEpisodeTitles[index] = candidate.mediaType == .tv && title?.isEmpty == false ? title : nil
+    }
+
+    func clearFetchedEpisodeTitles(for candidates: [ParsedMediaMetadata]) {
+        for candidate in candidates { setFetchedEpisodeTitle(nil, for: candidate) }
+    }
+
     func parsedMetadataResult(at index: Int) -> ParsedMediaMetadata? {
         guard parsedMetadataResults.indices.contains(index) else { return nil }
         return parsedMetadataResults[index]
@@ -555,6 +610,7 @@ enum ChapterLookupOutcome: String {
             return false
         }
 
+        fetchedEpisodeTitles.removeAll()
         parsedMetadataResults = results
 
         guard !metadataWasManuallyEdited else { return false }
@@ -646,6 +702,7 @@ enum ChapterLookupOutcome: String {
     }
 
     private func updateManualMetadataResult(year: Int?, season: Int?, episode: Int?) {
+        fetchedEpisodeTitles.removeAll()
         let mediaType: ParsedMediaMetadata.MediaType
         switch format {
         case .tv: mediaType = .tv
@@ -730,12 +787,12 @@ enum ChapterLookupOutcome: String {
             if usesAVFoundationFallback {
                 return "The \(input) file needs minor changes and will be rewritten with AVFoundation as \(output)."
             }
-            return "The \(input) container will be changed to \(output)."
+            return "The \(input) file will be converted to \(output)."
         case .minorIssues:
             if usesAVFoundationFallback {
                 return "The \(input) file needs a full rewrite with AVFoundation as \(output)."
             }
-            return "The \(input) container will be converted to \(output)."
+            return "The \(input) file will be converted to \(output)."
         case .blocked:
             return "The \(input) container could not be read or converted."
         case .notApplicable, .unknown:
@@ -779,7 +836,7 @@ enum ChapterLookupOutcome: String {
         case "mp4", "m4v": containerName = "MPEG-4"
         case "m4a", "m4b", "m4r": containerName = "MPEG-4 Audio"
         case "mov": containerName = "QuickTime"
-        case "mkv": containerName = "Matroska"
+        case "mkv": containerName = "MKV (Matroska)"
         case "avi": containerName = "AVI"
         case "webm": containerName = "WebM"
         case "ts", "m2ts": containerName = "MPEG Transport Stream"
@@ -1014,7 +1071,7 @@ enum ChapterLookupOutcome: String {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: "The \(inputDescription) audio format cannot be converted.")
         }
         guard plans.contains(where: \.requiresConversion) else {
-            return AudioFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) audio is ready; no conversion is needed.")
+            return AudioFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) audio: no conversion is needed.")
         }
 
         // Audio codec changes require encoding samples and rewriting the output.
@@ -1121,7 +1178,7 @@ enum ChapterLookupOutcome: String {
         let existing = existingMetadataAnalysis()
         let presence = existing.hasAnyDetails
             ? (actions.contains { $0 is QueueClearExistingMetadataAction }
-                ? "Existing metadata will be cleared." : "Metadata is already present in the file.")
+                ? "Metadata is in the file, but will be erased." : "Metadata is already present in the file.")
             : "No metadata is present in the file."
         return presence + " " + (validation?.detailsTooltip ?? "Double click to edit.")
     }
@@ -1178,6 +1235,7 @@ enum ChapterLookupOutcome: String {
     func cacheFetchedMetadataForEditor(_ metadata: MP42Metadata?) {
         fetchedMetadataForEditorLock.lock()
         fetchedMetadataForEditor = metadata
+        fetchedMetadataForProcessing = metadata
         fetchedMetadataForEditorLock.unlock()
     }
 
@@ -1197,6 +1255,7 @@ enum ChapterLookupOutcome: String {
         queue.sync {
             fileReadinessIndicatorsPending = true
             metadataReadinessIndicatorsPending = true
+            lookupPreparationPendingInternal = true
         }
     }
 
@@ -1380,7 +1439,7 @@ enum ChapterLookupOutcome: String {
                 reason = .sourceUnavailable
             case .outOfDiskSpace:
                 reason = .insufficientSpace
-            case .optimizationFailure:
+            case .optimizationFailure, .processingDeclined:
                 reason = .other
             }
         } else if (nsError.domain == "MP42Error" && nsError.code == 100
@@ -1454,6 +1513,7 @@ enum ChapterLookupOutcome: String {
         case outOfDiskSpace
         case optimizationFailure
         case overwriteDeclined
+        case processingDeclined
     }
 
     private func checkDiskSpace(at url: URL) -> Int {
@@ -1546,6 +1606,7 @@ enum ChapterLookupOutcome: String {
                 _ = queue.sync { completedPreActionIDs.insert(actionID) }
             }
         }
+        try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
     }
 
     private func saveDebugMetadataSummary(_ metadata: MP42Metadata) -> String {
@@ -1573,8 +1634,14 @@ enum ChapterLookupOutcome: String {
         }.joined(separator: "\n")
     }
 
-    func process(confirmOverwrite: (URL, URL) -> Bool) throws {
+    var unattendedProcessing = false
+    private(set) var tvHandoffAttempted = false
+    private(set) var tvHandoffFailed = false
 
+    func process(confirmHomeVideo: ((URL) -> Bool)? = nil, confirmMetadata: ((URL, String) -> Bool)? = nil, confirmOverwrite: @escaping (URL, URL) -> Bool) throws {
+
+        tvHandoffAttempted = false
+        tvHandoffFailed = false
         guard let filePathURL = (fileURL as NSURL?)?.filePathURL else { return }
 
         defer {
@@ -1591,31 +1658,30 @@ enum ChapterLookupOutcome: String {
 
         guard let mp4 = mp4File else { return }
 
-        // Imported only for the save, so editor previews and retries cannot add duplicates.
-        let selectedSubtitles = pendingSubtitles
-        let policy = subtitleSavePolicy
-        let subtitleResources = try selectedSubtitles.map { try $0.makeImportResource() }
-        defer { withExtendedLifetime(subtitleResources) {} }
-        if let policy {
-            let removed = mp4.tracks.filter { $0 is MP42SubtitleTrack && policy.removes(language: $0.language) }
-            mp4.removeTracks(removed)
-        }
-        if let policy, !policy.mainLanguage.isEmpty,
-           selectedSubtitles.contains(where: { SubtitleSavePolicy.normalized($0.language) == SubtitleSavePolicy.normalized(policy.mainLanguage) }) {
-            // The chosen main language is the default; additional languages remain available.
-            for track in mp4.tracks where track is MP42SubtitleTrack { track.isEnabled = false }
-        }
-        let hasEnabledSubtitle = mp4.tracks.contains { $0 is MP42SubtitleTrack && $0.isEnabled }
-        var enabledNewSubtitle = false
-        for (subtitle, resource) in zip(selectedSubtitles, subtitleResources) {
-            for track in resource.tracks {
-                let isMain = policy.map { SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized($0.mainLanguage) } ?? true
-                track.isEnabled = !hasEnabledSubtitle && !enabledNewSubtitle && isMain
-                enabledNewSubtitle = enabledNewSubtitle || track.isEnabled
-                mp4.addTrack(track)
+        let kind = mp4.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind).first?.numberValue?.intValue
+        let isHomeVideo = mp4.tracks.contains(where: { $0 is MP42VideoTrack }) && (kind == nil || kind == 0)
+        remoteMetadataValidationLock.lock()
+        let validation = remoteMetadataValidation
+        remoteMetadataValidationLock.unlock()
+        if let validation, validation.detailsReadiness == .blocked {
+            var explanation = validation.detailsTooltip.replacingOccurrences(of: "Double click to edit.", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if isHomeVideo {
+                explanation += "\n\nThis file will be saved as Home Video and, if enabled, sent to the TV app as Home Video."
             }
-            print("[Moover Subtitle Debug] Adding selected subtitle on save: \(subtitle.title)")
+            guard confirmMetadata?(fileURL, explanation) == true else { throw ProcessError.processingDeclined }
+        } else if isHomeVideo {
+            guard confirmHomeVideo?(fileURL) == true else { throw ProcessError.processingDeclined }
         }
+        if isHomeVideo {
+            if kind == nil {
+                mp4.metadata.addItem(MP42MetadataItem(identifier: MP42MetadataKeyMediaKind,
+                    value: NSNumber(value: 0), dataType: .integer, extendedLanguageTag: nil))
+            }
+        }
+
+        // Subtitle tracks are already part of the editor's working model.
+        let selectedSubtitles = pendingSubtitles
 
         #if SB_SANDBOX
         // A pre-action may change destURL, so acquire access for the final path.
@@ -1650,25 +1716,12 @@ enum ChapterLookupOutcome: String {
 
             let sourceURL = filePathURL.standardizedFileURL
             let destinationURL = destURL.standardizedFileURL
-            if sourceURL != destinationURL,
-               FileManager.default.fileExists(atPath: destinationURL.path),
-               !confirmOverwrite(sourceURL, destinationURL) {
-                throw ProcessError.overwriteDeclined
-            }
-
-            switch ContainerFormatPolicy.saveOperation(
-                sourceURL: filePathURL,
-                destinationURL: destURL,
-                hasFileRepresentation: mp4.hasFileRepresentation
-            ) {
-            case .updateInPlace:
-                // We have an existing mp4 file, update it
-                try mp4.update(options: attributes)
-            case .copyAndUpdate, .importAndWrite:
-                // Write the new file to disk
-                try mp4.write(to: destURL, options: attributes)
-            }
-            if sourceURL == destinationURL {
+            mp4File = try ProtectedMediaSave.save(mp4, to: destURL, options: attributes,
+                isCancelled: { self.cancelled }, confirmOverwrite: {
+                    ProtectedMediaSave.sameFile(sourceURL, destinationURL) || confirmOverwrite(sourceURL, destinationURL)
+                })
+            mp4File?.progressHandler = mp4.progressHandler
+            if ProtectedMediaSave.sameFile(sourceURL, destinationURL) {
                 // The source now contains these tracks; do not add or clear them again on retry.
                 let savedIDs = Set(selectedSubtitles.map(\.id))
                 queue.sync {
@@ -1688,6 +1741,10 @@ enum ChapterLookupOutcome: String {
                 localizedWorkingDescription = action.localizedDescription
                 delegate?.updateProgress(0)
                 let result = action.runAction(self)
+                if action is QueueSendToiTunesAction {
+                    tvHandoffAttempted = true
+                    tvHandoffFailed = tvHandoffFailed || !result
+                }
                 if result == false, let _ = action as? QueueOptimizeAction {
                     throw ProcessError.optimizationFailure
                 }
@@ -1719,8 +1776,8 @@ enum ChapterLookupOutcome: String {
 
     override var objectSpecifier: NSScriptObjectSpecifier? {
         get {
-            let appDescription = NSApp.classDescription
-            return NSUniqueIDSpecifier(containerClassDescription: appDescription as! NSScriptClassDescription, containerSpecifier: nil, key: "items", uniqueID: uniqueID)
+            guard let appDescription = NSApp.classDescription as? NSScriptClassDescription else { return nil }
+            return NSUniqueIDSpecifier(containerClassDescription: appDescription, containerSpecifier: nil, key: "queueItems", uniqueID: uniqueID)
         }
     }
 
@@ -1739,6 +1796,7 @@ enum ChapterLookupOutcome: String {
         }
         aCoder.encode(uniqueID, forKey: "SBQueueItemID")
         aCoder.encode(mp4File, forKey: "SBQueueItemMp4File")
+        aCoder.encode(mp4File?.queueSubtitleWorkingState, forKey: "MooverSubtitleWorkingState")
 
         #if SB_SANDBOX
 
@@ -1786,6 +1844,9 @@ enum ChapterLookupOutcome: String {
         }
         statusInternal = QueueItem.Status(rawValue: Int(aDecoder.decodeInt32(forKey: "SBQueueItemStatus"))) ?? .failed
         mp4File = aDecoder.decodeObject(of: [MP42File.classForCoder()], forKey: "SBQueueItemMp4File") as? MP42File
+        if aDecoder.containsValue(forKey: "MooverSubtitleWorkingState") {
+            mp4File?.queueSubtitleWorkingState = aDecoder.decodeObject(of: QueueSubtitleWorkingState.self, forKey: "MooverSubtitleWorkingState")
+        }
         uniqueID = aDecoder.decodeObject(of: [NSString.classForCoder()], forKey: "SBQueueItemID") as? String ?? UUID().uuidString
         attributes = aDecoder.decodeObject(of: [NSDictionary.classForCoder(), NSString.classForCoder(), NSNumber.classForCoder()], forKey: "SBQueueItemAttributes") as? [String : Any] ?? [:]
 
@@ -1854,6 +1915,8 @@ extension QueueItem.ProcessError: LocalizedError {
             return NSLocalizedString("Not enough disk space.", comment: "QueueItem Error")
         case .optimizationFailure:
             return NSLocalizedString("The file couldn't be optimized.", comment: "QueueItem Error")
+        case .processingDeclined:
+            return "Skipped processing this file."
         case .overwriteDeclined:
             return NSLocalizedString("The existing destination file was not overwritten.", comment: "QueueItem Error")
         }
@@ -1869,6 +1932,8 @@ extension QueueItem.ProcessError: LocalizedError {
             return NSLocalizedString("Please free some space on the destination disk.", comment: "QueueItem Error")
         case .optimizationFailure:
             return NSLocalizedString("An error occurred while optimizing the file.", comment: "QueueItem Error")
+        case .processingDeclined:
+            return "Review the metadata, or retry and confirm processing."
         case .overwriteDeclined:
             return NSLocalizedString("Choose a different destination or retry the item to overwrite it.", comment: "QueueItem Error")
         }
@@ -1876,7 +1941,7 @@ extension QueueItem.ProcessError: LocalizedError {
 }
 
 /// Snapshot with the queue item, so later preference changes cannot alter a queued save.
-struct SubtitleSavePolicy: Codable {
+struct SubtitleSavePolicy: Codable, Equatable {
     var mainLanguage: String
     var languages: [String]
     var removeAll: Bool

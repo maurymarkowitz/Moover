@@ -154,6 +154,10 @@ struct QueueSubtitleSettings {
         }
     }
 
+    var needsMetadataIdentifiers: Bool {
+        enabled && !selectedLanguages.isEmpty && provider == .wyzie && !wyzieKey.isEmpty
+    }
+
     var savePolicy: SubtitleSavePolicy {
         SubtitleSavePolicy(mainLanguage: language, languages: selectedLanguages,
             removeAll: enabled && removeAllSubtitles,

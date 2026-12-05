@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return PrefsWindowController()
     }()
 
+    // The hosted parser suite must not restore/save the user's queue or start lookups.
+    private var isParserRegressionRun: Bool {
+        ProcessInfo.processInfo.environment["MOOVER_PARSER_REGRESSION"] == "1"
+    }
+
     private let logger = Logger.shared
 
     @MainActor private lazy var activityWindowController: ActivityWindowController = {
@@ -193,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        if isParserRegressionRun { return }
         Prefs.register()
         MetadataPrefs.register()
 
@@ -220,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isParserRegressionRun { return .terminateNow }
         let state = QueueController.shared.status
 
         if state == .working {
@@ -238,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if isParserRegressionRun { return }
         do {
             try PresetManager.shared.save()
             try QueueController.shared.saveToDisk()
@@ -248,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        if isParserRegressionRun { return false }
         if Prefs.showOpenPanelAtLaunch {
             documentController.openDocument(self)
         }
@@ -259,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if isParserRegressionRun { return false }
         let action = menuItem.action
 
         if action == #selector(toggleStartStop(_:)) {
@@ -323,11 +333,11 @@ extension AppDelegate {
         return queue.items(at: indexes)
     }
 
-    @MainActor @objc(insertObject:inItemsAtIndex:) func insert(object: QueueItem, inItemsAtIndex index: UInt) {
+    @MainActor @objc(insertObject:inQueueItemsAtIndex:) func insert(object: QueueItem, inQueueItemsAtIndex index: UInt) {
         QueueController.shared.insert(items: [object], at: IndexSet(integer: IndexSet.Element(index)))
     }
 
-    @MainActor @objc(removeObjectFromItemsAtIndex:) func removeObjectFromItemsAtIndex(_ index: UInt) {
+    @MainActor @objc(removeObjectFromQueueItemsAtIndex:) func removeObjectFromQueueItemsAtIndex(_ index: UInt) {
         QueueController.shared.remove(at: IndexSet(integer: IndexSet.Element(index)))
     }
 

@@ -81,8 +81,8 @@
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="containerColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="container-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="C">
+                                        <tableColumn identifier="containerColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="container-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Con">
                                                 <font key="font" metaFont="smallSystem"/>
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -91,14 +91,14 @@
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="containerColumn" id="container-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="videoColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="video-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="V"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="videoColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="video-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Vid"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="video-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="videoColumn" id="video-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="audioColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="audio-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="A"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="audioColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="audio-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Aud"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="audio-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="audioColumn" id="audio-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
@@ -198,26 +198,26 @@
                                                 </tableCellView>
                                             </prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="detailsReadinessColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="details-readiness-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="D"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="detailsReadinessColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="details-readiness-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Info"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="details-readiness-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="detailsReadinessColumn" id="details-readiness-cell"><rect key="frame" x="785" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="artworkReadinessColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="artwork-readiness-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="A"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="artworkReadinessColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="artwork-readiness-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Art"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="artwork-readiness-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="artworkReadinessColumn" id="artwork-readiness-cell"><rect key="frame" x="812" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="textColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="text-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="S"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="textColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="text-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Sub"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="text-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="textColumn" id="text-cell"><rect key="frame" x="1" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
-                                        <tableColumn identifier="chapterLookupStatusColumn" editable="NO" width="22" minWidth="22" maxWidth="22" id="chapter-lookup-status-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="C"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
+                                        <tableColumn identifier="chapterLookupStatusColumn" editable="NO" width="34" minWidth="34" maxWidth="34" id="chapter-lookup-status-column">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="clipping" borderStyle="border" alignment="center" title="Cha"><font key="font" metaFont="smallSystem"/><color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/><color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/></tableHeaderCell>
                                             <textFieldCell key="dataCell" selectable="NO" editable="NO" alignment="center" id="chapter-lookup-status-data-cell"/>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="NO"/>
                                             <prototypeCellViews><tableCellView identifier="chapterLookupStatusColumn" id="chapter-lookup-status-cell"><rect key="frame" x="839" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>

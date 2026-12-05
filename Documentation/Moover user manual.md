@@ -107,6 +107,10 @@ Hover over the **C**, **V**, **A**, **S**, **D**, and artwork **A** indicators t
 
 A red indicator calls for review before processing. The tooltip explains whether the file could not be read, a track needs an unsupported conversion, or an online lookup failed or disagreed with the selected title or episode.
 
+## AppleScript automation
+
+Use the queue commands for unattended processing. See the [AppleScript guide](AppleScript.md) for examples, status values, completion counts, and the separate document-editing commands.
+
 ## Resources
 
 Images used in this manual belong in the `Resources` folder beside this document. Use descriptive filenames and refer to them with relative Markdown paths, for example:

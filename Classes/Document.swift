@@ -80,6 +80,17 @@ final class Document: NSDocument {
         updateChangeCount(.changeCleared)
     }
 
+    func saveWorkingFileSafely(to url: URL, options: [String: Any]) throws -> MP42File {
+        defer { cancelled = false }
+        return try ProtectedMediaSave.save(mp4, to: url, options: options, isCancelled: { self.cancelled })
+    }
+
+    func adoptSavedFile(_ file: MP42File) {
+        mp4 = file
+        mp4.undo = undoManager
+        undoManager?.removeAllActions()
+    }
+
     // MARK: Save
 
     override nonisolated class var autosavesInPlace: Bool { return false }
@@ -126,7 +137,7 @@ final class Document: NSDocument {
                 completionHandler(error);
             } else {
                 do {
-                    let reloadedFile = try MP42File(url: url)
+                    let reloadedFile = try MP42File(url: URL(fileURLWithPath: url.path))
                     self.mp4 = reloadedFile
                     self.mp4.undo = self.undoManager
                     self.undoManager?.removeAllActions()
@@ -198,13 +209,14 @@ final class Document: NSDocument {
             allowSleep()
             optimize = false
             options = [:]
+            cancelled = false
         }
 
         switch saveOperation {
         case .saveOperation:
-            try mp4.update(options: options)
+            mp4 = try ProtectedMediaSave.save(mp4, to: url, options: options, isCancelled: { self.cancelled })
         case .saveAsOperation:
-            try mp4.write(to: url, options: options)
+            mp4 = try ProtectedMediaSave.save(mp4, to: url, options: options, isCancelled: { self.cancelled })
         default:
             fatalError("Unsupported save operation")
         }

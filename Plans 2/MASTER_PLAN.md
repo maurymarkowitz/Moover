@@ -17,16 +17,23 @@ The track editor remains available for detailed work such as adding subtitles or
 
 ## Filename parsing and output naming
 
-**Goal:** Improve how Moover extracts a media identity from noisy filenames and turns confirmed metadata into a useful output filename. The `ParseVideoFilename` experiments on the Desktop are a starting point for the expanded parser.
+**Goal:** Improve how Moover extracts a media identity from noisy filenames and turns confirmed metadata into a useful output filename. The original Desktop experiments have been superseded by the Swift parser and GuessIt comparison/porting work.
+
+**Review (2026-12-04):** Reconciled against the active parser coordinator, Swift parsers, context collection, output-name action, and comparison artifacts. Checked items describe existing capability, not a claim that every GuessIt rule or ambiguous filename is solved.
 
 - [x] Trace the current anime-specific and bundled Perl filename parsing paths and their use in metadata search.
 - [x] Isolate filename interpretation into a dedicated parser component, separate from metadata lookup and file handling.
-- [ ] Compare the existing Perl parser with the `ParseVideoFilename` experiments and decide which result fields to retain, including title, year, season, episode, episode title, and useful release details.
-- [ ] Expand filename normalization and parsing to handle common noise, alternate episode notations, folders, and poor or misleading names.
-- [ ] Use parent folder names and other available file context as additional candidates when the basename is incomplete.
-- [ ] Return structured candidates and an indication of ambiguity rather than silently treating a weak parse as confirmed.
-- [ ] Build suggested output filenames from confirmed metadata, with consistent title, year, and TV episode formatting.
-- [ ] Add representative parser fixtures, including ambiguous names such as the 4K77 Star Wars releases.
+- [x] Compare parser behavior and retain structured identity/release fields. The comparison tools/reports and GuessIt port plan supersede the original experiment comparison. `ParsedMediaMetadata` retains title, year, season, episode, episode title, collector/confidence, and optional release properties. The bundled Perl implementations are deprecated in the active lookup path.
+- [x] Expand filename normalization and parsing for common noise, alternate episode notations, paths, and misleading names. The active coordinator uses RulesBasedFilenameParser and SublerRegexParser; further upstream parity work remains in the GuessIt port plan.
+- [x] Use parent folder names and available file context. RulesBasedFilenameParser derives series/movie titles and seasons from directory components; optional Apple Intelligence adds parent folder, sibling media filenames, and nearby text-document evidence when local identification is not confident.
+- [x] Return structured ranked candidates with high/medium/low confidence and source provenance. Filename-echo results are downgraded; lookup mismatches are separately reviewed/skipped before queue writing. Deferred caveat: confidence is not a persisted explicit confirmation, and weak parses with no eligible lookup candidate can still finish without `needsReview`.
+- [ ] Complete the expanded output filename formatting workflow in `Plans/Output Filename Formatting Plan.md`.
+  - Existing baseline: MP42File.formattedFileName uses separate movie/TV metadata-token formats; QueueSetOutputFilenameAction applies the formatted basename before writing and preserves the output extension. Defaults use movie Name or TV Show plus season/episode.
+  - Remaining: the planned structured filename-part inputs, technical/release details, configurable episode-number styles, explicit missing-title/confirmation rules, omission of empty optional groups/separators, and representative previews. These should not be treated as completed just because basic naming exists.
+- [x] Add an initial maintained parser regression suite in `Tests`, using Swift Testing against actual local parsers and ranking without network/AI calls. Includes ambiguous 4K77 releases, folder context, numbered/Unicode titles, and alternate episode notation.
+  - Verified 18 cases: 14 passed and four explicit known-issue cases (two 4K77 names, Leonard Part 6 truncation, and generic TV-folder title substitution). Those parser defects remain open; known-issue annotations are not fixes. Tests/README.md documents running/extending the suite.
+
+**Next actionable work:** Use the initial regression suite to protect subsequent parser fixes and output-naming changes; expand coverage as defects are found. Keep full GuessIt parity work tracked in its dedicated plan.
 
 **Acceptance:** Filename parsing is independently maintainable, retains useful evidence from varied naming styles, and does not turn an uncertain guess into confirmed metadata or a misleading output name.
 
@@ -50,6 +57,9 @@ The track editor remains available for detailed work such as adding subtitles or
 - [x] Ensure repeated opens add items to the same queue rather than creating one editor per file.
 - [x] Keep an explicit way to open a queued item in the detailed track editor.
 - [ ] Preserve a queued item when it is opened with **Edit**; cancelling or closing the editor without applying changes should return to the queue with the item and its settings unchanged.
+  - Current behavior: closing the full editor without saving retains the queue item and restores its status; successful editor save removes it from the queue.
+  - Deferred caveat: the metadata popup and full track editor share the queue item's working `MP42File` (completed items open the saved output separately). Full Edit runs pre-actions that can change the destination filename; closing without saving clears the working file and can discard previously staged metadata edits. Keeping the item works, but restoring its complete pre-Edit state still needs review.
+  - Decision: record this limitation and move on; do not block subsequent work on editor-state isolation.
 - [x] Review queue behavior for duplicate files, files already being processed, and unsupported inputs.
 - [x] Update the relevant menus and labels so the default workflow is clear.
 
@@ -57,33 +67,37 @@ The track editor remains available for detailed work such as adding subtitles or
 
 ### Stage 2 — Make queue metadata status visible
 
+**Status:** Complete for now, as reviewed with the user.
+
 **Goal:** Let the user quickly see what is known, what is missing, and what needs review for each queued file.
 
-- [ ] Add queue columns or an equivalent compact display for:
-  - [ ] Media type: TV show, Movie, Home Video, and any other supported media types.
-  - [ ] Season and episode numbers for TV episodes.
-  - [ ] Artwork status.
-  - [ ] Identification or metadata review status, including uncertainty.
-- [ ] Define and implement the readiness rules that drive the queue name color: green for ready, yellow for minor issues, and red when conversion cannot proceed.
-- [ ] Make missing values easy to distinguish from values that are present.
-- [ ] Keep secondary fields such as show, movie, and episode descriptions available without letting them crowd the primary queue view.
-- [ ] Define how long titles and missing values appear at narrow window sizes.
-- [ ] Allow the user to inspect or edit metadata from the queue without requiring a track-editor window for routine corrections.
+- [x] Add queue columns or an equivalent compact display for:
+  - [x] Media type: TV show, Movie, Home Video, and any other supported media types.
+  - [x] Season and episode numbers for TV episodes.
+  - [x] Artwork status.
+  - [x] Identification or metadata review status, including uncertainty.
+- [x] Define and implement the readiness rules that drive the queue name color: green for ready, yellow for minor issues, and red when conversion cannot proceed.
+- [x] Make missing values easy to distinguish from values that are present.
+- [x] Keep secondary fields such as show, movie, and episode descriptions available without letting them crowd the primary queue view.
+- [x] Define how long titles and missing values appear at narrow window sizes.
+- [x] Allow the user to inspect or edit metadata from the queue without requiring a track-editor window for routine corrections.
 
 **Acceptance:** A user can scan the queue and identify the media type, episode identifiers where applicable, artwork status, and items needing attention.
 
 ### Stage 3 — Improve media identification and matching
 
+**Status:** Complete for now, as reviewed with the user.
+
 **Goal:** Find the correct identity more often when filenames are incomplete, noisy, or misleading.
 
-- [ ] Inventory the current filename parsing and online metadata search behavior.
-- [ ] Identify additional useful context available to the app, such as parent folder names, existing file metadata, sidecar data, or related queued files.
-- [ ] Try a controlled set of filename cleanup and variation strategies before deciding that no match is available.
-- [ ] Search appropriate online sources with the candidate title and relevant episode or release context.
-- [ ] Present plausible candidates with enough context for the user to choose between them.
-- [ ] Track match confidence or another clear indication of certainty.
-- [ ] Define how the app handles no results, conflicting sources, and multiple similarly named candidates.
-- [ ] Avoid writing a guess into the output as if it were confirmed.
+- [x] Inventory the current filename parsing and online metadata search behavior.
+- [x] Identify additional useful context available to the app, such as parent folder names, existing file metadata, sidecar data, or related queued files.
+- [x] Try a controlled set of filename cleanup and variation strategies before deciding that no match is available.
+- [x] Search appropriate online sources with the candidate title and relevant episode or release context.
+- [x] Present plausible candidates with enough context for the user to choose between them.
+- [x] Track match confidence or another clear indication of certainty.
+- [x] Define how the app handles no results, conflicting sources, and multiple similarly named candidates.
+- [x] Avoid writing a guess into the output as if it were confirmed.
 
 **Example motivating this stage:** The downloaded 4K77 Star Wars releases were named with variations of “4k77”. Subler did not find the film metadata, and the resulting files went to the TV app as Home Videos with no useful metadata. Moover should search more thoroughly, then stop and ask for clarification if it still cannot identify the film confidently.
 
@@ -93,30 +107,101 @@ The track editor remains available for detailed work such as adding subtitles or
 
 **Goal:** Make the final result safe and predictable, especially when identification is incomplete.
 
-- [ ] Map metadata completeness and match certainty to clear queue states.
-- [ ] Decide which missing or uncertain fields should block a save or TV-app handoff, and which should only show a notice.
-- [ ] Require a deliberate user choice before finalizing an unresolved item as Home Video.
-- [ ] Make the intended media type visible before handoff.
-- [ ] Preserve a clear path to correct metadata and retry without re-adding the file.
-- [ ] Review batch behavior so one ambiguous item does not become an unnoticed bad result.
+- [x] Wait for required startup identification, metadata/artwork, subtitle search/download/import, and enabled chapter lookups before processing. Disabled or unconfigured lookups do not hold the queue; requested automatic starts resume after completion. Processing reuses completed metadata/chapter lookup work.
+- [x] Map metadata completeness and match certainty to clear queue states; handling uncertain matches is accepted as complete for now.
+  - Revisit `needsReview`: it reports mismatches through the D indicator and tooltip and now requires per-file Continue/Skip confirmation during queue processing. Validation remains transient rather than persisted, and approval is not recorded beyond the current processing attempt. Weak parses with no confident lookup candidate can also finish as `.complete`. Review these behaviors again before considering stricter uncertainty safeguards.
+- [x] Decide which missing or uncertain fields should block a save or TV-app handoff, and which should only show a notice. Accepted as complete for now: uncertain metadata and Home Video require per-file Continue/Skip confirmation during queue processing.
+  - TV handoff failures are nonfatal and collected into one notice at the end of the run. Name up to three failed files, use “Several files” for larger partial failures, and always use “All files” when every attempted handoff failed. Saved files remain available for manual addition. Protecting existing output remains a separate review item.
+- [x] Require a deliberate user choice before finalizing an item as Home Video. Before writing a video with Home Video or no media type, offer Continue or Skip This File. Skipping leaves the source unchanged and the item ready for a later run while processing the remaining queue.
+- [x] Make the intended media type visible before handoff through the Type column.
+- [x] Preserve a clear path to correct metadata and retry without re-adding the file. Skipped items remain queued and can be edited and retried.
+- [x] Handle ambiguous batch items with a per-file Continue/Skip dialog showing the exact lookup mismatch or missing match. Continue processes the current metadata; Skip leaves the source unchanged and continues the batch. Combine Home Video consequences into the same dialog when applicable.
 
 **Acceptance:** The user can see the intended media type and unresolved fields before handoff. Ambiguous identification cannot silently produce a misleading result.
+
+#### Protect existing output — implemented
+
+- [x] Queue processing asks before overwriting a different existing destination; declining prevents the write.
+- [x] Preserve an existing destination until the replacement is fully written and validated. Queue, document, and AppleScript saves use `ProtectedMediaSave` to stage beside the destination, validate, and replace with a recovery backup retained until reopening succeeds.
+- [x] Protect in-place edits against failed or cancelled writes. Write an archived working copy, leaving the original model and disk contents intact until commit; staging requires space for a full copy.
+- [x] Apply overwrite confirmation and staged writing to AppleScript `save as`.
+- [x] Compare resolved paths and filesystem identities, including symlinks/hard links and case aliases. Preserve symlinks by replacing their target; replacing one hard-link path leaves other links intact.
+- [x] Verify with disposable fixtures: overwrite refusal, cancellation, missing-source write failure, destination changes and newly appearing files, successful replacement, repeat saves, subtitle import, new-file import, linked paths, and temporary-file cleanup.
+
+The destination fingerprint is checked again before commit to reject files that appeared or changed during writing. Optimization continues to use its existing temporary-file replacement path. Original MP42Framework sources are unchanged.
 
 ### Stage 5 — Align automation and supporting interfaces
 
 **Goal:** Make secondary interfaces describe and support the queue-first, metadata-focused workflow.
 
-- [ ] Review AppleScript commands and terminology for queue-first behavior.
-- [ ] Decide how scripts should report missing or ambiguous metadata and whether they can request user review.
-- [ ] Update relevant menus, dialogs, preferences, and help text as the new workflow takes shape.
-- [ ] Keep detailed track-editing commands available where they remain useful.
-- [ ] Document behavior changes that affect existing automation.
+- [x] Review AppleScript commands and terminology for queue-first behavior.
+  - Existing queue commands use the normal insertion/start paths, including startup lookup waits and per-file review dialogs. Document and track-editing commands remain available.
+  - Fixed: `start queue and wait` suspends before starting, resumes asynchronously for no ready work or a stopped deferred start, and joins an active run. Run identifiers keep replies tied to the correct run. Stopping a deferred start also cancels any scheduled automatic start.
+  - Fixed: waiting commands return text counts for Completed, Failed, Skipped, Cancelled, Stopped (yes/no), and TV handoff failures. Empty work is explicitly reported. Verified mixed-batch and stopped-run counts with disposable queues. Queue status now adds waiting for lookups and stopped while preserving idle/running/completed values. Lookup waiting means a requested start is deferred; an active worker remains running until stopping completes. Script-started runs suppress review dialogs.
+  - Fixed: queue item object specifiers and Cocoa insertion/removal selectors use `queueItems`, matching the dictionary/app accessor. `add to queue` validates single files, folders, and lists before insertion and returns explicit scripting errors for malformed/empty arguments, missing/unreadable paths, and unsupported file types. Verified reference key/ID, valid inputs, and nine invalid input cases.
+- [x] Script-started queue runs are unattended: automatically skip uncertain metadata, Home Video, and overwrite conflicts, retain skipped items for later review, and report their count. Suppress per-file failure alerts and the end-of-run TV handoff alert; handoff failures remain in the script result. Do not request new TV automation consent. Script-triggered automatic starts follow this policy too; ordinary interactive runs retain dialogs.
+- [x] Review the supporting scripting terminology/help for the queue-first workflow. Dictionary descriptions distinguish unattended queue commands from legacy document operations; README and manual link the automation guide.
+- [x] Keep detailed track-editing commands available. Reviewed and documented the existing document, metadata, group/name, and audio-fallback commands without changing their names or event codes.
+- [x] Document behavior changes that affect existing automation in `Documentation/AppleScript.md`: unattended policy, counted text replies, new statuses, argument errors, read-only queue items, and asynchronous document-command limitations. Existing scripts comparing the old literal “Completed” reply must adapt. All four guide examples compile against the current built app dictionary.
 
 **Acceptance:** Automation behavior and app language match the new workflow and do not imply that uncertain metadata is confirmed.
+
+## Release priority 1 — General custom metadata and standard-field coverage
+
+**Goal:** Refactor custom metadata so arbitrary iTunes freeform (`----`) items can be added ad hoc through a general collection, without adding a dedicated property or variable for each field. Minimize changes to MP42Foundation.
+
+- [ ] Inventory existing custom metadata properties, their readers/writers, queue/editor storage, and persistence paths. Identify which can be replaced by collection entries without changing behavior.
+- [ ] Compare lightweight representations: a dictionary of small value objects, a dictionary of tuples, and an ordered collection keyed by namespace/name. Account for type, text/binary values, repeated values, language, and file-level versus track-level scope before choosing the simplest adequate model.
+- [ ] Present implementation alternatives ordered by impact on MP42Foundation before selecting an approach:
+  - **App-side adapter/additions:** use the existing generic metadata representation and read/write facilities wherever they suffice; keep the collection and convenience APIs in Moover.
+  - **Minimal generic bridge:** if the public framework APIs cannot represent or persist arbitrary freeform items, add only a reusable generic read/write or enumeration bridge, with no field-specific properties.
+  - **Framework collection:** if round-trip preservation cannot be achieved with an adapter/bridge, expose a generic collection in MP42Foundation and migrate existing custom fields to it. Document why the smaller alternatives are insufficient.
+- [ ] Define stable namespace/name keys and lossless value handling; preserve unknown items and avoid collisions, duplicate writes, or silently converting binary data into text. Provide a migration path for existing Moover custom metadata.
+- [ ] Review Apple/iTunes/QuickTime metadata and Matroska (MKV) tags and track properties. Build a source-to-destination inventory of commonly used descriptive, release, technical, language, accessibility, and identifier fields.
+- [ ] Identify standard QuickTime/MP4 atoms that are currently missed or left unfilled despite available source data. Populate every applicable standard field with a valid, semantically equivalent value; use freeform items for data without an appropriate standard representation.
+- [ ] Distinguish writable descriptive metadata from structural/codec facts. Do not invent missing values or rewrite technical atoms merely to make the inventory look complete.
+- [ ] Verify reading, editing, saving, queue archiving/restoration, and MP4/MKV-import round trips, including unknown freeform items, repeated values, Unicode, and binary values.
+- [ ] Reconcile implementation decisions with `Plans/Technical and Release Metadata Read Write Plan.md` and the output filename formatting plan so the same values and provenance are reused.
+
+**Acceptance:** Adding a new arbitrary `----` field requires a collection entry rather than new field-specific code. Existing/unknown custom data survives round trips. The mapping review documents standard fields populated, unavailable data, and unsupported mappings. The chosen implementation explains and minimizes any MP42Foundation changes.
+
+## Release priority 2 — Modular, multi-page settings
+
+**Goal:** Replace the overly complex settings system with one page/tab for each major kind of data, while allowing each page to appear independently in a dialog.
+
+- [ ] Inventory existing settings, defaults, storage, observers, and duplicate configuration UIs. Group them by responsibility and identify obsolete or overlapping controls.
+- [ ] Propose the page structure around major data areas, including show/movie information and subtitles, with artwork, chapters, output naming, and processing/general settings grouped where appropriate.
+- [ ] Define a small shared settings model and persistence boundary. Keep stored values, editing state, validation, and view layout separate; avoid adding more scattered preference reads and writes.
+- [ ] Build each page as a reusable component that can be hosted both in the main multi-page settings window and alone in a dialog, using the same controls, validation, and behavior.
+- [ ] Define Apply/Cancel and immediate-change behavior consistently. A standalone dialog must edit only its own settings and must not reset unrelated pages.
+- [ ] Preserve existing user selections, provider credentials in user preferences, language ordering, and lookup/removal policies during migration. Define and test first-run defaults without resetting established preferences.
+- [ ] Replace duplicated queue/editor setup screens with the reusable pages and verify how applied changes refresh pending queue work and status indicators.
+- [ ] Verify page navigation, standalone presentation, keyboard/accessibility behavior, resizing, persistence, cancellation, and migration from existing preferences.
+
+**Acceptance:** Settings are understandable by data area; every page can be displayed on its own without copying the UI or logic. Existing preferences migrate intact, and changes have clear, consistent effects on queued items.
+
+## Release priority 3 — Lookup concurrency and UI responsiveness
+
+**Goal:** Review threading across online lookups and choose the simplest execution model that keeps the UI interactive and respects service limits. Fast responses alone do not settle how slow, stalled, or cancelled requests should behave.
+
+- [ ] Trace metadata, artwork, subtitles, and chapter work from queue construction through completion. Record where networking, decoding, file access, waits/semaphores, and UI updates run, including overlapping searches and downloads.
+- [ ] Measure representative single-file and batch behavior, including slow responses and timeouts, before choosing a design. Review existing priority-inversion concerns and main-thread blocking as part of that investigation.
+- [ ] Compare the user's proposed service-wide worker/serial execution, per-service-per-row work, and no-extra-thread approaches. Distinguish a literal thread from an async task or serial executor; do not assume each request needs its own thread.
+- [ ] Evaluate async URLSession/task-based networking with bounded concurrent work as an alternative to dedicated threads. Compare latency, complexity, memory use, UI responsiveness, ordering, and cancellation across the options.
+- [ ] Review per-provider rate limits, credentials/session sharing, pagination, retries, backoff, caching, and duplicate requests. Decide which operations must be serialized and which may overlap, with explicit per-service and overall concurrency limits if needed.
+- [ ] Define request/resource timeouts and cancellation separately from scheduling. A timeout limits request duration; it does not by itself keep synchronous work off the UI thread. Include delayed and nonresponsive services in validation.
+- [ ] Preserve queue readiness rules: wait only for enabled/configured required lookups, support deferred starts and unattended runs, and reject stale results after an item or its search inputs change.
+- [ ] Keep UI updates on the main actor, isolate shared mutable state, and avoid semaphore waits or synchronous dispatch cycles that can stall the UI or deadlock cancellation.
+- [ ] Present the measured tradeoffs and recommended execution policy before implementing a broad concurrency refactor. Reuse existing working code where it already meets the policy.
+- [ ] Validate mixed-provider batches, provider failures, timeout/retry exhaustion, Stop, item removal, repeated edits, and clean shutdown; document concurrency limits and service-specific exceptions.
+
+**Acceptance:** Lookup activity remains responsive under slow/failing services, concurrency is bounded and justified, cancellation works, and stale responses cannot overwrite newer selections. The selected design answers whether serialization is per service, per item, or unnecessary without introducing a thread for every request by default.
 
 ## Independent backlog
 
 Add spontaneous or currently unclassified ideas here. Move an item into a stage when it clearly contributes to that stage; leave it here if it is unrelated or needs more context.
+
+- [ ] Review the queue status headers (Con, Vid, Aud, Inf, Art, Sub, Cha) in every supported language. Check that localized abbreviations are understandable and fit fully at the shared compact column width; adjust translations or sizing where needed.
 
 - [ ] Add future ideas here.
 
