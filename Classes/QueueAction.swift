@@ -73,7 +73,7 @@ class QueueSetOutputFilenameAction: NSObject, QueueActionProtocol {
     static var supportsSecureCoding: Bool { return true }
 }
 
-/// An action that search in the item source directory for additionals srt subtitles.
+/// Imports matching sidecar subtitles from the source directory and its subfolders.
 class QueueSubtitlesAction : NSObject, QueueActionProtocol {
 
     var type: QueueActionType { return .pre }
@@ -82,35 +82,62 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
 
     override init() {}
 
-    private func loadExternalSubtitles(url: URL) -> [MP42FileImporter] {
-        let movieFilename = url.deletingPathExtension().lastPathComponent
-        var importers: [MP42FileImporter] = []
-        if let contents = try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil, options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles, .skipsPackageDescendants]) {
-            for url in contents {
-                let ext = url.pathExtension.lowercased()
-                if ext == "srt" || ext == "ass" || ext == "ssa" {
-                    let subtitleFilename = url.deletingPathExtension().lastPathComponent
-                    if movieFilename.count <= subtitleFilename.count &&
-                        subtitleFilename.hasPrefix(movieFilename) {
-                        if let importer = try? MP42FileImporter(url: url) {
-                            importers.append(importer)
-                        }
-                    }
-                }
-            }
-        }
+    /// Scan only the source folder and its descendants; never follow directory symlinks.
+    static func externalSubtitleURLs(for movieURL: URL) -> [URL] {
+        let movieFilename = movieURL.deletingPathExtension().lastPathComponent
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        guard let entries = FileManager.default.enumerator(
+            at: movieURL.deletingLastPathComponent(),
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { _, _ in true }
+        ) else { return [] }
 
-        return importers
+        var matches: [URL] = []
+        for case let url as URL in entries {
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  values.isSymbolicLink != true else {
+                entries.skipDescendants()
+                continue
+            }
+            guard values.isRegularFile == true,
+                  ["srt", "ass", "ssa", "idx"].contains(url.pathExtension.lowercased()),
+                  url.deletingPathExtension().lastPathComponent.hasPrefix(movieFilename) else { continue }
+            // VobSub is imported through its index; the paired .sub is read by MP42.
+            if url.pathExtension.lowercased() == "idx",
+               !FileManager.default.fileExists(atPath: url.deletingPathExtension().appendingPathExtension("sub").path) {
+                continue
+            }
+            matches.append(url)
+        }
+        return matches.sorted { $0.path < $1.path }
+    }
+
+    private func loadExternalSubtitles(url: URL) -> [MP42FileImporter] {
+        Self.externalSubtitleURLs(for: url).compactMap { try? MP42FileImporter(url: $0) }
     }
 
     func runAction(_ item: QueueItem) -> Bool {
-        let subtitlesImporters = loadExternalSubtitles(url: item.fileURL)
-
-        for importer in subtitlesImporters {
-            for track in importer.tracks {
-                item.mp4File?.addTrack(track)
-            }
+        guard let file = item.mp4File else { return false }
+        let state = file.queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
+        file.queueSubtitleWorkingState = state
+        if !state.localTracks.isEmpty {
+            item.recordSubtitleSources(state.localTracks, append: true)
+            return true
         }
+        let subtitlesImporters = loadExternalSubtitles(url: item.fileURL)
+        let sources = subtitlesImporters.flatMap(\.tracks).compactMap { $0 as? MP42SubtitleTrack }
+        // Embedded tracks for a retained selected language take precedence over sidecars.
+        let retained = item.sourceSubtitles.filter { $0.isRetained(by: item.subtitleSavePolicy) }
+        let selected = sources.filter { track in
+            !retained.contains { SubtitleSourceSummary.matches($0.language, track.language) }
+                && (item.subtitleSavePolicy?.languages.contains { SubtitleSourceSummary.matches($0, track.language) } ?? true)
+        }
+        item.recordSubtitleSources(selected, append: true)
+        let before = Set(file.tracks.map(ObjectIdentifier.init))
+        SubtitleFormatPolicy.addSourceTracks(selected, to: file)
+        state.localTracks = file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
+        state.localImporters = subtitlesImporters
 
         return subtitlesImporters.isEmpty == false
     }

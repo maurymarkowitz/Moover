@@ -623,6 +623,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             await Task.yield()
             while !pendingFilenameIdentificationItems.isEmpty {
                 let itemsToIdentify = pendingFilenameIdentificationItems
+                let subtitlePolicy = QueueSubtitleSettings.load().savePolicy
+                for item in itemsToIdentify { item.configureSubtitleSavePolicy(subtitlePolicy) }
                 pendingFilenameIdentificationItems.removeAll()
 
                 let identifiedItems = await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
@@ -635,6 +637,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             item.cacheExistingMetadataAnalysis(using: mediaRead)
                             item.analyzeFileReadinessForStartup(using: mediaRead)
                             item.updateChapterDataAvailability(using: mediaRead)
+                            do { try item.prepareLocalSubtitles() }
+                            catch { print("[Moover Subtitle Debug] Local import failed for \(url.lastPathComponent): \(error.localizedDescription)") }
                             let foundChapterDataInFile = !hadChapterData && item.hasChapterData
                             let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
                                 fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.lookupLanguage
@@ -971,6 +975,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             item.subtitleLookup.skip(.disabled, message: "No subtitle languages selected.")
             return
         }
+        let missingLanguages = item.missingSubtitleLanguages
+        guard !missingLanguages.isEmpty else {
+            item.subtitleLookup.skip(.disabled, message: "Selected subtitle languages are already available; no online lookup is needed.")
+            return
+        }
         let selectedProviders: [(name: String, key: String)] = [
             ("OpenSubtitles", settings.openSubtitlesKey),
             ("Wyzie", settings.wyzieKey),
@@ -1013,7 +1022,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
             var responses: [(String, SubtitleServiceResponse)] = []
-            for language in settings.selectedLanguages {
+            for language in missingLanguages {
                 let query = SubtitleLookupQuery(
                     fileURL: query.fileURL, mediaType: query.mediaType, title: query.title, year: query.year,
                     language: language, imdbID: query.imdbID, tmdbID: query.tmdbID, tvdbID: query.tvdbID,
@@ -1038,7 +1047,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 guard let self, let item, self.queue.index(of: item) >= 0 else { return }
                 guard item.subtitleLookup.generation == generation else { return }
                 item.subtitleLookup.finish(responses, generation: generation)
-                let best = settings.selectedLanguages.compactMap { language in
+                let best = missingLanguages.compactMap { language in
                     SubtitleRanking.ordered(item.subtitleLookup.results, fileName: item.fileURL.lastPathComponent, language: language).first
                 }
                 if item.pendingSubtitles.isEmpty, let first = best.first {
@@ -2122,7 +2131,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 case .notFound: lookup = "No subtitles were found."
                 case .failed: lookup = "Subtitle lookup failed."
                 case .notConfigured: lookup = "Subtitle lookup is not configured."
-                case .disabled: lookup = "Subtitle lookup is disabled."
+                case .disabled: lookup = item.missingSubtitleLanguages.isEmpty
+                    ? "All selected subtitle languages are available; no online lookup is needed."
+                    : "Subtitle lookup is disabled."
                 }
                 indicatorToolTip = item.subtitleFormatTooltip + " " + lookup + " Double click to edit."
             case detailsReadinessColumn:
@@ -2217,7 +2228,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             switch lookupOutcome {
             case .searching:
                 indicator.image = queueStatusSymbol("arrow.triangle.2.circlepath")
-                indicator.contentTintColor = .systemOrange
+                indicator.contentTintColor = .systemBlue
             case .notChecked, .found, .notFound, .failed:
                 indicator.image = quality != .none || lookupOutcome == .found
                     ? queueStatusSymbol("checkmark.circle.fill")
@@ -2226,7 +2237,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 case .none:
                     indicator.contentTintColor = .secondaryLabelColor
                 case .medium:
-                    indicator.contentTintColor = QueueItem.FormatReadiness.minorIssues.color
+                    indicator.contentTintColor = .systemBlue
                 case .high:
                     indicator.contentTintColor = .systemBlue
                 }

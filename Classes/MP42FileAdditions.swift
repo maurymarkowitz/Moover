@@ -182,6 +182,29 @@ enum SubtitleFormatPolicy {
         )
     }
 
+    /// Keep VobSub originals and OCR a separate copy only when no text version exists.
+    static func addSourceTracks(_ sources: [MP42SubtitleTrack], to file: MP42File, sourcesAlreadyAdded: Bool = false) {
+        let textLanguages = (file.tracks.compactMap { $0 as? MP42SubtitleTrack } + sources)
+            .filter { $0.format != kMP42SubtitleCodecType_VobSub && $0.format != kMP42SubtitleCodecType_PGS }
+            .map(\.language)
+        for track in sources {
+            if track.format == kMP42SubtitleCodecType_VobSub {
+                track.conversionSettings = nil
+                if !sourcesAlreadyAdded { file.addTrack(track) }
+                if !textLanguages.contains(where: { SubtitleSourceSummary.matches($0, track.language) }),
+                   let text = track.copy() as? MP42SubtitleTrack {
+                    text.conversionSettings = MP42ConversionSettings.subtitlesConversion()
+                    text.name = SubtitleSourceSummary.languageName(track.language) + " subtitles"
+                    track.isEnabled = false
+                    file.addTrack(text)
+                }
+            } else {
+                configure(track: track)
+                file.addTrack(track)
+            }
+        }
+    }
+
     static func configure(track: MP42SubtitleTrack) {
         if (track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap) ||
             trackNeedConversion(track.format) {
@@ -395,6 +418,8 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
     static var supportsSecureCoding: Bool { true }
     var resources: [UUID: QueueSubtitleImportResource] = [:]
     var managedTracks: [MP42Track] = []
+    var localTracks: [MP42Track] = []
+    var localImporters: [MP42FileImporter] = []
     var removedOriginals: [MP42Track] = []
     var removedPositions: [Int] = []
     var policy: SubtitleSavePolicy?
@@ -409,11 +434,15 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
         coder.encode(ids.map(\.uuidString), forKey: "selectionIDs")
         coder.encode(ids.map { resources[$0]?.tracks.count ?? 0 }, forKey: "trackCounts")
         coder.encode(ids.flatMap { resources[$0]?.tracks ?? [] }, forKey: "managedTracks")
+        coder.encode(localTracks, forKey: "localTracks")
         coder.encode(removedOriginals, forKey: "removedOriginals")
         coder.encode(removedPositions, forKey: "removedPositions")
     }
 
     required init?(coder: NSCoder) {
+        if coder.containsValue(forKey: "localTracks") {
+            localTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "localTracks") as? [MP42Track] ?? []
+        }
         managedTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "managedTracks") as? [MP42Track] ?? []
         removedOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedOriginals") as? [MP42Track] ?? []
         removedPositions = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "removedPositions") as? [NSNumber])?.map(\.intValue) ?? []
@@ -497,8 +526,12 @@ extension MP42File {
         }
         let managed = Set(state.resources.values.flatMap(\.tracks).map(ObjectIdentifier.init))
         let originalsToRemove = tracks.enumerated().filter {
-            $0.element is MP42SubtitleTrack && !managed.contains(ObjectIdentifier($0.element))
-                && policy?.removes(language: $0.element.language) == true
+            guard $0.element is MP42SubtitleTrack, !managed.contains(ObjectIdentifier($0.element)) else { return false }
+            let track = $0.element
+            if state.localTracks.contains(where: { $0 === track }) {
+                return policy?.removeUnselected == true && !(policy?.languages.contains { SubtitleSourceSummary.matches(track.language, $0) } ?? false)
+            }
+            return policy?.removes(language: track.language) == true
         }
         for (position, track) in originalsToRemove {
             if let backup = track.copy() as? MP42Track {

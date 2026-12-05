@@ -300,6 +300,41 @@ enum ChapterLookupOutcome: String {
     }
 
     private var existingSubtitleLanguagesInternal: [String] = []
+    private var sourceSubtitlesInternal: [SubtitleSourceSummary] = []
+    var sourceSubtitles: [SubtitleSourceSummary] { queue.sync { sourceSubtitlesInternal } }
+
+    func recordSubtitleSources(_ tracks: [MP42Track], append: Bool = false) {
+        let summaries = tracks.compactMap { track -> SubtitleSourceSummary? in
+            guard let subtitle = track as? MP42SubtitleTrack else { return nil }
+            return SubtitleSourceSummary(format: subtitle.format, language: subtitle.language, isLocal: append)
+        }
+        queue.sync {
+            if !append { sourceSubtitlesInternal = [] }
+            sourceSubtitlesInternal += summaries
+            existingSubtitleLanguagesInternal = sourceSubtitlesInternal.map(\.language)
+        }
+    }
+
+    var missingSubtitleLanguages: [String] {
+        let policy = subtitleSavePolicy
+        return SubtitleSourceSummary.missingLanguages(
+            selected: policy?.languages ?? [], sources: sourceSubtitles,
+            policy: policy, added: pendingSubtitles.map(\.language))
+    }
+
+    func prepareLocalSubtitles() throws {
+        let localActions = actions.filter { $0 is QueueSubtitlesAction }
+        guard !localActions.isEmpty else { return }
+        try prepare(runActions: false)
+        for action in localActions {
+            let id = ObjectIdentifier(action)
+            guard !queue.sync(execute: { completedPreActionIDs.contains(id) }) else { continue }
+            _ = action.runAction(self)
+            _ = queue.sync { completedPreActionIDs.insert(id) }
+        }
+        try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
+    }
+
     var existingSubtitleLanguages: [String] { queue.sync { existingSubtitleLanguagesInternal } }
 
     private var lookupPreparationPendingInternal = false
@@ -796,7 +831,7 @@ enum ChapterLookupOutcome: String {
             return "The \(input) container is ready; no change is needed."
         case .ready:
             if usesAVFoundationFallback {
-                return "The \(input) file needs minor changes and will be rewritten with AVFoundation as \(output)."
+                return "The \(input) file will be rewritten with AVFoundation as \(output)."
             }
             return "The \(input) file will be converted to \(output)."
         case .minorIssues:
@@ -936,7 +971,7 @@ enum ChapterLookupOutcome: String {
         switch readiness {
         case .unchanged: return .unchanged
         case .simpleChange: return .ready
-        case .fullRewrite: return .minorIssues
+        case .fullRewrite: return .ready
         case .unavailable: return .blocked
         }
     }
@@ -1014,7 +1049,7 @@ enum ChapterLookupOutcome: String {
         // HEVC sample-entry normalization can happen during an in-place MP4
         // update. Imported formats need a complete mux into the output container.
         return VideoFormatAnalysis(
-            readiness: trackRead.isDirectMP42File ? .ready : .minorIssues,
+            readiness: .ready,
             tooltip: trackRead.isDirectMP42File
                 ? "\(inputDescription) video will be normalized to \(outputDescription) during the MP4 update."
                 : "\(inputDescription) video will be rewritten as \(outputDescription)."
@@ -1088,28 +1123,59 @@ enum ChapterLookupOutcome: String {
 
     var subtitleFormatReadiness: FormatReadiness {
         if fileReadinessIndicatorsArePending { return .unknown }
-        return subtitleFormatAnalysis().readiness
+        let sources = sourceSubtitles.filter { $0.isRetained(by: subtitleSavePolicy) }
+        if sources.contains(where: { !isTrackMuxable($0.format) && !trackNeedConversion($0.format) }) { return .blocked }
+        if sources.contains(where: { !$0.isBitmap }) { return .unchanged }
+        if !sources.isEmpty { return .ready }
+        return .notApplicable
     }
 
     var subtitleFormatTooltip: String {
-        if fileReadinessIndicatorsArePending {
-            return "Checking the subtitle format."
+        if fileReadinessIndicatorsArePending { return "Checking the subtitle format." }
+        let policy = subtitleSavePolicy
+        let selected = policy?.languages ?? []
+        let retained = sourceSubtitles.filter { $0.isRetained(by: policy) }
+        var lines: [String] = []
+        if policy?.removeAll == true { lines.append("Existing subtitles will be cleared.") }
+        else if policy?.removeUnselected == true { lines.append("Existing subtitles in unselected languages will be removed.") }
+        for format in Array(Set(retained.map(\.format))).sorted() {
+            let group = retained.filter { $0.format == format }
+            let languages = Array(Set(group.map(\.language))).sorted()
+            let names = languages.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
+            let coversSelected = selected.count > 1 && selected.allSatisfy { wanted in
+                languages.contains { SubtitleSourceSummary.matches($0, wanted) }
+            }
+            let suffix = coversSelected ? "in the selected languages" : "in " + names
+            let name = group[0].formatName
+            if !group[0].isBitmap {
+                let conversion = group[0].needsTextConversion ? " and will be converted to tx3g" : ""
+                lines.append("\(name) subtitles already exist \(suffix)\(conversion).")
+            } else {
+                let needsOCR = format == kMP42SubtitleCodecType_PGS || group.contains { bitmap in
+                    !retained.contains { !$0.isBitmap && SubtitleSourceSummary.matches($0.language, bitmap.language) }
+                }
+                if needsOCR {
+                    lines.append("\(name) subtitles already exist \(suffix) and will be used to create tx3g subtitle tracks.")
+                }
+                if format == kMP42SubtitleCodecType_PGS {
+                    lines.append("Original PGS tracks cannot be copied as-is into MP4.")
+                } else {
+                    lines.append("\(needsOCR ? "The original" : "Existing") VobSub tracks \(suffix) will be copied as-is.")
+                }
+            }
         }
-        let analysis = subtitleFormatAnalysis()
-        if analysis.readiness != .notApplicable, let policy = subtitleSavePolicy {
-            if policy.removeAll { return "Existing subtitles will be cleared." }
-            if policy.removeUnselected { return "Subtitles are already present in the file. Unselected languages will be removed." }
+        if retained.isEmpty { lines.append("No retained subtitles are present in the file.") }
+        let added = pendingSubtitles.map(\.language)
+        if !added.isEmpty {
+            let names = added.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
+            lines.append(added.count == 1
+                ? "\(names) subtitles were missing but were found online and will be added."
+                : "Some languages were missing but were found online and will be added: \(names).")
         }
-        switch analysis.readiness {
-        case .notApplicable:
-            return "No subtitles are present in the file."
-        case .unchanged:
-            return "Subtitles are already present in the file."
-        case .minorIssues:
-            return "Subtitles are already present in the file. " + analysis.tooltip
-        default:
-            return analysis.tooltip
+        if !missingSubtitleLanguages.isEmpty {
+            lines.append("Selected languages still missing: " + missingSubtitleLanguages.map(SubtitleSourceSummary.languageName).joined(separator: ", ") + ".")
         }
+        return lines.joined(separator: " ")
     }
 
     private func subtitleFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> SubtitleFormatAnalysis {
@@ -1164,7 +1230,7 @@ enum ChapterLookupOutcome: String {
         }
 
         // Subtitle conversion requires rewriting the affected subtitle samples.
-        return SubtitleFormatAnalysis(readiness: .minorIssues, tooltip: "\(inputDescription) subtitles will be converted to \(outputDescription).")
+        return SubtitleFormatAnalysis(readiness: .ready, tooltip: "\(inputDescription) subtitles will be converted to \(outputDescription).")
     }
 
     var detailsReadiness: FormatReadiness {
@@ -1284,12 +1350,7 @@ enum ChapterLookupOutcome: String {
         _ = videoFormatAnalysis(using: mediaRead)
         _ = audioFormatAnalysis(using: mediaRead)
         _ = subtitleFormatAnalysis(using: mediaRead)
-        queue.sync {
-            existingSubtitleLanguagesInternal = mediaRead.tracks.compactMap { track in
-                guard track is MP42SubtitleTrack else { return nil }
-                return SubtitleSavePolicy.normalized(track.language)
-            }
-        }
+        recordSubtitleSources(mediaRead.tracks)
         finishFileReadinessIndicatorCheck()
     }
 
@@ -1549,14 +1610,11 @@ enum ChapterLookupOutcome: String {
 
         mp4.metadata.merge(importer.metadata, overwrite: true)
 
-        for track in activeTracks {
-            if let track = track as? MP42AudioTrack {
-                configureAudio(track: track, mp4: mp4)
-            } else if let track = track as? MP42SubtitleTrack {
-                configureSubtitles(track: track, mp4: mp4)
-            }
+        for track in activeTracks where !(track is MP42SubtitleTrack) {
+            if let audio = track as? MP42AudioTrack { configureAudio(track: audio, mp4: mp4) }
             mp4.addTrack(track)
         }
+        SubtitleFormatPolicy.addSourceTracks(activeTracks.compactMap { $0 as? MP42SubtitleTrack }, to: mp4)
         return mp4
     }
 
@@ -1586,6 +1644,9 @@ enum ChapterLookupOutcome: String {
             if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: value?.typeIdentifier) {
                 if let existingFile = try? MP42File(url: fileURL) {
                     mp4File = existingFile
+                    let bitmaps = existingFile.tracks.compactMap { $0 as? MP42SubtitleTrack }
+                        .filter { $0.format == kMP42SubtitleCodecType_VobSub }
+                    SubtitleFormatPolicy.addSourceTracks(bitmaps, to: existingFile, sourcesAlreadyAdded: true)
                 } else {
                     // MP42's atom parser rejects some playable MP4s. The importer
                     // factory falls through to its AVFoundation reader in that case.
@@ -1958,13 +2019,57 @@ struct SubtitleSavePolicy: Codable, Equatable {
     func removes(language: String) -> Bool {
         if removeAll { return true }
         guard removeUnselected else { return false }
-        let code = Self.normalized(language)
-        return !languages.contains { Self.normalized($0) == code }
+        return !languages.contains { SubtitleSourceSummary.matches(language, $0) }
     }
 
     static func normalized(_ language: String) -> String {
         let tag = language.count == 3
             ? MP42Languages.defaultManager.extendedTag(forISO_639_2: language) : language
         return tag.lowercased().replacingOccurrences(of: "_", with: "-")
+    }
+}
+
+/// Source formats remain separate from converted working tracks and online additions.
+struct SubtitleSourceSummary {
+    let format: UInt32
+    let language: String
+    var isLocal = false
+
+    func isRetained(by policy: SubtitleSavePolicy?) -> Bool {
+        guard let policy else { return true }
+        if isLocal {
+            return !policy.removeUnselected || policy.languages.contains { Self.matches(language, $0) }
+        }
+        return !policy.removes(language: language)
+    }
+
+    var isBitmap: Bool { format == kMP42SubtitleCodecType_VobSub || format == kMP42SubtitleCodecType_PGS }
+    var needsTextConversion: Bool { format == kMP42SubtitleCodecType_SSA || format == kMP42SubtitleCodecType_Text }
+    var formatName: String {
+        switch format {
+        case kMP42SubtitleCodecType_VobSub: return "VobSub"
+        case kMP42SubtitleCodecType_PGS: return "PGS"
+        case kMP42SubtitleCodecType_SSA: return "ASS/SSA"
+        case kMP42SubtitleCodecType_Text: return "SRT/text"
+        case kMP42SubtitleCodecType_3GText: return "tx3g"
+        case kMP42SubtitleCodecType_WebVTT: return "WebVTT"
+        default: return "Other"
+        }
+    }
+
+    static func languageName(_ language: String) -> String {
+        Locale(identifier: "en").localizedString(forIdentifier: SubtitleSavePolicy.normalized(language)) ?? language
+    }
+
+    static func matches(_ available: String, _ requested: String) -> Bool {
+        let source = SubtitleSavePolicy.normalized(available)
+        let target = SubtitleSavePolicy.normalized(requested)
+        // A generic selection accepts a regional track; a specific variant needs that variant.
+        return source == target || (!target.contains("-") && source.split(separator: "-").first.map(String.init) == target)
+    }
+
+    static func missingLanguages(selected: [String], sources: [Self], policy: SubtitleSavePolicy?, added: [String]) -> [String] {
+        let available = sources.filter { $0.isRetained(by: policy) }.map(\.language) + added
+        return selected.filter { requested in !available.contains { matches($0, requested) } }
     }
 }

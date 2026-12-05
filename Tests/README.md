@@ -8,7 +8,7 @@ From the repository root, the equivalent command is:
 xcodebuild test -project Moover.xcodeproj -scheme Moover -destination 'platform=macOS'
 ```
 
-The tests call only RulesBasedFilenameParser, SublerRegexParser, and local candidate ranking. They do not use the metadata collector, network providers, media-file readers, or Apple Intelligence. Paths are virtual and independent of your checkout location; no video downloads are required.
+The tests cover local filename parsing/ranking, queue candidate enrichment, subtitle coverage/status text, recursive sidecar discovery, and subtitle working-file retention/restoration. They do not use network providers, Apple Intelligence, or user media files. File-based subtitle tests create disposable fixtures in the temporary directory; no video downloads are required.
 
 The scheme sets `MOOVER_PARSER_REGRESSION=1` for the hosted test launch. AppDelegate then avoids normal queue restoration, startup lookups, preference registration, log clearing, document opening, and queue/preferences saving. Normal app launches do not set this variable.
 

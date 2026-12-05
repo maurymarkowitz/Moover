@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MP42Foundation
 @testable import Moover
 
 @Suite("Local filename parser regressions", .serialized)
@@ -159,5 +160,160 @@ struct QueueEpisodeEnrichmentTests {
         item.fillMissingEpisodeCoordinates(season: 1, episode: 2, for: second)
         #expect(item.seasonNumber == 4)
         #expect(item.episodeNumber == 2)
+    }
+}
+
+@Suite("Local subtitle discovery")
+struct LocalSubtitleDiscoveryTests {
+    @Test("Nested subtitles include VobSub pairs and exclude unrelated files and symlinks")
+    func recursiveDiscovery() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let nested = root.appendingPathComponent("Subtitles/VobSub")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let files = ["Episode2.en.srt", "Subtitles/Episode2.fr.ass",
+                     "Subtitles/VobSub/Episode2.idx", "Subtitles/VobSub/Episode2.sub",
+                     "Subtitles/Episode2.xml", "Subtitles/Episode1.en.srt",
+                     "Subtitles/Episode2.orphan.idx", ".Episode2.srt"]
+        for name in files { try Data().write(to: root.appendingPathComponent(name)) }
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Episode2.link.srt"),
+                                                  withDestinationURL: root.appendingPathComponent("Episode2.en.srt"))
+        let matches = QueueSubtitlesAction.externalSubtitleURLs(for: root.appendingPathComponent("Episode2.mp4"))
+        #expect(Set(matches.map(\.lastPathComponent)) == ["Episode2.en.srt", "Episode2.fr.ass", "Episode2.idx"])
+    }
+}
+
+@Suite("Subtitle coverage and presentation")
+struct SubtitleCoverageTests {
+    private func track(_ format: UInt32, _ language: String) -> MP42SubtitleTrack {
+        let track = MP42SubtitleTrack()
+        // MP42 exposes format as read-only publicly; its importers set this internal field.
+        track.setValue(NSNumber(value: format), forKey: "format")
+        track.language = language
+        return track
+    }
+
+    private func item(_ languages: [String], tracks: [MP42SubtitleTrack]) -> QueueItem {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/test.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/test.mp4"))
+        item.configureSubtitleSavePolicy(SubtitleSavePolicy(mainLanguage: languages.first ?? "en",
+            languages: languages, removeAll: false, removeUnselected: false))
+        item.recordSubtitleSources(tracks)
+        item.finishFileReadinessIndicatorCheck()
+        return item
+    }
+
+    @Test("Text conversion is blue and describes the language and target format")
+    func textConversion() {
+        let item = item(["en"], tracks: [track(kMP42SubtitleCodecType_SSA, "en")])
+        #expect(item.subtitleFormatReadiness == .unchanged)
+        #expect(item.missingSubtitleLanguages.isEmpty)
+        #expect(item.subtitleFormatTooltip.contains("ASS/SSA subtitles already exist in English and will be converted to tx3g."))
+    }
+
+    @Test("Bitmap-only coverage is green and retains VobSub alongside OCR")
+    func bitmapConversion() {
+        let source = track(kMP42SubtitleCodecType_VobSub, "en")
+        let item = item(["en"], tracks: [source])
+        #expect(item.subtitleFormatReadiness == .ready)
+        #expect(item.missingSubtitleLanguages.isEmpty)
+        #expect(item.subtitleFormatTooltip.contains("will be copied as-is"))
+        let file = MP42File()
+        SubtitleFormatPolicy.addSourceTracks([source], to: file)
+        #expect(file.tracks.count == 2)
+        #expect(source.conversionSettings == nil)
+        #expect(file.tracks.filter { $0.conversionSettings != nil }.count == 1)
+    }
+
+    @Test("VobSub already in an MP4 gains an OCR copy without duplicating its original")
+    func existingBitmap() {
+        let source = track(kMP42SubtitleCodecType_VobSub, "en")
+        let file = MP42File()
+        file.addTrack(source)
+        SubtitleFormatPolicy.addSourceTracks([source], to: file, sourcesAlreadyAdded: true)
+        #expect(file.tracks.count == 2)
+        #expect(file.tracks.filter { $0 === source }.count == 1)
+        #expect(source.conversionSettings == nil)
+    }
+
+    @Test("Existing text prevents unnecessary VobSub OCR")
+    func textAndBitmap() {
+        let text = track(kMP42SubtitleCodecType_3GText, "en")
+        let bitmap = track(kMP42SubtitleCodecType_VobSub, "en")
+        let item = item(["en"], tracks: [text, bitmap])
+        #expect(item.subtitleFormatReadiness == .unchanged)
+        #expect(!item.subtitleFormatTooltip.contains("used to create"))
+        let file = MP42File()
+        SubtitleFormatPolicy.addSourceTracks([bitmap, text], to: file)
+        #expect(file.tracks.count == 2)
+        #expect(bitmap.conversionSettings == nil)
+    }
+
+    @Test("Missing languages and online additions are reported individually")
+    func partialCoverage() {
+        let item = item(["en", "fr"], tracks: [track(kMP42SubtitleCodecType_SSA, "en")])
+        #expect(item.missingSubtitleLanguages == ["fr"])
+        item.addPendingSubtitle(PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "fr", title: "French"))
+        #expect(item.missingSubtitleLanguages.isEmpty)
+        #expect(item.subtitleFormatTooltip.contains("French subtitles were missing but were found online and will be added."))
+    }
+
+    @Test("Removal policies exclude embedded coverage but retain newly imported local tracks")
+    func removalCoverage() {
+        let sources = [SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: "en")]
+        let policy = SubtitleSavePolicy(mainLanguage: "en", languages: ["en"], removeAll: true, removeUnselected: false)
+        #expect(SubtitleSourceSummary.missingLanguages(selected: ["en"], sources: sources, policy: policy, added: []) == ["en"])
+        let local = SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: "en", isLocal: true)
+        #expect(SubtitleSourceSummary.missingLanguages(selected: ["en"], sources: [local], policy: policy, added: []).isEmpty)
+    }
+
+    @Test("Regional coverage accepts a generic selection without conflating specific variants")
+    func regionalCoverage() {
+        #expect(SubtitleSourceSummary.matches("eng", "en"))
+        #expect(SubtitleSourceSummary.matches("pt-BR", "pt"))
+        #expect(!SubtitleSourceSummary.matches("pt-PT", "pt-BR"))
+    }
+
+    @Test("PGS help does not promise unsupported MP4 preservation")
+    func pgsLimitation() {
+        let item = item(["en"], tracks: [track(kMP42SubtitleCodecType_PGS, "en")])
+        #expect(item.subtitleFormatReadiness == .ready)
+        #expect(item.subtitleFormatTooltip.contains("Original PGS tracks cannot be copied as-is into MP4."))
+    }
+}
+
+@Suite("Local subtitle working-file retention")
+struct LocalSubtitleRetentionTests {
+    @Test("Remove all clears embedded tracks without removing new local subtitles or importing them twice")
+    func localRetention() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let srt = root.appendingPathComponent("Episode2.fr.srt")
+        try Data("1\n00:00:01,000 --> 00:00:02,000\nBonjour\n\n".utf8).write(to: srt)
+        let item = QueueItem(fileURL: root.appendingPathComponent("Episode2.mkv"),
+                             destination: root.appendingPathComponent("Episode2.mp4"))
+        let file = MP42File()
+        let original = MP42SubtitleTrack()
+        original.language = "fr"
+        file.addTrack(original)
+        item.mp4File = file
+        item.recordSubtitleSources([original])
+        let policy = SubtitleSavePolicy(mainLanguage: "fr", languages: ["fr"], removeAll: true, removeUnselected: false)
+        item.configureSubtitleSavePolicy(policy)
+        try file.applyQueueSubtitles([], policy: policy)
+        let action = QueueSubtitlesAction()
+        #expect(action.runAction(item))
+        try file.applyQueueSubtitles([], policy: policy)
+        #expect(file.tracks.count == 1)
+        #expect(file.tracks.first !== original)
+        #expect(item.missingSubtitleLanguages.isEmpty)
+        #expect(action.runAction(item))
+        #expect(file.tracks.count == 1)
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: archive)
+        let restored = try #require(decoded)
+        #expect(action.runAction(restored))
+        #expect(restored.mp4File?.tracks.count == 1)
     }
 }

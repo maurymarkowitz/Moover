@@ -148,12 +148,15 @@ The destination fingerprint is checked again before commit to reject files that 
 
 ## Release priority 1 — Local subtitle discovery with online completion
 
+**Implementation progress (2026-12-05):** Extended the existing sidecar action recursively for SRT/ASS/SSA and paired IDX/SUB, and moved its preparation ahead of online subtitle lookup. Retained embedded/local coverage now limits online searches to missing selected languages. Text tracks (including text-to-tx3g conversion) show blue checks; bitmap-only OCR shows green checks; successful online additions show green plus. Help text identifies formats, languages, conversion, preservation, and remaining gaps. VobSub originals are retained alongside OCR copies when no text version exists. **PGS limitation:** the current MP4 writer cannot preserve PGS unchanged; OCR to tx3g is supported, and help text explicitly states that originals cannot be copied. No original framework sources were changed. Broader matching, UI integration, and cancellation/refresh coverage below remain under review.
+
 **Goal:** Find matching subtitle files beside each queued media file or in its subfolders, automatically select/import the appropriate tracks according to the user's subtitle preferences, and use online lookup to fill any remaining selected languages.
 
 - [ ] Review the existing local sidecar subtitle action and working-file import pipeline before extending them. Reuse shared selection, language normalization, removal-policy, and track-naming behavior rather than creating a second independent subtitle system.
 - [ ] Search the media file's own folder and subfolders for supported subtitle files. Define recursion, hidden/package-folder exclusions, sandbox access, and handling of unreadable folders without searching unrelated parent directories.
 - [ ] Match subtitles to the particular movie or TV episode, using filename/release identity, season/episode, language tags, and available metadata. Do not attach another episode's subtitles merely because they share a folder; define ranking and handling of ambiguous or unlabeled files.
 - [ ] Automatically select the best appropriate local tracks for the user's selected languages and import them into the queue item's working MP42File before disk save. Respect subtitle removal/retention preferences and avoid duplicate imports during refresh, editing, retry, or archive restoration.
+- [ ] Preserve existing subtitle tracks for selected languages. If a selected language is already present in the file and is being retained, do not replace it or add another track for that language from local discovery or online lookup.
 - [ ] Determine selected-language coverage after accounting for retained embedded tracks, imported local tracks, and removal settings. A track scheduled for removal must not satisfy language coverage.
 - [ ] If local discovery satisfies the requested languages, show the subtitle icon as a **blue checkmark**. Do not perform an online search solely to replace those successful local selections.
 - [ ] If the user selected multiple languages and only some are available locally, still run the configured online lookup for the missing selected languages. Preserve successful local selections while searching/downloading the remainder.
@@ -163,7 +166,7 @@ The destination fingerprint is checked again before commit to reject files that 
 - [ ] Integrate discovery and any required online completion with queue readiness, cancellation, and unattended AppleScript processing. Do not allow processing to race required scanning/import work or apply stale results after metadata/settings changes.
 - [ ] Add regression coverage for mixed folders, multiple episodes, nested subtitle directories, language variants, complete/partial local coverage, online completion, duplicate prevention, removal settings, and the blue checkmark/blue plus transitions.
 
-**Acceptance:** Matching local subtitle files are automatically selected and added according to user preferences. Successful local coverage shows a blue checkmark. Missing selected languages still receive an online lookup; successful additions on top of local tracks show the new blue plus. Wrong-file subtitles and duplicate tracks are not silently attached, and unavailable languages do not discard successful local results.
+**Acceptance:** Existing retained subtitle tracks for selected languages take precedence and are not replaced or duplicated. Matching local subtitle files are automatically selected and added for missing selected languages according to user preferences. Successful local coverage shows a blue checkmark. Missing selected languages still receive an online lookup; successful additions on top of local tracks show the new blue plus. Wrong-file subtitles and duplicate tracks are not silently attached, and unavailable languages do not discard successful local results.
 
 ## Release priority 2 — General custom metadata and standard-field coverage
 
