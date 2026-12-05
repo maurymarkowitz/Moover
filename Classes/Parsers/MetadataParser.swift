@@ -256,8 +256,8 @@ struct ParsedMediaMetadata: Hashable, Sendable, Encodable {
     let title: String?
     let mediaType: MediaType
     let year: Int?
-    let season: Int?
-    let episode: Int?
+    var season: Int?
+    var episode: Int?
     let confidence: Confidence
     let collector: MetadataCollectorSource
     var absoluteEpisode: [Int]? = nil

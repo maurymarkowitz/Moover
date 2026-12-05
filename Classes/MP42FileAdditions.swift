@@ -53,6 +53,7 @@ enum AudioFormatPolicy {
         let outputFormats: [String]
         let requiresConversion: Bool
         let isSupported: Bool
+        let tooltip: String
     }
 
     static func plan(for track: MP42AudioTrack) -> TrackPlan {
@@ -60,12 +61,14 @@ enum AudioFormatPolicy {
         let isSupported = isTrackMuxable(track.format) || trackNeedConversion(track.format)
         var outputFormats = [inputFormat]
         var requiresConversion = false
+        var keepsOriginal = false
 
         if track.format == kMP42AudioCodecType_AC3 ||
             track.format == kMP42AudioCodecType_EnhancedAC3 {
             if Prefs.audioConvertAC3 {
                 if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
                     outputFormats = [inputFormat, "AAC"]
+                    keepsOriginal = true
                 } else {
                     outputFormats = ["AAC"]
                 }
@@ -78,6 +81,7 @@ enum AudioFormatPolicy {
                 requiresConversion = true
             case 2:
                 outputFormats = [inputFormat, "AAC"]
+                keepsOriginal = true
                 requiresConversion = true
             default:
                 outputFormats = ["AAC"]
@@ -86,14 +90,25 @@ enum AudioFormatPolicy {
         }
 
         if trackNeedConversion(track.format) {
+            keepsOriginal = false
             outputFormats = ["AAC"]
             requiresConversion = true
+        }
+
+        let tooltip: String
+        if !requiresConversion {
+            tooltip = "\(inputFormat) audio: no conversion is needed."
+        } else if keepsOriginal {
+            tooltip = "The original \(inputFormat) audio track will be kept. An AAC copy will be added for playback compatibility."
+        } else {
+            tooltip = "The \(inputFormat) audio track will be converted to \(outputFormats.joined(separator: " and "))."
         }
 
         return TrackPlan(
             outputFormats: outputFormats,
             requiresConversion: requiresConversion,
-            isSupported: isSupported
+            isSupported: isSupported,
+            tooltip: tooltip
         )
     }
 

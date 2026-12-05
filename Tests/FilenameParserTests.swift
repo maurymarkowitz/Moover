@@ -113,3 +113,51 @@ struct QueueCandidateDisplayTests {
         #expect(item.selectedParsedMetadataResult?.title == "Second Series")
     }
 }
+
+@Suite("Queue episode enrichment")
+struct QueueEpisodeEnrichmentTests {
+    @Test("Missing coordinates are filled without replacing existing values",
+          arguments: [nil, 0, 3] as [Int?])
+    func fillMissingSeason(existingSeason: Int?) throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/part2.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/part2.mp4"))
+        let candidate = ParsedMediaMetadata(originalFilename: "part2.mkv", title: "Example Series",
+            mediaType: .tv, year: 1981, season: existingSeason, episode: 2,
+            confidence: .high, collector: .rulesBasedFilename)
+        item.setParsedMetadataResults([candidate])
+        item.fillMissingEpisodeCoordinates(season: 1, episode: 9, for: candidate)
+        #expect(item.seasonNumber == (existingSeason ?? 1))
+        #expect(item.episodeNumber == 2)
+        let selected = try #require(item.selectedParsedMetadataResult)
+        #expect(selected.season == item.seasonNumber)
+        #expect(selected.episode == 2)
+        switch MetadataParser.bestSearchTerms(from: [selected]) {
+        case .tvShow(_, let season, let episode, _):
+            #expect(season == item.seasonNumber)
+            #expect(episode == 2)
+        default: Issue.record("Enriched TV candidate lost its lookup identity")
+        }
+    }
+
+    @Test("Missing source coordinates stay missing and stale candidates are ignored")
+    func noInventedOrStaleCoordinates() {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let first = ParsedMediaMetadata(originalFilename: "fixture.mkv", title: "First Series",
+            mediaType: .tv, year: nil, season: nil, episode: nil,
+            confidence: .high, collector: .rulesBasedFilename)
+        var second = first
+        second.season = 4
+        item.setParsedMetadataResults([first, second])
+        item.fillMissingEpisodeCoordinates(season: nil, episode: nil, for: first)
+        #expect(item.seasonNumber == nil)
+        #expect(item.episodeNumber == nil)
+        item.selectParsedMetadataResult(at: 1)
+        item.fillMissingEpisodeCoordinates(season: 1, episode: 2, for: first)
+        #expect(item.seasonNumber == 4)
+        #expect(item.episodeNumber == nil)
+        item.fillMissingEpisodeCoordinates(season: 1, episode: 2, for: second)
+        #expect(item.seasonNumber == 4)
+        #expect(item.episodeNumber == 2)
+    }
+}

@@ -791,7 +791,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 metadata: MP42Metadata,
                 imdbID: String?,
                 tmdbID: Int?,
-                tvdbID: Int?
+                tvdbID: Int?,
+                season: Int?,
+                episode: Int?
             )?
 
             for candidate in candidates {
@@ -840,6 +842,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     fetchedEpisodeTitles.append((candidate, loadedResult[.name] as? String))
                 }
 
+                let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
                 if candidate == item.selectedParsedMetadataResult {
                     let map = loadedResult.mediaKind == .movie
                         ? MetadataPrefs.movieResultMap
@@ -849,11 +852,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         metadata: loadedResult.mappedMetadata(to: map, keepEmptyKeys: MetadataPrefs.keepEmptyAnnotations),
                         imdbID: loadedResult.imdbID,
                         tmdbID: loadedResult.tmdbID,
-                        tvdbID: loadedResult.tvdbID
+                        tvdbID: loadedResult.tvdbID,
+                        season: issues.isEmpty && loadedResult.mediaKind == .tvShow ? loadedResult[.season] as? Int : nil,
+                        episode: issues.isEmpty && loadedResult.mediaKind == .tvShow ? loadedResult[.episodeNumber] as? Int : nil
                     )
                 }
 
-                let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
                 if issues.isEmpty {
                     detailLines.append("\(source) found data for this file.")
                 } else {
@@ -909,7 +913,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 for entry in fetchedEpisodeTitles {
                     item.setFetchedEpisodeTitle(entry.title, for: entry.candidate)
                 }
-                if let metadataToCache {
+                if let metadataToCache,
+                   let selectedFetchedMetadata,
+                   item.selectedParsedMetadataResult == selectedFetchedMetadata.candidate {
+                    item.fillMissingEpisodeCoordinates(
+                        season: selectedFetchedMetadata.season,
+                        episode: selectedFetchedMetadata.episode,
+                        for: selectedFetchedMetadata.candidate
+                    )
                     if let metadataIdentifiers {
                         item.updateSelectedMetadataIdentifiers(
                             imdbID: metadataIdentifiers.imdbID,

@@ -146,7 +146,26 @@ The destination fingerprint is checked again before commit to reject files that 
 
 **Acceptance:** Automation behavior and app language match the new workflow and do not imply that uncertain metadata is confirmed.
 
-## Release priority 1 — General custom metadata and standard-field coverage
+## Release priority 1 — Local subtitle discovery with online completion
+
+**Goal:** Find matching subtitle files beside each queued media file or in its subfolders, automatically select/import the appropriate tracks according to the user's subtitle preferences, and use online lookup to fill any remaining selected languages.
+
+- [ ] Review the existing local sidecar subtitle action and working-file import pipeline before extending them. Reuse shared selection, language normalization, removal-policy, and track-naming behavior rather than creating a second independent subtitle system.
+- [ ] Search the media file's own folder and subfolders for supported subtitle files. Define recursion, hidden/package-folder exclusions, sandbox access, and handling of unreadable folders without searching unrelated parent directories.
+- [ ] Match subtitles to the particular movie or TV episode, using filename/release identity, season/episode, language tags, and available metadata. Do not attach another episode's subtitles merely because they share a folder; define ranking and handling of ambiguous or unlabeled files.
+- [ ] Automatically select the best appropriate local tracks for the user's selected languages and import them into the queue item's working MP42File before disk save. Respect subtitle removal/retention preferences and avoid duplicate imports during refresh, editing, retry, or archive restoration.
+- [ ] Determine selected-language coverage after accounting for retained embedded tracks, imported local tracks, and removal settings. A track scheduled for removal must not satisfy language coverage.
+- [ ] If local discovery satisfies the requested languages, show the subtitle icon as a **blue checkmark**. Do not perform an online search solely to replace those successful local selections.
+- [ ] If the user selected multiple languages and only some are available locally, still run the configured online lookup for the missing selected languages. Preserve successful local selections while searching/downloading the remainder.
+- [ ] Add a **blue plus** subtitle state when local subtitles have been selected/imported and online lookup successfully adds missing selected languages. Distinguish this mixed local/online result from the existing online-only green plus state.
+- [ ] Define partial-result presentation when some languages remain unavailable or online lookup fails/is unconfigured. Preserve usable local tracks and identify covered/missing languages in the editor and help text; do not show a successful online addition merely because a search was attempted.
+- [ ] Update subtitle editor rows and tooltips to show embedded, local, online, and unavailable language outcomes consistently. Keep the summary icon consistent with the actual tracks in the working file.
+- [ ] Integrate discovery and any required online completion with queue readiness, cancellation, and unattended AppleScript processing. Do not allow processing to race required scanning/import work or apply stale results after metadata/settings changes.
+- [ ] Add regression coverage for mixed folders, multiple episodes, nested subtitle directories, language variants, complete/partial local coverage, online completion, duplicate prevention, removal settings, and the blue checkmark/blue plus transitions.
+
+**Acceptance:** Matching local subtitle files are automatically selected and added according to user preferences. Successful local coverage shows a blue checkmark. Missing selected languages still receive an online lookup; successful additions on top of local tracks show the new blue plus. Wrong-file subtitles and duplicate tracks are not silently attached, and unavailable languages do not discard successful local results.
+
+## Release priority 2 — General custom metadata and standard-field coverage
 
 **Goal:** Refactor custom metadata so arbitrary iTunes freeform (`----`) items can be added ad hoc through a general collection, without adding a dedicated property or variable for each field. Minimize changes to MP42Foundation.
 
@@ -165,7 +184,7 @@ The destination fingerprint is checked again before commit to reject files that 
 
 **Acceptance:** Adding a new arbitrary `----` field requires a collection entry rather than new field-specific code. Existing/unknown custom data survives round trips. The mapping review documents standard fields populated, unavailable data, and unsupported mappings. The chosen implementation explains and minimizes any MP42Foundation changes.
 
-## Release priority 2 — Modular, multi-page settings
+## Release priority 3 — Modular, multi-page settings
 
 **Goal:** Replace the overly complex settings system with one page/tab for each major kind of data, while allowing each page to appear independently in a dialog.
 
@@ -180,7 +199,7 @@ The destination fingerprint is checked again before commit to reject files that 
 
 **Acceptance:** Settings are understandable by data area; every page can be displayed on its own without copying the UI or logic. Existing preferences migrate intact, and changes have clear, consistent effects on queued items.
 
-## Release priority 3 — Lookup concurrency and UI responsiveness
+## Release priority 4 — Lookup concurrency and UI responsiveness
 
 **Goal:** Review threading across online lookups and choose the simplest execution model that keeps the UI interactive and respects service limits. Fast responses alone do not settle how slow, stalled, or cancelled requests should behave.
 
@@ -196,6 +215,22 @@ The destination fingerprint is checked again before commit to reject files that 
 - [ ] Validate mixed-provider batches, provider failures, timeout/retry exhaustion, Stop, item removal, repeated edits, and clean shutdown; document concurrency limits and service-specific exceptions.
 
 **Acceptance:** Lookup activity remains responsive under slow/failing services, concurrency is bounded and justified, cancellation works, and stale responses cannot overwrite newer selections. The selected design answers whether serialization is per service, per item, or unnecessary without introducing a thread for every request by default.
+
+## Release priority 5 — Help text and state explanations
+
+**Goal:** Review every help-text entry so users can understand the many possible file, lookup, editing, and processing states and know what action to take.
+
+- [ ] Inventory tooltips, column-header help, status messages, dialogs, settings explanations, and editor help. Map each entry to the conditions that actually select it.
+- [ ] Build a state-to-message matrix covering startup/not checked, scanning/searching/downloading/importing, disabled/unconfigured, existing data, new data, partial results, no matches, ambiguous matches, unsupported formats, errors, cancellation, skipped items, and completed processing.
+- [ ] Include interactions with preferences: retaining/removing existing data, selected languages, local/embedded/online subtitles, incomplete language coverage, and optional or unavailable providers. Explain what will be kept, added, converted, or cleared rather than merely saying that data exists.
+- [ ] Audit icon/color explanations alongside the messages, including none, blue checkmark, green plus, the planned mixed local/online blue plus, warnings, and errors. Ensure each explanation reflects the actual working-file contents and planned save behavior.
+- [ ] Distinguish successful file saving from TV handoff outcomes, and interactive review from unattended skipping/reporting. Keep per-file and end-of-run messages consistent.
+- [ ] Use concise, plain wording with a consistent order: current state, planned change or specific problem, then an available action where useful. Remove obsolete wording, contradictory instructions, redundant phrases, and unintended line breaks.
+- [ ] Check coverage of state combinations and transitions so stale or generic help cannot imply success, preservation, or completion incorrectly. Reuse common message construction where it reduces inconsistencies without obscuring meaningful differences.
+- [ ] Review localization, pluralization, filenames/language/provider names, accessibility descriptions, and text fit. Include the separate status-header abbreviation review in each supported language.
+- [ ] Verify representative messages for each state and key combinations against the actual UI and maintain the state/message inventory as behaviors change.
+
+**Acceptance:** Every supported state and important combination has accurate help text. Users can distinguish existing data from pending additions/removals, understand partial outcomes, and see the appropriate next action without relying on icon color alone.
 
 ## Independent backlog
 

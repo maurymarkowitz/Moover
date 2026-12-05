@@ -566,6 +566,17 @@ enum ChapterLookupOutcome: String {
         return parsedMetadataResult(at: selectedMetadataResultIndex)
     }
 
+    /// Enrich a still-selected TV identification without replacing existing or edited coordinates.
+    func fillMissingEpisodeCoordinates(season: Int?, episode: Int?, for candidate: ParsedMediaMetadata) {
+        guard candidate.mediaType == .tv,
+              selectedParsedMetadataResult == candidate,
+              let index = selectedMetadataResultIndex else { return }
+        if seasonNumber == nil, let season, season >= 0 { seasonNumber = season }
+        if episodeNumber == nil, let episode, episode > 0 { episodeNumber = episode }
+        parsedMetadataResults[index].season = seasonNumber
+        parsedMetadataResults[index].episode = episodeNumber
+    }
+
     func updateSelectedMetadataIdentifiers(imdbID: String?, tmdbID: Int?, tvdbID: Int?) {
         guard let selectedMetadataResultIndex,
               parsedMetadataResults.indices.contains(selectedMetadataResultIndex) else { return }
@@ -1063,9 +1074,7 @@ enum ChapterLookupOutcome: String {
             }
         }
         let inputFormats = unique(audioTracks.map(\.formatSummary))
-        let outputFormats = unique(plans.flatMap(\.outputFormats))
         let inputDescription = inputFormats.joined(separator: ", ")
-        let outputDescription = outputFormats.joined(separator: ", ")
 
         guard plans.allSatisfy(\.isSupported) else {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: "The \(inputDescription) audio format cannot be converted.")
@@ -1074,8 +1083,7 @@ enum ChapterLookupOutcome: String {
             return AudioFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) audio: no conversion is needed.")
         }
 
-        // Audio codec changes require encoding samples and rewriting the output.
-        return AudioFormatAnalysis(readiness: .minorIssues, tooltip: "\(inputDescription) audio will be re-encoded as \(outputDescription).")
+        return AudioFormatAnalysis(readiness: .ready, tooltip: unique(plans.map(\.tooltip)).joined(separator: " "))
     }
 
     var subtitleFormatReadiness: FormatReadiness {
