@@ -41,6 +41,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var metadataLookupStatuses: [ObjectIdentifier: MetadataLookupStatus] = [:]
     private var metadataLookupGenerations: [ObjectIdentifier: UUID] = [:]
     private var subtitleDownloadItems = Set<ObjectIdentifier>()
+    private var subtitleDownloadTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var subtitleRefreshTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var pendingSubtitleSettings: [ObjectIdentifier: QueueSubtitleSettings] = [:]
+    private var lastSubtitleSettings: QueueSubtitleSettings?
+    private var subtitleSettingsRefreshScheduled = false
     private var chapterPreparationItems = Set<ObjectIdentifier>()
     private var startRequestedAfterLookups = false
     private var unattendedStartRequested = false
@@ -369,7 +374,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return true
         case #selector(toggleOptions(_:)):
             return true
-        case #selector(toggleStartStop(_:)), #selector(start(_:)):
+        case #selector(toggleStartStop(_:)):
+            return queue.status == .working || subtitleWorkIsActive || startRequestedAfterLookups
+                || (queue.readyCount > 0 && !(0..<queue.count).contains { index in
+                    let item = queue.item(at: index)
+                    return (item.status == .ready || item.status == .editing) && item.lookupPreparationPending
+                })
+        case #selector(start(_:)):
             return queue.status == .working || (queue.readyCount > 0 && !(0..<queue.count).contains { index in
                 let item = queue.item(at: index)
                 return (item.status == .ready || item.status == .editing) && item.lookupPreparationPending
@@ -408,12 +419,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
         ]
 
+        lastSubtitleSettings = QueueSubtitleSettings.load()
         defaultsChangeObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: UserDefaults.standard,
             queue: .main
         ) { [weak self] _ in
             self?.refreshOutputSettingsForQueuedItems()
+            self?.scheduleSubtitleSettingsRefresh()
         }
     }
 
@@ -630,6 +643,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 let identifiedItems = await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
                     for (index, item) in itemsToIdentify.enumerated() {
                         let url = item.fileURL
+                        let cancellation = item.subtitleLookup.cancellation
                         group.addTask {
                             let hadChapterData = item.hasChapterData
                             let mediaRead = QueueItemMediaRead(url: url)
@@ -637,7 +651,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             item.cacheExistingMetadataAnalysis(using: mediaRead)
                             item.analyzeFileReadinessForStartup(using: mediaRead)
                             item.updateChapterDataAvailability(using: mediaRead)
-                            do { try item.prepareLocalSubtitles() }
+                            do { try item.prepareLocalSubtitles(cancellation: cancellation) }
                             catch { print("[Moover Subtitle Debug] Local import failed for \(url.lastPathComponent): \(error.localizedDescription)") }
                             let foundChapterDataInFile = !hadChapterData && item.hasChapterData
                             let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
@@ -715,6 +729,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private func scheduleManualMetadataLookup(for item: QueueItem) {
         item.metadataLookupFinished = false
         metadataLookupGenerations[ObjectIdentifier(item)] = UUID()
+        subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
         item.setPendingSubtitle(nil)
         item.subtitleLookup.reset()
         item.embeddedSubtitleQuery = nil
@@ -958,6 +973,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             print("[Moover Subtitle Debug] Skipped: item is no longer in the queue.")
             return
         }
+        let identity = ObjectIdentifier(item)
+        guard pendingSubtitleSettings[identity] == nil, subtitleRefreshTasks[identity] == nil else { return }
         guard item.subtitleLookup.status == .waiting else {
             print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): lookup already \(item.subtitleLookup.status).")
             return
@@ -1020,18 +1037,22 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         Filename: \(query.videoFileName ?? "<none>"), hash: \(query.openSubtitlesHash ?? "<unavailable>")
         """)
         let generation = item.subtitleLookup.begin()
+        let cancellation = item.subtitleLookup.cancellation
         let row = queue.index(of: item)
         if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
 
         DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
             var responses: [(String, SubtitleServiceResponse)] = []
             for language in missingLanguages {
-                let query = SubtitleLookupQuery(
+                guard !cancellation.isCancelled else { return }
+                var query = SubtitleLookupQuery(
                     fileURL: query.fileURL, mediaType: query.mediaType, title: query.title, year: query.year,
                     language: language, imdbID: query.imdbID, tmdbID: query.tmdbID, tvdbID: query.tvdbID,
                     season: query.season, episode: query.episode, videoFileName: query.videoFileName,
                     openSubtitlesHash: query.openSubtitlesHash, hashCalculationCompleted: true)
+                query.cancellation = cancellation
                 for (name, service) in services {
+                    guard !cancellation.isCancelled else { return }
                     print("[Moover Subtitle Debug] Calling \(name) for \(query.fileURL.lastPathComponent), language=\(language).")
                     let response = service.searchDetailed(query: query)
                     switch response {
@@ -1050,15 +1071,22 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 guard let self, let item, self.queue.index(of: item) >= 0 else { return }
                 guard item.subtitleLookup.generation == generation else { return }
                 item.subtitleLookup.finish(responses, generation: generation)
-                let best = missingLanguages.compactMap { language in
-                    SubtitleRanking.ordered(item.subtitleLookup.results, fileName: item.fileURL.lastPathComponent, language: language).first
-                }
-                if item.pendingSubtitles.isEmpty, let first = best.first {
-                    self.downloadSubtitle(first, for: item, automatically: true, additionalResults: Array(best.dropFirst()))
-                }
+                self.resumeAutomaticSubtitleDownloads(for: item)
                 let row = self.queue.index(of: item)
                 if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
             }
+        }
+    }
+
+    private func resumeAutomaticSubtitleDownloads(for item: QueueItem) {
+        let identity = ObjectIdentifier(item)
+        guard item.subtitleLookup.status == .found,
+              pendingSubtitleSettings[identity] == nil, subtitleRefreshTasks[identity] == nil else { return }
+        let best = item.missingSubtitleLanguages.compactMap { language in
+            SubtitleRanking.ordered(item.subtitleLookup.results, fileName: item.fileURL.lastPathComponent, language: language).first
+        }
+        if let first = best.first {
+            downloadSubtitle(first, for: item, automatically: true, additionalResults: Array(best.dropFirst()))
         }
     }
 
@@ -1079,13 +1107,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let selected = editor.model.selectedResults
             updatedPolicy.languages = Array(Set(settings.selectedLanguages + selected.map(\.language)))
             let reusable = item.pendingSubtitles.filter { pending in
-                selected.contains { pending.selectionID == SubtitleEditorModel.selectionID($0) }
+                selected.contains { SubtitleEditorModel.matches(pending, result: $0) }
             }
             item.setPendingSubtitle(nil)
-            for pending in reusable { item.addPendingSubtitle(pending) }
             item.configureSubtitleSavePolicy(updatedPolicy)
+            for pending in reusable { item.addPendingSubtitle(pending) }
             let downloads = selected.filter { result in
-                !reusable.contains { $0.selectionID == SubtitleEditorModel.selectionID(result) }
+                !reusable.contains { SubtitleEditorModel.matches($0, result: result) }
             }
             if let first = downloads.first {
                 downloadSubtitle(first, for: item, additionalResults: Array(downloads.dropFirst()))
@@ -1099,9 +1127,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         } else if response == .alertThirdButtonReturn {
             showSubtitleLookupSettings()
         } else if response.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+            subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
             item.subtitleLookup.reset()
             if item.status != .working && item.status != .editing {
-                item.setPendingSubtitle(nil)
                 item.configureSubtitleSavePolicy(settings.savePolicy)
             }
             let status = metadataLookupStatuses[ObjectIdentifier(item)]
@@ -1124,19 +1152,25 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         item.status = .editing // Hold the row out of queue processing until the download finishes.
         let row = queue.index(of: item)
         if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
-        Task { @MainActor in
+        subtitleDownloadTasks[identity] = Task { @MainActor in
             defer {
+                subtitleDownloadTasks.removeValue(forKey: identity)
                 subtitleDownloadItems.remove(identity)
                 if item.status == .editing { item.status = originalStatus }
                 let row = queue.index(of: item)
-                if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+                if row >= 0 {
+                    updateUI(indexes: IndexSet(integer: row))
+                    if item.subtitleLookup.generation != generation { resumeAutomaticSubtitleDownloads(for: item) }
+                }
                 try? saveToDisk()
             }
             var downloadFailures: [String] = []
             for result in [result] + additionalResults {
-                guard queue.index(of: item) >= 0, item.subtitleLookup.generation == generation else { return }
+                guard !Task.isCancelled, queue.index(of: item) >= 0, item.subtitleLookup.generation == generation else { return }
                 do {
                     let candidates = try await PendingQueueSubtitle.downloadCandidates(result: result, openSubtitlesKey: settings.openSubtitlesKey, subDLKey: settings.subDLKey, subSourceKey: settings.subSourceKey)
+                    guard !Task.isCancelled, queue.index(of: item) >= 0,
+                          item.subtitleLookup.generation == generation else { return }
                     var subtitle: PendingQueueSubtitle
                     if candidates.count == 1, let candidate = candidates.first {
                         subtitle = candidate
@@ -1170,13 +1204,19 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     item.addPendingSubtitle(subtitle)
                     do {
                         try await Task.detached(priority: .userInitiated) { try item.prepare(runActions: false) }.value
+                        guard !Task.isCancelled, queue.index(of: item) >= 0,
+                              item.subtitleLookup.generation == generation else { throw CancellationError() }
                     } catch {
-                        item.setPendingSubtitle(nil)
-                        for selected in previous { item.addPendingSubtitle(selected) }
+                        // Drain an import already underway before refresh can touch the model.
+                        try? await Task.detached(priority: .userInitiated) {
+                            try item.rollbackSubtitleImport(subtitle.id, previous: previous)
+                        }.value
                         throw error
                     }
                     print("[Moover Subtitle Debug] Downloaded subtitle imported into working file: \(subtitle.title)")
                 } catch {
+                    guard !Task.isCancelled, queue.index(of: item) >= 0,
+                          item.subtitleLookup.generation == generation else { return }
                     let safeMessage = SubtitleServiceDebug.redacted(error.localizedDescription, secrets: [settings.openSubtitlesKey, settings.wyzieKey, settings.subDLKey, settings.subSourceKey].filter { !$0.isEmpty })
                     if automatically {
                         guard item.subtitleLookup.generation == generation else { return }
@@ -1264,18 +1304,73 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             NSAlert(error: error).runModal()
             return
         }
-        for index in 0..<queue.count {
-            let item = queue.item(at: index)
-            guard item.status != .working && item.status != .editing else { continue }
-            item.subtitleLookup.reset()
-            item.setPendingSubtitle(nil)
-            item.configureSubtitleSavePolicy(updated.savePolicy)
-            let status = metadataLookupStatuses[ObjectIdentifier(item)]
-            if status == .complete || status == .needsReview {
-                scheduleSubtitleLookup(for: item)
+        scheduleSubtitleSettingsRefresh()
+    }
+
+    private func scheduleSubtitleSettingsRefresh() {
+        guard !subtitleSettingsRefreshScheduled else { return }
+        subtitleSettingsRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.subtitleSettingsRefreshScheduled = false
+            let settings = QueueSubtitleSettings.load()
+            guard settings != self.lastSubtitleSettings else { return }
+            self.lastSubtitleSettings = settings
+            for index in 0..<self.queue.count {
+                let item = self.queue.item(at: index)
+                guard item.status != .working, item.status != .completed else { continue }
+                let identity = ObjectIdentifier(item)
+                item.lookupPreparationPending = true
+                self.pendingSubtitleSettings[identity] = settings
+                item.subtitleLookup.reset()
+                self.subtitleDownloadTasks[identity]?.cancel()
+                self.subtitleRefreshTasks[identity]?.cancel()
+            }
+            self.updateUI()
+        }
+    }
+
+    private func beginSubtitleSettingsRefresh(for item: QueueItem) {
+        let identity = ObjectIdentifier(item)
+        guard subtitleRefreshTasks[identity] == nil,
+              let settings = pendingSubtitleSettings.removeValue(forKey: identity) else { return }
+        let previousDownload = subtitleDownloadTasks[identity]
+        let initialPreparation = filenameIdentificationTask
+        subtitleRefreshTasks[identity] = Task { @MainActor in
+            var originalStatus: QueueItem.Status?
+            var completed = false
+            defer {
+                subtitleRefreshTasks.removeValue(forKey: identity)
+                if item.status == .editing, let originalStatus { item.status = originalStatus }
+                if queue.index(of: item) >= 0 {
+                    if completed || item.subtitleLookup.status == .waiting { scheduleSubtitleLookup(for: item) }
+                    try? saveToDisk()
+                    updateUI()
+                }
+            }
+            await previousDownload?.value
+            await initialPreparation?.value
+            guard !Task.isCancelled, queue.index(of: item) >= 0 else { return }
+            guard item.status != .working, item.status != .editing else {
+                pendingSubtitleSettings[identity] = settings
+                return
+            }
+            originalStatus = item.status
+            item.status = .editing
+            let cancellation = item.subtitleLookup.cancellation
+            let generation = item.subtitleLookup.generation
+            do {
+                try await Task.detached(priority: .utility) {
+                    try item.refreshSubtitleSettings(settings.savePolicy, cancellation: cancellation)
+                }.value
+                completed = !Task.isCancelled && !cancellation.isCancelled
+                    && item.subtitleLookup.generation == generation
+            } catch {
+                if !Task.isCancelled, !cancellation.isCancelled {
+                    item.subtitleLookup.skip(.failed, message: error.localizedDescription)
+                }
             }
         }
-        table.reloadData()
     }
 
     private func metadataMatchScore(_ result: MetadataResult, candidate: ParsedMediaMetadata) -> Int {
@@ -1465,6 +1560,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         table.beginUpdates()
 
         let removedItems = queue.items(at: indexes)
+        for item in removedItems {
+            let identity = ObjectIdentifier(item)
+            item.subtitleLookup.cancel()
+            subtitleDownloadTasks[identity]?.cancel()
+            subtitleRefreshTasks[identity]?.cancel()
+            pendingSubtitleSettings.removeValue(forKey: identity)
+        }
 
         if queue.count > indexes.last! {
             queue.remove(at: indexes)
@@ -1674,11 +1776,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = queue.item(at: index)
             guard item.status == .ready || item.status == .editing else { continue }
             let identity = ObjectIdentifier(item)
+            if pendingSubtitleSettings[identity] != nil,
+               subtitleRefreshTasks[identity] == nil,
+               (item.status == .ready || subtitleDownloadTasks[identity] != nil) {
+                beginSubtitleSettingsRefresh(for: item)
+            }
             let metadata = metadataLookupStatuses[identity]
             let busy = item.fileReadinessIndicatorsArePending
                 || metadata == .parsing || metadata == .searching
                 || item.subtitleLookup.status == .searching
                 || subtitleDownloadItems.contains(identity)
+                || subtitleRefreshTasks[identity] != nil || pendingSubtitleSettings[identity] != nil
                 || chapterPreparationItems.contains(identity)
             if !busy, item.status == .ready, item.needsChapterLookupPreparation {
                 item.lookupPreparationPending = true
@@ -1705,6 +1813,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return pending
     }
 
+    private var subtitleWorkIsActive: Bool {
+        !subtitleDownloadTasks.isEmpty || !subtitleRefreshTasks.isEmpty || (0..<queue.count).contains { index in
+            let item = queue.item(at: index)
+            return item.subtitleLookup.status == .searching
+                || (item.fileReadinessIndicatorsArePending && !item.subtitleLookup.cancellation.isCancelled
+                    && item.actions.contains { $0 is QueueSubtitlesAction })
+        }
+    }
+
     private func updateState() {
         let lookupsPending = refreshLookupReadiness()
         if queue.status != .working {
@@ -1715,7 +1832,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
         }
         if let startStopItem = window?.toolbar?.items.first(where: { $0.itemIdentifier == .queueStartStop }) {
-            startStopItem.isEnabled = queue.status == .working || (queue.readyCount > 0 && !lookupsPending)
+            let canStop = queue.status == .working || subtitleWorkIsActive || startRequestedAfterLookups
+            if let toolbar = window?.toolbar { toolbarDelegate.setState(working: canStop, toolbar: toolbar) }
+            startStopItem.isEnabled = canStop || (queue.readyCount > 0 && !lookupsPending)
         }
         if lookupsPending, queue.status != .working {
             statusLabel.stringValue = "Waiting for lookups to finish."
@@ -1735,6 +1854,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             if unattendedStartRequested { queue.start(unattended: true) }
             unattendedStartRequested = false
             return
+        }
+        for index in 0..<queue.count {
+            let item = queue.item(at: index)
+            if item.status == .ready, item.subtitleLookup.status == .cancelled {
+                item.subtitleLookup.reset()
+                pendingSubtitleSettings[ObjectIdentifier(item)] = QueueSubtitleSettings.load()
+                item.lookupPreparationPending = true
+            }
         }
         if refreshLookupReadiness() {
             startRequestedAfterLookups = true
@@ -1817,11 +1944,21 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if queue.status != .working {
             finishWaitingScripts(runID: nil, result: Queue.RunSummary(stopped: true).scriptResult)
         }
+        for index in 0..<queue.count {
+            let item = queue.item(at: index)
+            guard item.status != .working, item.status != .completed else { continue }
+            let identity = ObjectIdentifier(item)
+            pendingSubtitleSettings.removeValue(forKey: identity)
+            item.subtitleLookup.cancel()
+            subtitleDownloadTasks[identity]?.cancel()
+            subtitleRefreshTasks[identity]?.cancel()
+        }
         queue.stop()
+        updateUI()
     }
 
     @IBAction func toggleStartStop(_ sender: Any?) {
-        if queue.status == .working {
+        if queue.status == .working || subtitleWorkIsActive || startRequestedAfterLookups {
             stop(self)
         } else {
             start(self)
@@ -2081,7 +2218,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 // Startup takes priority over restored selections and cached lookup results.
                 indicator.contentTintColor = .secondaryLabelColor
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
-            } else if columnIdentifier == textColumn, subtitleDownloadItems.contains(ObjectIdentifier(item)) {
+            } else if columnIdentifier == textColumn,
+                      subtitleDownloadItems.contains(ObjectIdentifier(item)) || subtitleRefreshTasks[ObjectIdentifier(item)] != nil {
                 indicator.contentTintColor = nil
                 setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
             } else if columnIdentifier == textColumn, item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles) {
@@ -2405,6 +2543,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         default:
             item.selectParsedMetadataResult(at: sender.selectedTag())
+            subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
             item.setPendingSubtitle(nil)
             item.subtitleLookup.reset()
             item.embeddedSubtitleQuery = nil

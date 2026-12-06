@@ -36,7 +36,7 @@ public struct SubtitlesSubSource: SubtitleService {
             if let type = query.mediaType {
                 items.append(URLQueryItem(name: "type", value: type == .tv ? "series" : "movie"))
             }
-            let movieResponse: SubSourceResponse<[SubSourceMovie]> = try get("/movies/search", items: items)
+            let movieResponse: SubSourceResponse<[SubSourceMovie]> = try get("/movies/search", items: items, cancellation: query.cancellation)
             var movies = (movieResponse.data ?? []).filter {
                 if let requested = query.season, let actual = $0.season, requested != actual { return false }
                 if let requested = query.year, let actual = $0.releaseYear, requested != actual { return false }
@@ -69,7 +69,7 @@ public struct SubtitlesSubSource: SubtitleService {
                     URLQueryItem(name: "movieId", value: String(movie.movieId)),
                     URLQueryItem(name: "language", value: language.lowercased()),
                     URLQueryItem(name: "limit", value: "100")
-                ])
+                ], cancellation: query.cancellation)
                 results += (response.data ?? []).compactMap { subtitle in
                     guard subtitle.subtitleId > 0,
                           let url = URL(string: baseURL + "/subtitles/\(subtitle.subtitleId)/download") else { return nil }
@@ -92,11 +92,11 @@ public struct SubtitlesSubSource: SubtitleService {
         }
     }
 
-    private func get<Value: Decodable>(_ path: String, items: [URLQueryItem]) throws -> SubSourceResponse<Value> {
+    private func get<Value: Decodable>(_ path: String, items: [URLQueryItem], cancellation: SubtitleWorkCancellation?) throws -> SubSourceResponse<Value> {
         guard var components = URLComponents(string: baseURL + path) else { throw SubtitleServiceFailure.invalidResponse }
         components.queryItems = items.sorted { $0.name < $1.name }
         guard let url = components.url else { throw SubtitleServiceFailure.invalidResponse }
-        let data = try SubtitleServiceHTTP.get(url, headers: ["X-API-Key": apiKey, "Accept": "application/json"]).get()
+        let data = try SubtitleServiceHTTP.get(url, headers: ["X-API-Key": apiKey, "Accept": "application/json"], cancellation: cancellation).get()
         let response = try JSONDecoder().decode(SubSourceResponse<Value>.self, from: data)
         guard response.success else {
             throw SubtitleServiceFailure.requestFailed("SubSource: " + (response.message ?? response.error ?? "Search failed."))

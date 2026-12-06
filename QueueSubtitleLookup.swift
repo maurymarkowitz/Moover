@@ -6,7 +6,7 @@ import MP42Foundation
 /// Accessed on the main thread with the rest of the queue's presentation state.
 final class QueueSubtitleLookup {
     enum Status {
-        case waiting, searching, found, notFound, failed, notConfigured, disabled
+        case waiting, searching, found, notFound, failed, notConfigured, disabled, cancelled
     }
 
     private(set) var status: Status = .waiting
@@ -14,13 +14,23 @@ final class QueueSubtitleLookup {
     private(set) var foundProviders: [String] = []
     private(set) var message = "Waiting for metadata lookup to finish."
     private(set) var generation = UUID()
+    private(set) var cancellation = SubtitleWorkCancellation()
 
     func reset() {
+        cancellation.cancel()
+        cancellation = SubtitleWorkCancellation()
         generation = UUID()
         status = .waiting
         results = []
         foundProviders = []
         message = "Waiting for metadata lookup to finish."
+    }
+
+    func cancel() {
+        reset()
+        cancellation.cancel()
+        status = .cancelled
+        message = "Subtitle lookup was stopped."
     }
 
     func skip(_ status: Status, message: String) {
@@ -115,7 +125,7 @@ final class QueueSubtitleLookup {
     }
 }
 
-struct QueueSubtitleSettings {
+struct QueueSubtitleSettings: Equatable {
     enum Provider: String, CaseIterable {
         case openSubtitles, wyzie, subDL, subSource
 
@@ -354,18 +364,35 @@ struct SubtitleEditorModel {
         let code: String
         let result: SubtitlesResult?
         let exists: Bool
+        let downloaded: Bool
         var checked: Bool
     }
 
     let releases: [Release]
     let preferredLanguages: [String]
     let existingLanguages: Set<String>
+    private let pending: [PendingQueueSubtitle]
+    private let pendingResults: [SubtitlesResult]
     var removeAll: Bool
     var removeUnselected: Bool
     private(set) var selectedIndex = 0
     private(set) var rows: [LanguageRow] = []
 
     init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy) {
+        self.pending = pending
+        var available = results
+        for subtitle in pending where !available.contains(where: { Self.matches(subtitle, result: $0) }) {
+            let identity = subtitle.selectionID?.split(separator: ":", maxSplits: 1).map(String.init)
+            let source = identity?.count == 2 ? identity?.first ?? "Downloaded" : "Downloaded"
+            let id = identity?.count == 2 ? identity?.last ?? subtitle.id.uuidString : subtitle.id.uuidString
+            available.append(SubtitlesResult(
+                id: id,
+                downloadURL: nil, language: subtitle.language, format: subtitle.format,
+                source: source,
+                release: subtitle.title))
+        }
+        pendingResults = available.filter { result in pending.contains { Self.matches($0, result: result) } }
+        let results = available
         preferredLanguages = settings.selectedLanguages.map(SubtitleSavePolicy.normalized)
         self.existingLanguages = Set(existingLanguages.map(SubtitleSavePolicy.normalized))
         removeAll = policy.removeAll
@@ -393,7 +420,7 @@ struct SubtitleEditorModel {
         releases = grouped
         let index = grouped.firstIndex { release in
             release.results.contains { result in
-                pending.contains { $0.selectionID == Self.selectionID(result) || ($0.language == result.language && ($0.title == result.release || $0.title == result.fileName)) }
+                pending.contains { Self.matches($0, result: result) }
             }
         } ?? 0
         selectRelease(index)
@@ -401,6 +428,14 @@ struct SubtitleEditorModel {
 
     static func selectionID(_ result: SubtitlesResult) -> String {
         (result.source ?? "") + ":" + result.id
+    }
+
+    /// Stable IDs let restored downloads be represented without a live or expiring provider URL.
+    static func matches(_ pending: PendingQueueSubtitle, result: SubtitlesResult) -> Bool {
+        if result.source == "Downloaded", result.id == pending.id.uuidString { return true }
+        if let id = pending.selectionID { return id == selectionID(result) }
+        return SubtitleSavePolicy.normalized(pending.language) == SubtitleSavePolicy.normalized(result.language)
+            && (pending.title == result.release || pending.title == result.fileName)
     }
 
     private static func releaseKey(_ name: String, language: String) -> String {
@@ -416,13 +451,15 @@ struct SubtitleEditorModel {
     mutating func selectRelease(_ index: Int) {
         selectedIndex = index
         let results = releases.indices.contains(index) ? releases[index].results : []
-        let codes = Set(preferredLanguages + Array(existingLanguages) + results.map { SubtitleSavePolicy.normalized($0.language) })
+        let codes = Set(preferredLanguages + Array(existingLanguages) + (results + pendingResults).map { SubtitleSavePolicy.normalized($0.language) })
         rows = MP42Languages.orderedPracticalLanguageTags(Array(codes), preservingOtherLanguages: true).map { code in
             let result = results.first { SubtitleSavePolicy.normalized($0.language) == code }
-            let exists = existingLanguages.contains(code)
+                ?? pendingResults.first { SubtitleSavePolicy.normalized($0.language) == code }
+            let downloaded = result.map { result in pending.contains { Self.matches($0, result: result) } } ?? false
+            let exists = existingLanguages.contains { SubtitleSourceSummary.matches($0, code) }
             let keepsExisting = exists && !removeAll && (!removeUnselected || preferredLanguages.contains(code))
-            return LanguageRow(code: code, result: result, exists: exists,
-                checked: preferredLanguages.contains(code) && result != nil && !keepsExisting)
+            return LanguageRow(code: code, result: result, exists: exists, downloaded: downloaded,
+                checked: (preferredLanguages.contains(code) || downloaded) && result != nil && !keepsExisting)
         }
     }
 
@@ -554,7 +591,7 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         indicator.imageScaling = .scaleProportionallyUpOrDown
         indicator.imageAlignment = .alignCenter
         indicator.contentTintColor = added ? .systemGreen : (existing ? .systemBlue : (unavailable ? .systemRed : .secondaryLabelColor))
-        let status = added ? "Selected for download" : (existing ? "Already in the file" : (unavailable ? "Selected in settings but unavailable for this release" : "No subtitle selected"))
+        let status = added ? (entry.downloaded ? "Downloaded and selected to add" : "Selected for download") : (existing ? "Already in the file" : (unavailable ? "Selected in settings but unavailable for this release" : "No subtitle selected"))
         indicator.toolTip = status
         indicator.setAccessibilityLabel(name + ": " + status)
         let label = NSTextField(labelWithString: name)
@@ -684,6 +721,57 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         NSApp.stopModal(withCode: .alertSecondButtonReturn)
+        return true
+    }
+}
+
+/// Shared cancellation for synchronous directory/service work that cannot use Task cancellation.
+final class SubtitleWorkCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var handlers: [UUID: @Sendable () -> Void] = [:]
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let callbacks = Array(handlers.values)
+        handlers.removeAll()
+        lock.unlock()
+        callbacks.forEach { $0() }
+    }
+
+    func onCancel(_ handler: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            handler()
+        } else {
+            handlers[id] = handler
+            lock.unlock()
+        }
+        return id
+    }
+
+    func removeHandler(_ id: UUID) {
+        lock.lock()
+        handlers.removeValue(forKey: id)
+        lock.unlock()
+    }
+
+    /// Only the small model commit holds the lock; scanning and networking remain cancellable.
+    @discardableResult
+    func commitIfActive(_ body: () -> Void) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !cancelled else { return false }
+        body()
         return true
     }
 }

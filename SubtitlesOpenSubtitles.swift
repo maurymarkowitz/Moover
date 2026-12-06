@@ -84,7 +84,7 @@ public struct SubtitlesOpenSubtitles: SubtitleService {
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "%20", with: "+")
         guard let url = components.url else { return .failure(.invalidResponse) }
 
-        switch SubtitleServiceHTTP.get(url, headers: headers) {
+        switch SubtitleServiceHTTP.get(url, headers: headers, cancellation: query.cancellation) {
         case .failure(let error):
             return .failure(error)
         case .success(let data):

@@ -332,7 +332,8 @@ enum ChapterLookupOutcome: String {
         }
     }
 
-    func prepareLocalSubtitles() throws {
+    func prepareLocalSubtitles(cancellation: SubtitleWorkCancellation? = nil) throws {
+        if cancellation?.isCancelled == true { throw CancellationError() }
         let localActions = actions.filter { $0 is QueueSubtitlesAction }
         discardRedundantSubtitleDownloads()
         guard !localActions.isEmpty else {
@@ -343,11 +344,56 @@ enum ChapterLookupOutcome: String {
         for action in localActions {
             let id = ObjectIdentifier(action)
             guard !queue.sync(execute: { completedPreActionIDs.contains(id) }) else { continue }
-            _ = action.runAction(self)
+            if let action = action as? QueueSubtitlesAction {
+                _ = action.runAction(self, cancellation: cancellation)
+            }
+            if cancellation?.isCancelled == true { throw CancellationError() }
             _ = queue.sync { completedPreActionIDs.insert(id) }
         }
         discardRedundantSubtitleDownloads()
         try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
+    }
+
+    /// Preserve valid staged selections while making newly selected languages discoverable.
+    func refreshSubtitleSettings(_ policy: SubtitleSavePolicy, cancellation: SubtitleWorkCancellation) throws {
+        if cancellation.isCancelled { throw CancellationError() }
+        configureSubtitleSavePolicy(policy)
+        queue.sync {
+            pendingSubtitlesInternal.removeAll { pending in
+                !policy.languages.contains { SubtitleSourceSummary.matches(pending.language, $0) }
+            }
+            sourceSubtitlesInternal.removeAll { source in
+                source.isLocal && !policy.languages.contains { SubtitleSourceSummary.matches(source.language, $0) }
+            }
+            for action in actionsInternal where action is QueueSubtitlesAction {
+                completedPreActionIDs.remove(ObjectIdentifier(action))
+            }
+        }
+        if let file = mp4File, let state = file.queueSubtitleWorkingState {
+            let removed = state.localTracks.filter { track in
+                !policy.languages.contains { SubtitleSourceSummary.matches(track.language, $0) }
+            }
+            file.removeTracks(removed.filter { track in file.tracks.contains { $0 === track } })
+            state.localTracks.removeAll { track in removed.contains { $0 === track } }
+            state.localImporters.removeAll { importer in
+                !importer.tracks.contains { track in state.localTracks.contains { $0 === track } }
+            }
+        }
+        try prepareLocalSubtitles(cancellation: cancellation)
+    }
+
+    func rollbackSubtitleImport(_ id: UUID, previous: [PendingQueueSubtitle]) throws {
+        // An identity change may already have cleared selections. Do not resurrect them.
+        if pendingSubtitles.contains(where: { $0.id == id }) {
+            setPendingSubtitle(nil)
+            for subtitle in previous { addPendingSubtitle(subtitle) }
+        }
+        try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
+    }
+
+    func replaceLocalSubtitleSources(_ tracks: [MP42Track]) {
+        queue.sync { sourceSubtitlesInternal.removeAll(where: \.isLocal) }
+        recordSubtitleSources(tracks, append: true)
     }
 
     var existingSubtitleLanguages: [String] { queue.sync { existingSubtitleLanguagesInternal } }
@@ -1228,6 +1274,7 @@ enum ChapterLookupOutcome: String {
         case .searching: return "Searching for subtitles."
         case .notFound: return "No subtitles were found for the missing languages."
         case .failed: return "Subtitle lookup failed."
+        case .cancelled: return "Subtitle lookup was stopped."
         case .notConfigured: return "Subtitle lookup is not configured."
         case .disabled:
             if subtitleSavePolicy?.languages.isEmpty == true { return "No subtitle languages selected." }

@@ -536,3 +536,226 @@ struct RedundantSubtitleDownloadTests {
         #expect(item.subtitleTooltip.contains("French subtitles were missing but were found online and will be added."))
     }
 }
+
+@Suite("Subtitle editor restored selections")
+struct SubtitleEditorRestorationTests {
+    private func settings(_ extra: [String] = []) -> QueueSubtitleSettings {
+        QueueSubtitleSettings(enabled: true, provider: .openSubtitles, language: "en",
+            openSubtitlesKey: "", wyzieKey: "", additionalLanguages: extra)
+    }
+
+    @Test("Downloaded English remains checked and available without provider results",
+          arguments: [nil, "OpenSubtitles:opensubtitles:123"] as [String?])
+    func restoredEnglish(_ selectionID: String?) throws {
+        let pending = PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "en",
+            title: "Example.Release", selectionID: selectionID)
+        let settings = settings()
+        var model = SubtitleEditorModel(results: [], fileName: "Example.mkv", settings: settings,
+            existingLanguages: [], pending: [pending], policy: settings.savePolicy)
+        let rowIndex = try #require(model.rows.firstIndex { $0.code == "en" })
+        let row = model.rows[rowIndex]
+        #expect(row.checked)
+        #expect(row.downloaded)
+        #expect(row.result != nil)
+        #expect(!row.exists)
+        #expect(model.releases.count == 1)
+        let selected = try #require(model.selectedResults.first)
+        #expect(SubtitleEditorModel.matches(pending, result: selected))
+        #expect(selected.downloadURL == nil)
+        model.setChecked(false, row: rowIndex)
+        #expect(model.selectedResults.isEmpty)
+    }
+
+    @Test("Downloads from different releases are all retained by the popup")
+    func multipleReleases() {
+        let english = PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "en", title: "Release A", selectionID: "Wyzie:en-id")
+        let french = PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "fr", title: "Release B", selectionID: "Wyzie:fr-id")
+        let settings = settings(["fr"])
+        let model = SubtitleEditorModel(results: [], fileName: "Example.mkv", settings: settings,
+            existingLanguages: [], pending: [english, french], policy: settings.savePolicy)
+        #expect(model.rows.filter(\.checked).count == 2)
+        #expect(model.rows.filter(\.downloaded).count == 2)
+        #expect(model.selectedResults.contains { SubtitleEditorModel.matches(english, result: $0) })
+        #expect(model.selectedResults.contains { SubtitleEditorModel.matches(french, result: $0) })
+    }
+
+    @Test("Available live results are reused instead of duplicated")
+    func liveResult() {
+        let result = SubtitlesResult(id: "123", downloadURL: nil, language: "en", format: "srt", source: "OpenSubtitles", release: "Release A")
+        let pending = PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "en", title: "Release A", selectionID: "OpenSubtitles:123")
+        let settings = settings(["fr"])
+        let model = SubtitleEditorModel(results: [result], fileName: "Example.mkv", settings: settings,
+            existingLanguages: [], pending: [pending], policy: settings.savePolicy)
+        #expect(model.releases.count == 1)
+        #expect(model.rows.first { $0.code == "en" }?.downloaded == true)
+        #expect(model.rows.first { $0.code == "fr" }?.result == nil)
+        #expect(model.rows.first { $0.code == "fr" }?.checked == false)
+    }
+}
+
+@Suite("Subtitle cancellation and refresh")
+struct SubtitleCancellationRefreshTests {
+    private let cues = Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n".utf8)
+
+    @Test("Reset and Stop reject late provider results and cancel the old work ticket")
+    func staleProviderResults() {
+        let lookup = QueueSubtitleLookup()
+        let oldCancellation = lookup.cancellation
+        let oldGeneration = lookup.begin()
+        lookup.reset()
+        #expect(oldCancellation.isCancelled)
+        let result = SubtitlesResult(id: "old", downloadURL: nil, language: "en", format: "srt")
+        lookup.finish([("Old provider", .results([result]))], generation: oldGeneration)
+        #expect(lookup.results.isEmpty)
+        #expect(lookup.status == .waiting)
+        let current = lookup.begin()
+        let currentCancellation = lookup.cancellation
+        lookup.cancel()
+        lookup.finish([("Old provider", .results([result]))], generation: current)
+        #expect(lookup.status == .cancelled)
+        #expect(currentCancellation.isCancelled)
+        #expect(lookup.results.isEmpty)
+        lookup.reset()
+        #expect(!lookup.cancellation.isCancelled)
+    }
+
+    @Test("A cancelled download exits before resolving a provider URL")
+    func cancelledDownload() async {
+        let result = SubtitlesResult(id: "test", downloadURL: nil, language: "en", format: "srt")
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try await PendingQueueSubtitle.downloadCandidates(result: result, openSubtitlesKey: "")
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        #expect(cancelled)
+    }
+
+    @Test("Local refresh adds newly selected languages without duplicating retained tracks")
+    func localLanguageRefresh() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let movie = root.appendingPathComponent("Example.S01E02.mkv")
+        try Data().write(to: movie)
+        for language in ["en", "fr"] {
+            try cues.write(to: root.appendingPathComponent("Example.S01E02.\(language).srt"))
+        }
+        let item = QueueItem(fileURL: movie, destination: root.appendingPathComponent("out.mp4"))
+        let file = MP42File()
+        item.mp4File = file
+        item.addAction(QueueSubtitlesAction())
+        let english = SubtitleSavePolicy(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false)
+        item.configureSubtitleSavePolicy(english)
+        try item.prepareLocalSubtitles()
+        let originalEnglish = try #require(file.tracks.first)
+        #expect(file.tracks.count == 1)
+        let bilingual = SubtitleSavePolicy(mainLanguage: "en", languages: ["en", "fr"], removeAll: false, removeUnselected: false)
+        try item.refreshSubtitleSettings(bilingual, cancellation: SubtitleWorkCancellation())
+        #expect(file.tracks.count == 2)
+        #expect(Set(file.tracks.map(\.language)) == ["en", "fr"])
+        #expect(file.tracks.contains { $0 === originalEnglish })
+        try item.refreshSubtitleSettings(bilingual, cancellation: SubtitleWorkCancellation())
+        #expect(file.tracks.count == 2)
+        try item.refreshSubtitleSettings(english, cancellation: SubtitleWorkCancellation())
+        #expect(file.tracks.count == 1)
+        #expect(file.tracks.first === originalEnglish)
+        #expect(item.sourceSubtitles.filter(\.isLocal).map(\.language) == ["en"])
+        let cancelled = SubtitleWorkCancellation()
+        cancelled.cancel()
+        #expect(!QueueSubtitlesAction().runAction(item, cancellation: cancelled))
+        #expect(throws: CancellationError.self) {
+            try item.refreshSubtitleSettings(bilingual, cancellation: cancelled)
+        }
+        #expect(file.tracks.count == 1)
+        #expect(item.subtitleSavePolicy == english)
+    }
+
+    @Test("Refresh preserves valid downloads and removes only deselected languages")
+    func downloadedLanguageRefresh() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"), destination: URL(fileURLWithPath: "/TV/out.mp4"))
+        let file = MP42File()
+        item.mp4File = file
+        let bilingual = SubtitleSavePolicy(mainLanguage: "en", languages: ["en", "fr"], removeAll: false, removeUnselected: false)
+        item.configureSubtitleSavePolicy(bilingual)
+        let english = PendingQueueSubtitle(id: UUID(), data: cues, format: "srt", language: "en", title: "English")
+        let french = PendingQueueSubtitle(id: UUID(), data: cues, format: "srt", language: "fr", title: "French")
+        item.addPendingSubtitle(english)
+        item.addPendingSubtitle(french)
+        try file.applyQueueSubtitles(item.pendingSubtitles, policy: bilingual)
+        try item.refreshSubtitleSettings(bilingual, cancellation: SubtitleWorkCancellation())
+        #expect(Set(item.pendingSubtitles.map(\.id)) == [english.id, french.id])
+        #expect(file.tracks.count == 2)
+        let englishOnly = SubtitleSavePolicy(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false)
+        try item.refreshSubtitleSettings(englishOnly, cancellation: SubtitleWorkCancellation())
+        #expect(item.pendingSubtitles.map(\.id) == [english.id])
+        #expect(file.tracks.count == 1)
+        #expect(file.tracks.first?.language == "en")
+    }
+
+    @Test("Import rollback keeps prior selections without resurrecting a changed identity")
+    func rollbackImport() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"), destination: URL(fileURLWithPath: "/TV/out.mp4"))
+        let file = MP42File()
+        item.mp4File = file
+        let policy = SubtitleSavePolicy(mainLanguage: "en", languages: ["en", "fr"], removeAll: false, removeUnselected: false)
+        item.configureSubtitleSavePolicy(policy)
+        let english = PendingQueueSubtitle(id: UUID(), data: cues, format: "srt", language: "en", title: "English")
+        let french = PendingQueueSubtitle(id: UUID(), data: cues, format: "srt", language: "fr", title: "French")
+        item.addPendingSubtitle(english)
+        try file.applyQueueSubtitles(item.pendingSubtitles, policy: policy)
+        item.addPendingSubtitle(french)
+        try file.applyQueueSubtitles(item.pendingSubtitles, policy: policy)
+        try item.rollbackSubtitleImport(french.id, previous: [english])
+        #expect(item.pendingSubtitles.map(\.id) == [english.id])
+        #expect(file.tracks.count == 1)
+        item.addPendingSubtitle(french)
+        try file.applyQueueSubtitles(item.pendingSubtitles, policy: policy)
+        item.setPendingSubtitle(nil) // A different media identity was chosen during the import.
+        try item.rollbackSubtitleImport(french.id, previous: [english])
+        #expect(item.pendingSubtitles.isEmpty)
+        #expect(file.tracks.isEmpty)
+    }
+}
+
+private final class BlockingSubtitleURLProtocol: URLProtocol, @unchecked Sendable {
+    static let started = DispatchSemaphore(value: 0)
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "subtitle-cancellation.test"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.started.signal() }
+    override func stopLoading() {}
+}
+
+@Suite("Subtitle HTTP cancellation", .serialized)
+struct SubtitleHTTPCancellationTests {
+    @Test("Cancelling an in-flight provider request releases its synchronous waiter")
+    func cancelInFlightRequest() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [BlockingSubtitleURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let token = SubtitleWorkCancellation()
+        let url = try #require(URL(string: "https://subtitle-cancellation.test/search"))
+        let request = Task.detached {
+            SubtitleServiceHTTP.get(url, cancellation: token, session: session)
+        }
+        let started = await Task.detached {
+            BlockingSubtitleURLProtocol.started.wait(timeout: .now() + 5) == .success
+        }.value
+        #expect(started)
+        token.cancel()
+        switch await request.value {
+        case .failure: break
+        case .success: Issue.record("Cancelled provider request unexpectedly succeeded")
+        }
+    }
+}

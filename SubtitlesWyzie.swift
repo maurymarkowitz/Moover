@@ -56,7 +56,7 @@ public struct SubtitlesWyzie: SubtitleService {
         }
 
         let data: Data
-        switch SubtitleServiceHTTP.get(url) {
+        switch SubtitleServiceHTTP.get(url, cancellation: query.cancellation) {
         case .success(let responseData):
             data = responseData
         case .failure(.httpStatus(404)):

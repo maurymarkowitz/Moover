@@ -19,6 +19,7 @@ struct PendingQueueSubtitle: Codable {
     }
 
     static func downloadCandidates(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "", subSourceKey: String = "") async throws -> [Self] {
+        try Task.checkCancellation()
         var format = (result.format ?? "srt").lowercased()
         guard ["srt", "ass", "ssa"].contains(format) || (result.source == "SubSource" && format == "zip") else {
             throw SubtitleServiceFailure.requestFailed("This subtitle format cannot be imported: \(format).")
@@ -31,6 +32,7 @@ struct PendingQueueSubtitle: Codable {
         } else {
             throw SubtitleServiceFailure.invalidResponse
         }
+        try Task.checkCancellation()
         guard url.scheme == "https" else { throw SubtitleServiceFailure.invalidResponse }
         let request: URLRequest
         switch result.source {
@@ -39,6 +41,7 @@ struct PendingQueueSubtitle: Codable {
         default: request = URLRequest(url: url)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
+        try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else {
             throw SubtitleServiceFailure.invalidResponse
         }
@@ -54,7 +57,9 @@ struct PendingQueueSubtitle: Codable {
         }
         if result.source == "SubSource", format == "zip" {
             let files = try await Task.detached { try SubtitleZIP.files(in: data) }.value
-            let subtitles = files.compactMap { file -> Self? in
+            try Task.checkCancellation()
+            let subtitles = try files.compactMap { file -> Self? in
+                try Task.checkCancellation()
                 let subtitle = Self(id: UUID(), data: file.data, format: file.format,
                                     language: result.language, title: file.name)
                 guard let resource = try? subtitle.makeImportResource() else { return nil }
@@ -71,6 +76,7 @@ struct PendingQueueSubtitle: Codable {
             title: result.release ?? result.fileName ?? result.displayLanguage ?? result.language
         )
         // Validate before accepting the selection; an HTML/JSON error is not a subtitle.
+        try Task.checkCancellation()
         let resource = try subtitle.makeImportResource()
         withExtendedLifetime(resource) {}
         return [subtitle]

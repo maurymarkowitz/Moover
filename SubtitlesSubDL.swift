@@ -48,7 +48,7 @@ public struct SubtitlesSubDL: SubtitleService {
         if let episode = query.episode { items.append(URLQueryItem(name: "episode", value: String(episode))) }
         components.queryItems = items.sorted { $0.name < $1.name }
         guard let url = components.url else { return .failure(.invalidResponse) }
-        switch SubtitleServiceHTTP.get(url, headers: ["Authorization": "Bearer " + apiKey, "Accept": "application/json"]) {
+        switch SubtitleServiceHTTP.get(url, headers: ["Authorization": "Bearer " + apiKey, "Accept": "application/json"], cancellation: query.cancellation) {
         case .failure(let error):
             return .failure(error)
         case .success(let data):

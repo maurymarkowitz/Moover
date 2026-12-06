@@ -83,7 +83,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
     override init() {}
 
     /// Scan only the source folder and its descendants; never follow directory symlinks.
-    static func externalSubtitleURLs(for movieURL: URL) -> [URL] {
+    static func externalSubtitleURLs(for movieURL: URL, cancellation: SubtitleWorkCancellation? = nil) -> [URL] {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         guard let entries = FileManager.default.enumerator(
             at: movieURL.deletingLastPathComponent(),
@@ -94,6 +94,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
 
         var matches: [URL] = []
         for case let url as URL in entries {
+            if cancellation?.isCancelled == true { return [] }
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isSymbolicLink != true else {
                 entries.skipDescendants()
@@ -112,20 +113,21 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
     }
 
     func runAction(_ item: QueueItem) -> Bool {
-        guard let file = item.mp4File else { return false }
+        runAction(item, cancellation: nil)
+    }
+
+    func runAction(_ item: QueueItem, cancellation: SubtitleWorkCancellation?) -> Bool {
+        guard cancellation?.isCancelled != true, let file = item.mp4File else { return false }
         let state = file.queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
         file.queueSubtitleWorkingState = state
-        if !state.localTracks.isEmpty {
-            item.recordSubtitleSources(state.localTracks, append: true)
-            return true
-        }
+        item.replaceLocalSubtitleSources(state.localTracks)
         let embeddedSeries = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue
         let embeddedSeason = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue
         let embeddedEpisode = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
         let series = item.manualMetadataCandidate?.title ?? embeddedSeries ?? item.selectedParsedMetadataResult?.title
         let season = item.seasonNumber ?? embeddedSeason
         let episode = item.episodeNumber ?? embeddedEpisode
-        let matches = Self.externalSubtitleURLs(for: item.fileURL).compactMap { url -> (URL, Int)? in
+        let matches = Self.externalSubtitleURLs(for: item.fileURL, cancellation: cancellation).compactMap { url -> (URL, Int)? in
             guard let score = LocalSubtitleMatching.score(video: item.fileURL, subtitle: url,
                 title: series, year: item.selectedParsedMetadataResult?.year, season: season, episode: episode) else { return nil }
             return (url, score)
@@ -133,6 +135,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
         var subtitlesImporters: [MP42FileImporter] = []
         var rankedTracks: [(track: MP42SubtitleTrack, url: URL, score: Int)] = []
         for (url, score) in matches {
+            guard cancellation?.isCancelled != true else { return false }
             guard let importer = try? MP42FileImporter(url: url) else { continue }
             subtitlesImporters.append(importer)
             for track in importer.tracks.compactMap({ $0 as? MP42SubtitleTrack }) {
@@ -172,13 +175,19 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
             }
         }
         print("[Moover Subtitle Debug] Local subtitles for \(item.fileURL.lastPathComponent): \(matches.count) identity matches; \(selected.count) selected tracks.")
-        item.recordSubtitleSources(selected, append: true)
-        let before = Set(file.tracks.map(ObjectIdentifier.init))
-        SubtitleFormatPolicy.addSourceTracks(selected, to: file)
-        state.localTracks = file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
-        state.localImporters = subtitlesImporters
-
-        return !selected.isEmpty
+        let commit = {
+            let before = Set(file.tracks.map(ObjectIdentifier.init))
+            SubtitleFormatPolicy.addSourceTracks(selected, to: file)
+            state.localTracks += file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
+            state.localImporters += subtitlesImporters.filter { importer in
+                importer.tracks.contains { track in selected.contains { $0 === track } }
+            }
+            item.replaceLocalSubtitleSources(state.localTracks)
+        }
+        if let cancellation {
+            guard cancellation.commitIfActive(commit) else { return false }
+        } else { commit() }
+        return !selected.isEmpty || !state.localTracks.isEmpty
     }
 
     func encode(with aCoder: NSCoder) {}

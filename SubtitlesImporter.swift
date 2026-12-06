@@ -86,7 +86,9 @@ extension SubtitleServiceFailure: LocalizedError {
 }
 
 enum SubtitleServiceHTTP {
-    static func get(_ url: URL, headers: [String: String] = [:]) -> Result<Data, SubtitleServiceFailure> {
+    static func get(_ url: URL, headers: [String: String] = [:], cancellation: SubtitleWorkCancellation? = nil,
+                    session: URLSession = .shared) -> Result<Data, SubtitleServiceFailure> {
+        guard cancellation?.isCancelled != true else { return .failure(.requestFailed("Subtitle lookup was stopped.")) }
         var request = URLRequest(url: url)
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
@@ -99,12 +101,15 @@ enum SubtitleServiceHTTP {
         var data: Data?
         var response: URLResponse?
         var requestError: Error?
-        URLSession.shared.dataTask(with: request) { receivedData, receivedResponse, error in
+        let task = session.dataTask(with: request) { receivedData, receivedResponse, error in
             data = receivedData
             response = receivedResponse
             requestError = error
             semaphore.signal()
-        }.resume()
+        }
+        let handler = cancellation?.onCancel { task.cancel() }
+        defer { if let handler { cancellation?.removeHandler(handler) } }
+        task.resume()
         semaphore.wait()
         SubtitleServiceDebug.logResponse(data: data, response: response, error: requestError, id: debugID, secrets: debugSecrets)
 
@@ -203,6 +208,7 @@ public struct SubtitleLookupQuery: Sendable {
     public let openSubtitlesHash: String?
     /// Also true when hashing was attempted but the file was too small or unreadable.
     public let hashCalculationCompleted: Bool
+    var cancellation: SubtitleWorkCancellation?
 
     public init(
         fileURL: URL,
