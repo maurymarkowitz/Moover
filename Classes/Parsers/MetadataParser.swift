@@ -719,7 +719,11 @@ enum MetadataParser {
         return await collect(from: url, mediaRead: mediaRead)
     }
 
-    static func collect(from url: URL, mediaRead: QueueItemMediaRead) async -> ParsedMediaCollection {
+    static func collect(
+        from url: URL,
+        mediaRead: QueueItemMediaRead,
+        onAppleIntelligenceStart: (@MainActor @Sendable () -> Void)? = nil
+    ) async -> ParsedMediaCollection {
         let embeddedCollection = EmbeddedFileMetadataParser.collect(from: url, mediaRead: mediaRead)
         if embeddedCollection.candidates.contains(where: \.isConfidentIdentification) {
             return ParsedMediaCollection(
@@ -728,7 +732,7 @@ enum MetadataParser {
             )
         }
 
-        var results = await collectFilenameParsers(from: url)
+        var results = await collectFilenameParsers(from: url, onAppleIntelligenceStart: onAppleIntelligenceStart)
         results.append(contentsOf: embeddedCollection.candidates)
         let filename = url.deletingPathExtension().lastPathComponent
         return ParsedMediaCollection(
@@ -748,7 +752,10 @@ enum MetadataParser {
         return rankCandidates(results, filename: url.deletingPathExtension().lastPathComponent)
     }
 
-    private static func collectFilenameParsers(from url: URL) async -> [ParsedMediaMetadata] {
+    private static func collectFilenameParsers(
+        from url: URL,
+        onAppleIntelligenceStart: (@MainActor @Sendable () -> Void)? = nil
+    ) async -> [ParsedMediaMetadata] {
         var results = await withTaskGroup(of: [ParsedMediaMetadata].self) { group in
             group.addTask { SublerRegexParser.parse(from: url) }
             group.addTask { RulesBasedFilenameParser.parseNew(url.path, originalFilename: url.lastPathComponent) }
@@ -766,6 +773,7 @@ enum MetadataParser {
         }
 
         if #available(macOS 26.0, *) {
+            await onAppleIntelligenceStart?()
             results.append(contentsOf: await AppleIntelligenceParser.parse(from: url))
         }
         return results

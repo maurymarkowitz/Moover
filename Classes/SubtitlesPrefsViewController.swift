@@ -23,7 +23,7 @@ final class SubtitlesPrefsViewController: NSViewController {
         self.languages = languages
         stack.addArrangedSubview(languages)
         NSLayoutConstraint.activate([
-            languages.widthAnchor.constraint(equalToConstant: 450),
+            languages.widthAnchor.constraint(equalToConstant: 560),
             languages.heightAnchor.constraint(equalToConstant: 260)
         ])
 

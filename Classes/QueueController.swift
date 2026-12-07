@@ -22,6 +22,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private enum MetadataLookupStatus {
         case waiting
         case parsing
+        case usingAppleIntelligence
         case searching
         case complete
         case needsReview
@@ -690,7 +691,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                                     try? self.saveToDisk()
                                 }
                             }
-                            let results = await MetadataParser.collect(from: url, mediaRead: mediaRead)
+                            let results = await MetadataParser.collect(from: url, mediaRead: mediaRead) {
+                                let identity = ObjectIdentifier(item)
+                                self.metadataLookupStatuses[identity] = .usingAppleIntelligence
+                                let row = self.queue.index(of: item)
+                                if row >= 0 {
+                                    self.updateUI(indexes: IndexSet(integer: row))
+                                }
+                            }
                             return (index, results)
                         }
                     }
@@ -1799,7 +1807,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             let metadata = metadataLookupStatuses[identity]
             let busy = item.fileReadinessIndicatorsArePending
-                || metadata == .parsing || metadata == .searching
+                || metadata == .parsing || metadata == .usingAppleIntelligence || metadata == .searching
                 || item.subtitleLookup.status == .searching
                 || subtitleDownloadItems.contains(identity)
                 || subtitleRefreshTasks[identity] != nil || pendingSubtitleSettings[identity] != nil
@@ -1838,10 +1846,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
+    private var appleIntelligenceIsActive: Bool {
+        (0..<queue.count).contains { index in
+            metadataLookupStatuses[ObjectIdentifier(queue.item(at: index))] == .usingAppleIntelligence
+        }
+    }
+
     private func updateState() {
         let lookupsPending = refreshLookupReadiness()
         if queue.status != .working {
-            if queue.count == 1 {
+            if appleIntelligenceIsActive {
+                statusLabel.stringValue = "Using Apple Intelligence to get file data"
+            } else if queue.count == 1 {
                 statusLabel.stringValue = NSLocalizedString("1 item in queue", comment: "")
             } else {
                 statusLabel.stringValue = String.localizedStringWithFormat(NSLocalizedString("%lu items in queue.", comment: ""), queue.count)
@@ -1852,7 +1868,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             if let toolbar = window?.toolbar { toolbarDelegate.setState(working: canStop, toolbar: toolbar) }
             startStopItem.isEnabled = canStop || (queue.readyCount > 0 && !lookupsPending)
         }
-        if lookupsPending, queue.status != .working {
+        if lookupsPending, queue.status != .working,
+           !appleIntelligenceIsActive {
             statusLabel.stringValue = "Waiting for lookups to finish."
         }
         if !lookupsPending, startRequestedAfterLookups, queue.status != .working {
@@ -2122,10 +2139,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let statusImage: NSImage?
             let statusDescription: String
             let isSpinning: Bool
+            let isUsingAppleIntelligence = metadataLookupStatuses[ObjectIdentifier(item)] == .usingAppleIntelligence
             switch item.status {
             case .ready:
                 statusImage = docImg
-                statusDescription = "Idle"
+                statusDescription = isUsingAppleIntelligence ? "Using Apple Intelligence to get file data" : "Idle"
                 isSpinning = false
             case .editing:
                 statusImage = NSImage(named: "EncodeWorking")
@@ -2171,7 +2189,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     indicator.contentTintColor = nil
                 }
             }
-            setStatusIndicatorImage(indicator, in: cell, image: statusImage, spins: isSpinning)
+            setStatusIndicatorImage(
+                indicator,
+                in: cell,
+                image: isUsingAppleIntelligence ? nil : statusImage,
+                spins: isSpinning || isUsingAppleIntelligence
+            )
             indicator.toolTip = statusDescription
             cell.toolTip = statusDescription
             if !cell.constraints.contains(where: { $0.firstItem === indicator && $0.firstAttribute == .centerX }) {

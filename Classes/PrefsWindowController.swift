@@ -33,8 +33,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
                     item.image = NSImage(systemSymbolName: "rectangle.and.pencil.and.ellipsis", accessibilityDescription: "")
                 case subtitles:
                     item.image = NSImage(systemSymbolName: "captions.bubble", accessibilityDescription: "")
-                case ocr:
-                    item.image = NSImage(systemSymbolName: "doc.text.viewfinder", accessibilityDescription: "")
                 case chapters:
                     item.image = NSImage(systemSymbolName: "list.number", accessibilityDescription: "")
                 case accounts:
@@ -65,7 +63,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     lazy var presetController: PresetPrefsViewController = { return PresetPrefsViewController() }()
     lazy var outputController: OutputPrefsViewController = { return OutputPrefsViewController() }()
     lazy var subtitlesController = SubtitlesPrefsViewController()
-    lazy var ocrController: OCRPrefsViewController = { return OCRPrefsViewController() }()
     lazy var chaptersController = ChaptersPrefsViewController()
     lazy var accountsController = AccountsPrefsViewController()
     lazy var advancedController: AdvancedPrefsViewController = { return AdvancedPrefsViewController() }()
@@ -76,7 +73,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     let presets: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_SETS")
     let output: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_OUTPUT")
     let subtitles = NSToolbarItem.Identifier("TOOLBAR_SUBTITLES")
-    let ocr: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_OCR")
     let chapters = NSToolbarItem.Identifier("TOOLBAR_CHAPTERS")
     let accounts = NSToolbarItem.Identifier("TOOLBAR_ACCOUNTS")
     let advanced: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_ADVANCED")
@@ -97,7 +93,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
         if identifier == presets { return presetController.view }
         if identifier == output { return outputController.view }
         if identifier == subtitles { return subtitlesController.view }
-        if identifier == ocr { return ocrController.view }
         if identifier == chapters { return chaptersController.view }
         if identifier == accounts { return accountsController.view }
         if identifier == advanced { return advancedController.view }

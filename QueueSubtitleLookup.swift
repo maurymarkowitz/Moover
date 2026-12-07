@@ -259,6 +259,12 @@ struct QueueSubtitleSettings: Equatable {
 /// Uses the same language-name mapping as the metadata provider preferences.
 final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
+    private let ocrManager = OCRManager.shared
+    private var ocrObserver: NSObjectProtocol?
+    private var ocrLanguagesByCode: [String: OCRLanguage] {
+        Dictionary(ocrManager.languages.map { ($0.langCode, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     private enum Row {
         case section(String)
         case language(String)
@@ -277,17 +283,21 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
 
     init(selectedLanguages: [String]) {
         selected = Set(selectedLanguages.filter { !$0.isEmpty }.map(SubtitleSavePolicy.normalized))
-        super.init(frame: NSRect(x: 0, y: 0, width: 450, height: 260))
-        let label = NSTextField(labelWithString: "Languages")
-        label.frame = NSRect(x: 0, y: 235, width: 445, height: 22)
-        addSubview(label)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 445, height: 230))
+        super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 260))
+        let scroll = NSScrollView(frame: .zero)
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("language"))
-        column.width = 420
-        table.addTableColumn(column)
-        table.headerView = nil
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let languageColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("language"))
+        languageColumn.title = NSLocalizedString("Languages", comment: "Subtitle language column")
+        languageColumn.width = 410
+        table.addTableColumn(languageColumn)
+        let ocrColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ocr"))
+        ocrColumn.title = NSLocalizedString("OCR data", comment: "OCR language data column")
+        ocrColumn.width = 130
+        table.addTableColumn(ocrColumn)
+        table.frame = NSRect(x: 0, y: 0, width: 540, height: 260)
+        table.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 540, height: 24))
         table.rowHeight = 24
         table.dataSource = self
         table.delegate = self
@@ -297,10 +307,25 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         table.setAccessibilityLabel("Subtitle languages")
         scroll.documentView = table
         addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        ocrObserver = NotificationCenter.default.addObserver(forName: OCRManager.updateNotification,
+                                                              object: nil,
+                                                              queue: .main) { [weak self] _ in
+            self?.table.reloadData()
+        }
         rebuildRows()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        if let ocrObserver { NotificationCenter.default.removeObserver(ocrObserver) }
+    }
 
     private func rebuildRows() {
         let preferred = MP42Languages.preferredPracticalLanguageTags()
@@ -335,6 +360,7 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         let cell = NSTableCellView()
         switch rows[row] {
         case .section(let title):
+            guard tableColumn?.identifier.rawValue != "ocr" else { return cell }
             let label = NSTextField(labelWithString: title)
             label.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
             label.textColor = .secondaryLabelColor
@@ -352,19 +378,32 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
                 line.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
         case .language(let code):
-            let name = MP42Languages.defaultManager.practicalLanguageName(for: code)
-            let button = NSButton(checkboxWithTitle: name, target: self, action: #selector(toggleLanguage(_:)))
-            button.isEnabled = isEnabled
-            button.identifier = NSUserInterfaceItemIdentifier(code)
-            button.state = selected.contains(code) ? .on : .off
-            button.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(button)
-            NSLayoutConstraint.activate([
-                button.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
-                button.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
-                button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                button.heightAnchor.constraint(equalToConstant: 20)
-            ])
+            if tableColumn?.identifier.rawValue == "ocr" {
+                if let item = ocrLanguagesByCode[code] {
+                    let actionCell = OCRLanguageActionCellView(item: item)
+                    cell.addSubview(actionCell)
+                    actionCell.translatesAutoresizingMaskIntoConstraints = false
+                    NSLayoutConstraint.activate([
+                        actionCell.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+                        actionCell.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+                        actionCell.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+                    ])
+                }
+            } else {
+                let name = MP42Languages.defaultManager.practicalLanguageName(for: code)
+                let button = NSButton(checkboxWithTitle: name, target: self, action: #selector(toggleLanguage(_:)))
+                button.isEnabled = isEnabled
+                button.identifier = NSUserInterfaceItemIdentifier(code)
+                button.state = selected.contains(code) ? .on : .off
+                button.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(button)
+                NSLayoutConstraint.activate([
+                    button.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+                    button.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+                    button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    button.heightAnchor.constraint(equalToConstant: 20)
+                ])
+            }
         }
         return cell
     }
@@ -374,6 +413,49 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         if sender.state == .on { selected.insert(code) } else { selected.remove(code) }
         rebuildRows()
         onSelectionChanged?(selectedLanguages)
+    }
+}
+
+private final class OCRLanguageActionCellView: NSView {
+    private let item: OCRLanguage
+    private let button = NSButton(title: "", target: nil, action: nil)
+
+    init(item: OCRLanguage) {
+        self.item = item
+        super.init(frame: .zero)
+        button.target = self
+        button.action = #selector(buttonPressed(_:))
+        button.controlSize = .small
+        button.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor),
+            button.topAnchor.constraint(equalTo: topAnchor),
+            button.bottomAnchor.constraint(equalTo: bottomAnchor),
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 100),
+            button.heightAnchor.constraint(equalToConstant: 22)
+        ])
+        updateTitle()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func updateTitle() {
+        switch item.status {
+        case .available: button.title = NSLocalizedString("Get", comment: "Download OCR language data")
+        case .downloading: button.title = NSLocalizedString("Cancel Download", comment: "Cancel OCR language data download")
+        case .downloaded: button.title = NSLocalizedString("Remove", comment: "Remove OCR language data")
+        }
+    }
+
+    @objc private func buttonPressed(_ sender: NSButton) {
+        switch item.status {
+        case .available: OCRManager.shared.download(item: item)
+        case .downloading: OCRManager.shared.cancelDownload(item: item)
+        case .downloaded: try? OCRManager.shared.removeDownload(item: item)
+        }
+        updateTitle()
     }
 }
 
