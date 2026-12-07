@@ -9,6 +9,7 @@ struct PendingQueueSubtitle: Codable {
     let language: String
     let title: String
     var selectionID: String? = nil
+    var providerName: String? = nil
 
     static func download(result: SubtitlesResult, openSubtitlesKey: String, subDLKey: String = "", subSourceKey: String = "") async throws -> Self {
         let candidates = try await downloadCandidates(result: result, openSubtitlesKey: openSubtitlesKey, subDLKey: subDLKey, subSourceKey: subSourceKey)
@@ -61,7 +62,7 @@ struct PendingQueueSubtitle: Codable {
             let subtitles = try files.compactMap { file -> Self? in
                 try Task.checkCancellation()
                 let subtitle = Self(id: UUID(), data: file.data, format: file.format,
-                                    language: result.language, title: file.name)
+                                    language: result.language, title: file.name, providerName: result.source)
                 guard let resource = try? subtitle.makeImportResource() else { return nil }
                 withExtendedLifetime(resource) {}
                 return subtitle
@@ -73,7 +74,8 @@ struct PendingQueueSubtitle: Codable {
         }
         let subtitle = Self(
             id: UUID(), data: data, format: format, language: result.language,
-            title: result.release ?? result.fileName ?? result.displayLanguage ?? result.language
+            title: result.release ?? result.fileName ?? result.displayLanguage ?? result.language,
+            providerName: result.source
         )
         // Validate before accepting the selection; an HTML/JSON error is not a subtitle.
         try Task.checkCancellation()

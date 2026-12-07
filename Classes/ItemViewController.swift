@@ -74,10 +74,11 @@ final class ItemViewController : NSViewController {
                 s.destPath = Self.displayPath(observed.destURL.path)
                 s.destinationPathField.toolTip = observed.destURL.path
 
-                if observed.status == .ready || observed.status == .completed {
-                    s.editButton.isEnabled = true
-                } else {
-                    s.editButton.isEnabled = false
+                let canEdit = observed.status == .ready || observed.status == .completed
+                s.editButton.isEnabled = canEdit
+                if observed.status != .editing {
+                    s.spinner.stopAnimation(nil)
+                    s.spinner.isHidden = true
                 }
             }
         }
@@ -95,6 +96,7 @@ final class ItemViewController : NSViewController {
 
     @IBAction func edit(_ sender: Any) {
         spinner.isHidden = false
+        spinner.startAnimation(nil)
         delegate.edit(item: item)
     }
 }

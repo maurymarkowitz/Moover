@@ -102,7 +102,7 @@ enum Prefs {
         ud.register(defaults: [_crashOnException, _showOpenPanelAtLaunch, _suppressDonationAlert, _fileType, _organizeAlternateGroups,
                                _organizeAlternateGroups, _inferMediaCharacteristics, _audioMixdown,
                                _audioBitrate, _audioDRC, _audioConvertAC3, _audioKeepAC3, _audioConvertDts,
-                               _audioDtsOptions, _subtitleConvertBitmap, _ratingsCountry, _chaptersPreviewPosition,
+                               _audioDtsOptions, _subtitleConvertBitmap, _subtitleKeepVobSub, _subtitleSearchLocalFiles, _subtitleRemoveAllVobSub, _addOriginalHash, _addOriginalFilename, _ratingsCountry, _chaptersPreviewPosition,
                                _chaptersPreviewTrack, _mp464bitOffset, _mp464bitTimes, _mp4SaveAsOptimize, _forceHvc1,
                                _logFormat, _saveAsLocation, _set4KHDVideoMetadata, _filenameParserMode])
     }
@@ -110,7 +110,7 @@ enum Prefs {
     @Stored(key: "NSApplicationCrashOnException", defaultValue: true)
     private static var crashOnException: Bool
 
-    @Stored(key: "SBShowOpenPanelAtLaunch", defaultValue: true)
+    @Stored(key: "SBShowOpenPanelAtLaunch", defaultValue: false)
     static var showOpenPanelAtLaunch: Bool
 
     @Stored(key: "SBIgnoreDonationAlert", defaultValue: false)
@@ -157,6 +157,21 @@ enum Prefs {
 
     @Stored(key: "SBSubtitleConvertBitmap", defaultValue: true)
     static var subtitleConvertBitmap: Bool
+
+    @Stored(key: "MooverSubtitleKeepVobSub", defaultValue: true)
+    static var subtitleKeepVobSub: Bool
+
+    @Stored(key: "MooverSubtitleRemoveAllVobSub", defaultValue: false)
+    static var subtitleRemoveAllVobSub: Bool
+
+    @Stored(key: "MooverSubtitleSearchLocalFiles", defaultValue: true)
+    static var subtitleSearchLocalFiles: Bool
+
+    @Stored(key: "MooverAddOriginalHash", defaultValue: true)
+    static var addOriginalHash: Bool
+
+    @Stored(key: "MooverAddOriginalFilename", defaultValue: true)
+    static var addOriginalFilename: Bool
 
     @Stored(key: "SBRatingsCountry", defaultValue: "All countries")
     static var ratingsCountry: String

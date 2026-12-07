@@ -949,6 +949,10 @@ struct RulesBasedFilenameParser {
                 let weakCandidateRuleNames = weakEpisodeRuleNames.union([
                     "episode-pattern-\(weakDuplicatePatternIndex)"
                 ])
+                if weakCandidateRuleNames.contains(ruleName),
+                   isCompact4KEpisodeNumber(at: matchRange.lowerBound, in: filename) {
+                    continue
+                }
                 let screenSizes = matched.named("screen_size").map(\.range)
                 let overlapsScreenSize = screenSizes.contains {
                     candidateRange.location < NSMaxRange($0) && $0.location < NSMaxRange(candidateRange)
@@ -1026,6 +1030,14 @@ struct RulesBasedFilenameParser {
             return Match(range: matchRange, season: season, episode: episode, year: nil)
         }
         return nil
+    }
+
+    private static func isCompact4KEpisodeNumber(at index: String.Index, in filename: String) -> Bool {
+        let prefix = filename[..<index]
+        guard prefix.lowercased().hasSuffix("4k") else { return false }
+        let beforeMarker = prefix.dropLast(2)
+        guard let boundary = beforeMarker.last else { return true }
+        return boundary.isWhitespace || boundary == "." || boundary == "_" || boundary == "-"
     }
 
     /// Removes a short episode number from the title prefix only when the same

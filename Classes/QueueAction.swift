@@ -37,6 +37,8 @@ class QueueClearExistingMetadataAction: NSObject, QueueActionProtocol {
             let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue | MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue | MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue | MP42MetadataItemDataType.image.rawValue
 
             metadata.removeItems(metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes)))
+            metadata.removeAllFreeformMetadata()
+            metadata.removeAllQuickTimeSourceMetadata()
             return true
         }
         return false
@@ -117,10 +119,17 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
     }
 
     func runAction(_ item: QueueItem, cancellation: SubtitleWorkCancellation?) -> Bool {
-        guard cancellation?.isCancelled != true, let file = item.mp4File else { return false }
+        guard cancellation?.isCancelled != true, let file = item.mp4File,
+              item.subtitleSavePolicy?.searchLocalFiles ?? Prefs.subtitleSearchLocalFiles else { return false }
         let state = file.queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
         file.queueSubtitleWorkingState = state
         item.replaceLocalSubtitleSources(state.localTracks)
+        if let policy = item.subtitleSavePolicy {
+            let retainedText = item.sourceSubtitles.filter { !$0.isBitmap && $0.isRetained(by: policy) }
+            guard policy.languages.contains(where: { requested in
+                !retainedText.contains { SubtitleSourceSummary.matches($0.language, requested) }
+            }) else { return !state.localTracks.isEmpty }
+        }
         let embeddedSeries = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue
         let embeddedSeason = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue
         let embeddedEpisode = file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
@@ -144,7 +153,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
         }
         // Choose per requested language so a generic English selection does not import
         // separate American and British alternatives, while explicit variants stay distinct.
-        let retained = item.sourceSubtitles.filter { $0.isRetained(by: item.subtitleSavePolicy) }
+        let retained = item.sourceSubtitles.filter { !$0.isBitmap && $0.isRetained(by: item.subtitleSavePolicy) }
         let requested = item.subtitleSavePolicy?.languages
             ?? Array(Set(rankedTracks.map { SubtitleSavePolicy.normalized($0.track.language) })).sorted()
         var selected: [MP42SubtitleTrack] = []
@@ -178,6 +187,7 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
         let commit = {
             let before = Set(file.tracks.map(ObjectIdentifier.init))
             SubtitleFormatPolicy.addSourceTracks(selected, to: file)
+            if !selected.isEmpty { state.policy = nil }
             state.localTracks += file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
             state.localImporters += subtitlesImporters.filter { importer in
                 importer.tracks.contains { track in selected.contains { $0 === track } }
@@ -212,30 +222,7 @@ class QueueSetAction : NSObject, QueueActionProtocol {
     func runAction(_ item: QueueItem) -> Bool {
         guard let metadata = item.mp4File?.metadata else { return false }
 
-        let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue | MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue |
-            MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue
-        
-        let items = preset.metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes))
-        
-        if preset.replaceAnnotations {
-            metadata.removeItems(metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes)))
-        }
-        
-        if items.isEmpty == false {
-            let identifiers = items.map { $0.identifier }
-            metadata.removeItems(metadata.metadataItemsFiltered(byIdentifiers: identifiers))
-            metadata.addItems(items)
-        }
-        
-        let artworks = preset.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt)
-        
-        if preset.replaceArtworks {
-            metadata.removeItems(metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt))
-        }
-        
-        if artworks.isEmpty == false {
-            metadata.addItems(artworks)
-        }
+        preset.apply(to: metadata)
 
         return true
     }
@@ -568,9 +555,11 @@ class QueueRenameChaptersAction : NSObject, QueueActionProtocol {
 class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
     private let databaseIdentifier: String
     private let onlyIfCountsMatch: Bool
+    private let namesOnly: Bool
 
-    init(databaseIdentifier: String, onlyIfCountsMatch: Bool) {
+    init(databaseIdentifier: String, namesOnly: Bool = true, onlyIfCountsMatch: Bool) {
         self.databaseIdentifier = databaseIdentifier
+        self.namesOnly = namesOnly
         self.onlyIfCountsMatch = onlyIfCountsMatch
     }
 
@@ -579,14 +568,14 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
     override var description: String { NSLocalizedString("Look up online chapter names", comment: "Action description") }
 
     func runAction(_ item: QueueItem) -> Bool {
-        guard let file = item.mp4File,
-              let localTrack = file.chapters,
-              !localTrack.chapters.isEmpty else { return false }
-        let localQuality = ChapterNameQuality.classify(chapters: localTrack.chapters.map {
+        guard let file = item.mp4File else { return false }
+        let localTrack = file.chapters
+        if namesOnly && (localTrack?.chapters.isEmpty != false) { return false }
+        let localQuality = ChapterNameQuality.classify(chapters: (localTrack?.chapters ?? []).map {
             (title: $0.title, timestamp: $0.timestamp)
         })
         item.chapterNameQuality = localQuality
-        guard localQuality == .medium else { return false }
+        guard localQuality != .high else { return false }
 
         let mediaType: ChapterLookupQuery.MediaType = item.format == .tv ? .tv : .movie
         guard mediaType == .movie || (item.seasonNumber != nil && item.episodeNumber != nil) else { return false }
@@ -601,7 +590,7 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
                                        year: item.yearNumber,
                                        season: item.seasonNumber,
                                        episode: item.episodeNumber)
-        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
+        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .chaptersDBCom
         item.beginChapterLookup()
         let response = database.service.searchDetailed(query: query)
         item.recordChapterLookupResult(response, totalProviders: 1)
@@ -609,22 +598,35 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
               let result = results.first,
               !result.chapters.isEmpty else { return false }
 
-        if onlyIfCountsMatch && result.chapters.count != localTrack.chapters.count { return false }
+        if onlyIfCountsMatch && result.chapters.count != (localTrack?.chapters.count ?? 0) { return false }
 
-        for (localChapter, onlineChapter) in zip(localTrack.chapters, result.chapters) {
-            localTrack.setTitle(onlineChapter.name, forChapter: localChapter)
+        if namesOnly, let localTrack {
+            for (localChapter, onlineChapter) in zip(localTrack.chapters, result.chapters) {
+                localTrack.setTitle(onlineChapter.name, forChapter: localChapter)
+            }
+        } else {
+            let chapterTrack = MP42ChapterTrack()
+            for chapter in result.chapters {
+                let sample = MP42TextSample()
+                sample.title = chapter.name
+                sample.timestamp = chapter.timestamp
+                chapterTrack.addChapter(sample)
+            }
+            file.addTrack(chapterTrack)
         }
         item.chapterNameQuality = .high
         return true
     }
 
     func encode(with aCoder: NSCoder) {
+        aCoder.encode(namesOnly, forKey: "namesOnly")
         aCoder.encode(databaseIdentifier, forKey: "databaseIdentifier")
         aCoder.encode(onlyIfCountsMatch, forKey: "onlyIfCountsMatch")
     }
 
     required init?(coder aDecoder: NSCoder) {
-        databaseIdentifier = aDecoder.decodeObject(of: NSString.self, forKey: "databaseIdentifier") as? String ?? ChapterDatabase.plex.rawValue
+        namesOnly = !aDecoder.containsValue(forKey: "namesOnly") || aDecoder.decodeBool(forKey: "namesOnly")
+        databaseIdentifier = aDecoder.decodeObject(of: NSString.self, forKey: "databaseIdentifier") as? String ?? ChapterDatabase.chaptersDBCom.rawValue
         onlyIfCountsMatch = aDecoder.decodeBool(forKey: "onlyIfCountsMatch")
     }
 

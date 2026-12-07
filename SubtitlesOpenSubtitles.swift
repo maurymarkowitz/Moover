@@ -38,8 +38,29 @@ public struct SubtitlesOpenSubtitles: SubtitleService {
         guard !apiKey.isEmpty else {
             return .failure(.requestFailed("OpenSubtitles requires an API key to search."))
         }
+        let url: URL
+        do { url = try searchURL(query: query) }
+        catch let error as SubtitleServiceFailure { return .failure(error) }
+        catch { return .failure(.invalidResponse) }
+
+        switch SubtitleServiceHTTP.get(url, headers: headers, cancellation: query.cancellation) {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let data):
+            do {
+                let response = try JSONDecoder().decode(OpenSubtitlesSearchResponse.self, from: data)
+                let results = response.data.flatMap { $0.results }
+                return results.isEmpty ? .noResults : .results(results)
+            } catch {
+                return .failure(.malformedResponse)
+            }
+        }
+    }
+
+    /// Shared request construction lets callers verify lookup identity without networking.
+    func searchURL(query: SubtitleLookupQuery) throws -> URL {
         guard var components = URLComponents(string: endpoint + "/subtitles") else {
-            return .failure(.invalidResponse)
+            throw SubtitleServiceFailure.invalidResponse
         }
 
         var items = [URLQueryItem]()
@@ -53,7 +74,7 @@ public struct SubtitlesOpenSubtitles: SubtitleService {
         if let imdbID = query.imdbID, !imdbID.isEmpty {
             let digits = imdbID.lowercased().hasPrefix("tt") ? String(imdbID.dropFirst(2)) : imdbID
             guard let identifier = Int(digits), identifier > 0 else {
-                return .failure(.requestFailed("OpenSubtitles requires a valid numeric IMDb ID or an ID starting with tt."))
+                throw SubtitleServiceFailure.requestFailed("OpenSubtitles requires a valid numeric IMDb ID or an ID starting with tt.")
             }
             let name = query.season != nil || query.episode != nil ? "parent_imdb_id" : "imdb_id"
             items.append(URLQueryItem(name: name, value: String(identifier)))
@@ -78,24 +99,13 @@ public struct SubtitlesOpenSubtitles: SubtitleService {
             items.append(URLQueryItem(name: "episode_number", value: String(episode)))
         }
         guard items.contains(where: { ["moviehash", "imdb_id", "parent_imdb_id", "tmdb_id", "parent_tmdb_id", "query"].contains($0.name) }) else {
-            return .failure(.requestFailed("OpenSubtitles requires a media ID, filename, or movie hash to search."))
+            throw SubtitleServiceFailure.requestFailed("OpenSubtitles requires a media ID, filename, or movie hash to search.")
         }
         components.queryItems = items.sorted { $0.name < $1.name }
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "%20", with: "+")
-        guard let url = components.url else { return .failure(.invalidResponse) }
+        guard let url = components.url else { throw SubtitleServiceFailure.invalidResponse }
 
-        switch SubtitleServiceHTTP.get(url, headers: headers, cancellation: query.cancellation) {
-        case .failure(let error):
-            return .failure(error)
-        case .success(let data):
-            do {
-                let response = try JSONDecoder().decode(OpenSubtitlesSearchResponse.self, from: data)
-                let results = response.data.flatMap { $0.results }
-                return results.isEmpty ? .noResults : .results(results)
-            } catch {
-                return .failure(.malformedResponse)
-            }
-        }
+        return url
     }
 
     /// Requests a temporary link only for the chosen file; searching never spends download quota.

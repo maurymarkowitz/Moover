@@ -31,6 +31,14 @@ public extension SubtitleService {
 
 /// Shared by queue setup and standalone subtitle searches.
 enum SubtitleFileHash {
+    /// Validation is separate from storage: malformed originals must still be retained.
+    static func normalized(_ value: String) -> String? {
+        guard value.utf8.count == 16, value.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }) else { return nil }
+        return value.lowercased()
+    }
+
     static func calculate(for url: URL) throws -> String? {
         let chunkSize = 65536
         let file = try FileHandle(forReadingFrom: url)

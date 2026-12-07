@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 import MP42Foundation
 
 extension NSPasteboard.PasteboardType {
+    static let metadataFreeformDragType = NSPasteboard.PasteboardType("org.moover.metadatafreeform")
     static let metadataDragType = NSPasteboard.PasteboardType("org.moover.metadatadragdrop")
     static let artworkDragType = NSPasteboard.PasteboardType("org.moover.artworkdragdrop")
 }
@@ -21,7 +22,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
             let metadataIndexes = self.metadataTableView.selectedRowIndexes
 //            let artworkIndexes = self.artworksView.selectionIndexPaths;
             reloadData()
-            if let last = metadataIndexes.last, last < tags.count {
+            if let last = metadataIndexes.last, last < tags.count + customRows.count {
                 self.metadataTableView.selectRowIndexes(metadataIndexes, byExtendingSelection: false)
             }
 //            self.artworksView.selectItems(at: artworkIndexes, scrollPosition: .top)
@@ -34,6 +35,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     // Metadata tab
     private var tags: [MP42MetadataItem]
+    private var customRows: [FreeformMetadataRow] = []
 
     private let ratings: [String]
     private let codes: [String]
@@ -127,6 +129,15 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
                 item.tag = index
                 menu.addItem(item)
             }
+            menu.addItem(.separator())
+            for (index, field) in FreeformMetadataRow.fields.enumerated() {
+                let item = NSMenuItem(title: field.title, action: nil, keyEquivalent: "")
+                item.tag = 10_000 + index
+                menu.addItem(item)
+            }
+            let custom = NSMenuItem(title: "Custom Field…", action: nil, keyEquivalent: "")
+            custom.tag = -2
+            menu.addItem(custom)
         }
 
         if #available(macOS 26, *) {
@@ -138,7 +149,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         metadataTableView.defaultEditingColumn = 1
         metadataTableView.doubleAction = #selector(doubleClickAction(_:))
         metadataTableView.target = self
-        metadataTableView.pasteboardTypes = [.metadataDragType]
+        metadataTableView.pasteboardTypes = [.metadataDragType, .metadataFreeformDragType]
         metadataTableView.scrollRowToVisible(0)
 
         artworksView.register(ArtworkSelectorViewItem.self, forItemWithIdentifier: ArtworkSelectorController.itemView)
@@ -190,12 +201,15 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     private func updateUI() {
-        removeTagButton.isEnabled = self.metadataTableView.selectedRow != -1
+        removeTagButton.isEnabled = metadataTableView.selectedRowIndexes.contains { row in
+            row < tags.count || (customRows.indices.contains(row - tags.count) && !customRows[row - tags.count].isOriginalHash)
+        }
     }
 
     // MARK: Metadata
 
     private func updateMetadataArray() {
+        customRows = FreeformMetadataRow.rows(in: metadata)
 
         let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue | MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue | MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue
 
@@ -275,7 +289,19 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
         guard let sender = sender as? NSPopUpButton else { return }
 
-        let identifier = MP42Metadata.writableMetadata[sender.selectedTag()]
+        let selected = sender.selectedTag()
+        if selected == -2 {
+            showCustomFieldDialog()
+            return
+        }
+        if selected >= 10_000 {
+            let index = selected - 10_000
+            guard FreeformMetadataRow.fields.indices.contains(index) else { return }
+            addCustomField(name: FreeformMetadataRow.fields[index].name, namespace: "com.moover", value: "")
+            return
+        }
+        guard MP42Metadata.writableMetadata.indices.contains(selected) else { return }
+        let identifier = MP42Metadata.writableMetadata[selected]
 
         if metadata.metadataItemsFiltered(byIdentifier: identifier).isEmpty {
 
@@ -299,8 +325,64 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         // End editing
         view.window?.makeFirstResponder(metadataTableView)
 
-        let items = metadataTableView.selectedRowIndexes.compactMap { tags[$0] }
+        let selected = metadataTableView.selectedRowIndexes
+        let custom = selected.compactMap { row -> FreeformMetadataRow? in
+            let index = row - tags.count
+            return customRows.indices.contains(index) ? customRows[index] : nil
+        }.filter { !$0.isOriginalHash }
+        if !custom.isEmpty {
+            var items = metadata.freeformItems
+            for index in Set(custom.map(\.itemIndex)).sorted(by: >) {
+                let removed = Set(custom.filter { $0.itemIndex == index }.compactMap(\.valueIndex))
+                let item = items[index]
+                let values = item.values.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
+                if values.isEmpty { items.remove(at: index) }
+                else { items[index] = MP42FreeformItem(namespace: item.namespaceName, name: item.name, values: values) }
+            }
+            metadata.freeformItems = items
+            hasMetadataChanges = true
+        }
+        let items = selected.compactMap { tags.indices.contains($0) ? tags[$0] : nil }
         remove(metadataItems: items)
+        updateMetadataArray()
+        metadataTableView.reloadData()
+        updateUI()
+    }
+
+    private func addCustomField(name: String, namespace: String, value: String, appendValue: Bool = false) {
+        do {
+            try FreeformMetadataRow.addText(name: name, namespace: namespace, value: value, appendValue: appendValue, to: metadata)
+            hasMetadataChanges = true
+            updateMetadataArray()
+            metadataTableView.reloadData()
+            if let index = customRows.firstIndex(where: { $0.item.name == name && $0.item.namespaceName == namespace }) {
+                let row = tags.count + index
+                metadataTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                metadataTableView.scrollRowToVisible(row)
+            }
+            updateUI()
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func showCustomFieldDialog() {
+        let alert = NSAlert()
+        alert.messageText = "Add Custom Metadata Field"
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 115))
+        let fields = [NSTextField(string: "com.moover"), NSTextField(string: ""), NSTextField(string: "")]
+        for (index, title) in ["Namespace", "Field name", "Value"].enumerated() {
+            let label = NSTextField(labelWithString: title)
+            label.frame = NSRect(x: 0, y: 82 - index * 34, width: 90, height: 24)
+            let field = fields[index]
+            field.frame = NSRect(x: 95, y: 82 - index * 34, width: 280, height: 24)
+            field.setAccessibilityLabel(title)
+            content.addSubview(label)
+            content.addSubview(field)
+        }
+        alert.accessoryView = content
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        addCustomField(name: fields[1].stringValue, namespace: fields[0].stringValue, value: fields[2].stringValue, appendValue: true)
     }
 
     // MARK: Built-In presets
@@ -332,6 +414,10 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         switch sender.tag {
         case 0:
             identifiers = Set(allSet)
+            for field in FreeformMetadataRow.fields where metadata.freeformItems(forNamespace: "com.moover", name: field.name).isEmpty {
+                metadata.setFreeformString("", name: field.name)
+            }
+            hasMetadataChanges = true
         case 1:
             identifiers = Set(movieSet)
             let mediaKind = MP42MetadataItem(identifier: MP42MetadataKeyMediaKind, value: 9 as NSCopying & NSObjectProtocol, dataType: .integer, extendedLanguageTag: nil)
@@ -350,6 +436,8 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         itemsToBeAdded.append(contentsOf: identifiers.map { MP42MetadataItem(identifier: $0, value: "" as NSCopying & NSObjectProtocol, dataType: .unspecified, extendedLanguageTag: nil)} )
 
         add(metadataItems: itemsToBeAdded)
+        updateMetadataArray()
+        metadataTableView.reloadData()
     }
 
     @IBAction func updateSetsMenu(_ sender: Any) {
@@ -400,31 +488,10 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         let index = sender.tag
         let preset = PresetManager.shared.metadataPresets[index]
 
-        let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue |
-            MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue |
-            MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue
-
-        let items = preset.metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes))
-
-        if preset.replaceAnnotations {
-            remove(metadataItems: metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes)))
-        }
-
-        if items.isEmpty == false {
-            let identifiers = items.map { $0.identifier }
-            remove(metadataItems: metadata.metadataItemsFiltered(byIdentifiers: identifiers))
-            add(metadataItems: items)
-        }
-
-        let artworkItems = preset.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt)
-
-        if preset.replaceArtworks {
-            remove(metadataItems: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt))
-        }
-
-        if artworkItems.isEmpty == false {
-            add(metadataArtworks: artworkItems)
-        }
+        view.window?.makeFirstResponder(metadataTableView)
+        preset.apply(to: metadata)
+        hasMetadataChanges = true
+        reloadData()
     }
 
     @IBAction func showSaveSet(_ sender: Any) {
@@ -436,6 +503,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     @IBAction func saveSet(_ sender: Any) {
+        view.window?.makeFirstResponder(metadataTableView)
         guard let title = saveSetName?.stringValue else { return }
 
         let preset = MetadataPreset(title: title, metadata: metadata,
@@ -459,7 +527,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private static let comboCell = NSUserInterfaceItemIdentifier(rawValue: "ComboCell")
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        return tags.count
+        return tags.count + customRows.count
     }
 
     private func boolCell(state: Bool, tableView: NSTableView) -> CheckBoxCellView {
@@ -470,7 +538,11 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     private func textCell(string: String?, tableView: NSTableView) -> NSTableCellView {
         guard let cell = tableView.makeView(withIdentifier: MovieViewController.textCell, owner: self) as? NSTableCellView else { fatalError() }
-            cell.textField?.stringValue = string ?? ""
+        cell.textField?.stringValue = string ?? ""
+        cell.textField?.isEditable = true
+        cell.textField?.isSelectable = true
+        cell.textField?.textColor = .labelColor
+        cell.toolTip = nil
         return cell
     }
 
@@ -568,6 +640,22 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
 
+        if row >= tags.count {
+            guard customRows.indices.contains(row - tags.count) else { return nil }
+            let custom = customRows[row - tags.count]
+            if tableColumn?.identifier == keyColumn {
+                let cell = tableView.makeView(withIdentifier: Self.keyCell, owner: self) as? NSTableCellView
+                cell?.textField?.stringValue = custom.title
+                cell?.textField?.textColor = .secondaryLabelColor
+                cell?.toolTip = custom.details
+                return cell
+            }
+            let cell = textCell(string: custom.displayValue, tableView: tableView)
+            cell.textField?.isEditable = custom.isEditable
+            cell.textField?.textColor = custom.isEditable ? .labelColor : .secondaryLabelColor
+            cell.toolTip = custom.details + (custom.isOriginalHash ? " — Preserved original file identity; read only." : "")
+            return cell
+        }
         let item = tags[row]
 
         if tableColumn?.identifier == keyColumn {
@@ -653,6 +741,16 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         let row = metadataTableView.row(for: sender)
 
         if row == -1 { return }
+        if row >= tags.count {
+            guard customRows.indices.contains(row - tags.count) else { return }
+            let custom = customRows[row - tags.count]
+            guard custom.isEditable, sender.stringValue != custom.value?.stringValue else { return }
+            custom.replaceText(sender.stringValue, in: metadata)
+            hasMetadataChanges = true
+            updateMetadataArray()
+            metadataTableView.reloadData()
+            return
+        }
 
         let item = tags[row]
 
@@ -768,6 +866,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         guard let sender = sender as? NSTableView else { return }
 
         if sender.clickedRow != -1 && sender.clickedColumn == 1 {
+            if sender.clickedRow >= tags.count, !customRows[sender.clickedRow - tags.count].isEditable { return }
             sender.editColumn(sender.clickedColumn, row: sender.clickedRow, with: nil, select: true)
         }
     }
@@ -780,14 +879,23 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         let selectedRows = tableview.selectedRowIndexes
         let items = tags.enumerated().filter { selectedRows.contains($0.offset) == true } .map { $0.element }
 
+        let custom = customRows.enumerated().filter { selectedRows.contains(tags.count + $0.offset) }.map(\.element)
+        let customItems = Dictionary(grouping: custom, by: \.itemIndex).sorted { $0.key < $1.key }.map { _, rows in
+            let item = rows[0].item
+            return MP42FreeformItem(namespace: item.namespaceName, name: item.name,
+                                    values: rows.compactMap(\.value))
+        }
         let itemsDescriptions = items.map { "\($0.identifier): \($0.stringValue ?? "")\n"}
-        let description = itemsDescriptions.reduce("") {$0 + $1 }
+        let description = itemsDescriptions.joined() + custom.map { "\($0.details): \($0.displayValue)\n" }.joined()
 
         let pb = NSPasteboard.general
         let data = try? NSKeyedArchiver.archivedData(withRootObject: items, requiringSecureCoding: true)
-        pb.declareTypes([.string, .metadataDragType], owner: nil)
+        pb.declareTypes([.string, .metadataDragType, .metadataFreeformDragType], owner: nil)
         pb.setString(description, forType: .string)
         pb.setData(data, forType: .metadataDragType)
+        if let customData = try? NSKeyedArchiver.archivedData(withRootObject: customItems, requiringSecureCoding: true) {
+            pb.setData(customData, forType: .metadataFreeformDragType)
+        }
     }
 
     func cutSelection(in tableview: NSTableView) {
@@ -801,6 +909,18 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
            let data = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSArray.classForCoder(), MP42MetadataItem.classForCoder()], from: archivedData) as? [MP42MetadataItem] {
             add(metadataItems: data)
         }
+        if let data = pb.data(forType: .metadataFreeformDragType),
+           let items = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSArray.self, MP42FreeformItem.self], from: data) as? [MP42FreeformItem] {
+            // Source identity is never transferred to a different file by paste.
+            let incoming = items.filter { $0.namespaceName != "com.moover" || $0.name != "ORIGINAL_HASH" }
+            metadata.freeformItems = metadata.freeformItems.filter { existing in
+                !incoming.contains { $0.namespaceName == existing.namespaceName && $0.name == existing.name }
+            } + incoming
+            hasMetadataChanges = true
+            updateMetadataArray()
+            metadataTableView.reloadData()
+            updateUI()
+        }
     }
 
     func tableView(_ tableView: NSTableView, toolTipFor cell: NSCell, rect: NSRectPointer, tableColumn: NSTableColumn?, row: Int, mouseLocation: NSPoint) -> String {
@@ -808,6 +928,13 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if row >= tags.count {
+            guard customRows.indices.contains(row - tags.count) else { return 22 }
+            dummyCellWidth.constant = columnWidth
+            dummyCell.textField?.preferredMaxLayoutWidth = columnWidth
+            dummyCell.textField?.stringValue = customRows[row - tags.count].displayValue
+            return max(22, dummyCell.fittingSize.height)
+        }
         let item = tags[row]
 
         var calculateHeight = false

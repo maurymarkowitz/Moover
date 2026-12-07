@@ -50,15 +50,39 @@ final class QueuePreferences: NSObject {
     static private let SBQueueChangeSubtitleLanguage: String = "SBQueueChangeSubtitleLanguage"
     static private let SBQueueChangeSubtitleLanguageValue: String = "SBQueueChangeSubtitleLanguageValue"
 
-    @objc dynamic var clearExistingMetadata: Bool
+    @objc dynamic var clearExistingMetadata: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueClearExistingMetadata) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueClearExistingMetadata) }
+    }
 
-    @objc dynamic var searchMetadata: Bool
-    @objc dynamic var movieProvider: String
-    @objc dynamic var movieProviderLanguage: String
-    @objc dynamic var tvShowProvider: String
-    @objc dynamic var tvShowProviderLanguage: String
-    @objc dynamic var providerArtwork: Int
-    @objc dynamic var providerArtworkSize: Int
+    @objc dynamic var searchMetadata: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueMetadata) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueMetadata) }
+    }
+    @objc dynamic var movieProvider: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueMovieProvider) ?? "TheMovieDB" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueMovieProvider) }
+    }
+    @objc dynamic var movieProviderLanguage: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueMovieProviderLanguage) ?? "en" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueMovieProviderLanguage) }
+    }
+    @objc dynamic var tvShowProvider: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueTVShowProvider) ?? "TheTVDB" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueTVShowProvider) }
+    }
+    @objc dynamic var tvShowProviderLanguage: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueTVShowProviderLanguage) ?? "en" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueTVShowProviderLanguage) }
+    }
+    @objc dynamic var providerArtwork: Int {
+        get { UserDefaults.standard.integer(forKey: Self.SBQueueProviderArtwork) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueProviderArtwork) }
+    }
+    @objc dynamic var providerArtworkSize: Int {
+        get { UserDefaults.standard.integer(forKey: Self.SBQueueProviderArtworkSize) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueProviderArtworkSize) }
+    }
 
     @objc dynamic var organize: Bool
     @objc dynamic var fixFallbacks: Bool
@@ -75,9 +99,14 @@ final class QueuePreferences: NSObject {
             chapterDatabase = ChapterDatabase.allCases[newValue].rawValue
         }
     }
+    @objc dynamic var lookupChaptersOnline: Bool
     @objc dynamic var overrideChapterNames: Bool
     @objc dynamic var chapterNamesOnlyIfMatch: Bool
-    @objc dynamic var subtitles: Bool
+    /// Compatibility for the queue pop-up; both controls share the global local-file preference.
+    @objc dynamic var subtitles: Bool {
+        get { Prefs.subtitleSearchLocalFiles }
+        set { Prefs.subtitleSearchLocalFiles = newValue }
+    }
     @objc dynamic var metadataSet: MetadataPreset?
 
     @objc dynamic var fixTrackLanguage: Bool
@@ -106,25 +135,17 @@ final class QueuePreferences: NSObject {
 
         let ud = UserDefaults.standard
 
-        self.clearExistingMetadata = ud.bool(forKey: QueuePreferences.SBQueueClearExistingMetadata)
 
-        self.searchMetadata = ud.bool(forKey: QueuePreferences.SBQueueMetadata)
-        self.movieProvider = ud.string(forKey: QueuePreferences.SBQueueMovieProvider) ?? "TheMovieDB"
-        self.movieProviderLanguage = ud.string(forKey: QueuePreferences.SBQueueMovieProviderLanguage) ?? "en"
-        self.tvShowProvider = ud.string(forKey: QueuePreferences.SBQueueTVShowProvider) ?? "TheTVDB"
-        self.tvShowProviderLanguage = ud.string(forKey: QueuePreferences.SBQueueTVShowProviderLanguage) ?? "en"
-        self.providerArtwork = ud.integer(forKey: QueuePreferences.SBQueueProviderArtwork)
-        self.providerArtworkSize = ud.integer(forKey: QueuePreferences.SBQueueProviderArtworkSize)
 
         self.organize = ud.bool(forKey: QueuePreferences.SBQueueOrganize)
         self.fixFallbacks = ud.bool(forKey: QueuePreferences.SBQueueFixFallbacks)
         self.clearTrackName = ud.bool(forKey: QueuePreferences.SBQueueClearTrackName)
         self.prettifyAudioTrackName = ud.bool(forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
         self.renameChapters = ud.bool(forKey: QueuePreferences.SBQueueRenameChapters)
-        self.chapterDatabase = ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.plex.rawValue
+        self.chapterDatabase = ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.chaptersDBCom.rawValue
+        self.lookupChaptersOnline = ud.bool(forKey: "SBQueueLookupChaptersOnline")
         self.overrideChapterNames = ud.bool(forKey: QueuePreferences.SBQueueOverrideChapterNames)
         self.chapterNamesOnlyIfMatch = ud.bool(forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
-        self.subtitles = ud.bool(forKey: QueuePreferences.SBQueueSubtitles)
         if let presetName = ud.string(forKey: QueuePreferences.SBQueueSet) {
             self.metadataSet = PresetManager.shared.item(name: presetName) as? MetadataPreset
         }
@@ -158,6 +179,10 @@ final class QueuePreferences: NSObject {
     }
 
     static func registerUserDefaults() {
+        let ud = UserDefaults.standard
+        if ud.object(forKey: "SBQueueLookupChaptersOnline") == nil {
+            ud.set(ud.bool(forKey: SBQueueOverrideChapterNames), forKey: "SBQueueLookupChaptersOnline")
+        }
         let prefs = [QueuePreferences.SBQueueFileType: "mp4",
                      QueuePreferences.SBQueueOrganize: true,
                      QueuePreferences.SBQueueFixTrackLanguage: false,
@@ -166,7 +191,7 @@ final class QueuePreferences: NSObject {
                      QueuePreferences.SBQueueClearTrackName: false,
                      QueuePreferences.SBQueuePrettifyAudioTrackName: false,
                      QueuePreferences.SBQueueRenameChapters: false,
-                     QueuePreferences.SBQueueChapterDatabase: ChapterDatabase.plex.rawValue,
+                     QueuePreferences.SBQueueChapterDatabase: ChapterDatabase.chaptersDBCom.rawValue,
                      QueuePreferences.SBQueueOverrideChapterNames: false,
                      QueuePreferences.SBQueueChapterNamesOnlyIfMatch: false,
                      QueuePreferences.SBQueueMetadata: false,
@@ -210,6 +235,7 @@ final class QueuePreferences: NSObject {
         ud.set(prettifyAudioTrackName, forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
         ud.set(renameChapters, forKey: QueuePreferences.SBQueueRenameChapters)
         ud.set(chapterDatabase, forKey: QueuePreferences.SBQueueChapterDatabase)
+        ud.set(lookupChaptersOnline, forKey: "SBQueueLookupChaptersOnline")
         ud.set(overrideChapterNames, forKey: QueuePreferences.SBQueueOverrideChapterNames)
         ud.set(chapterNamesOnlyIfMatch, forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
         ud.set(subtitles, forKey: QueuePreferences.SBQueueSubtitles)

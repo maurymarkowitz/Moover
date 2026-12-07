@@ -59,7 +59,7 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
 
         super.init(nibName: nil, bundle: nil)
 
-        self.title = NSLocalizedString("Metadata", comment: "")
+        self.title = NSLocalizedString("Fields", comment: "")
     }
 
     required init?(coder: NSCoder) {

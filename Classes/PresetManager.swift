@@ -33,6 +33,7 @@ final class PresetManager {
     static let updateNotification = Notification.Name(rawValue: "SBPresetManagerUpdatedNotification")
 
     private var presets: [Preset]
+    private let directoryURL: URL?
 
     var metadataPresets: [MetadataPreset] {
         return presets.compactMap { $0 as? MetadataPreset }
@@ -42,7 +43,8 @@ final class PresetManager {
         return presets.compactMap { $0 as? QueuePreset }
     }
 
-    private init() {
+    init(directoryURL: URL? = nil) {
+        self.directoryURL = directoryURL
         self.presets = []
         try? load()
     }
@@ -61,15 +63,15 @@ final class PresetManager {
         if item(name: newElement.title) != nil {
             throw Error.alreadyExists
         }
+        try save(preset: newElement)
         presets.append(newElement)
         sort()
         postNotification()
-        try save(preset: newElement)
     }
 
     private func remove(at index: Int) throws {
         let preset = presets[index]
-        try FileManager.default.removeItem(at: preset.fileURL)
+        try FileManager.default.removeItem(at: fileURL(for: preset))
         presets.remove(at: index)
         postNotification()
     }
@@ -99,6 +101,7 @@ final class PresetManager {
     }
 
     private func appSupportURL() -> URL? {
+        if let directoryURL { return directoryURL }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Moover")
     }
 
@@ -147,12 +150,18 @@ final class PresetManager {
         sort()
     }
 
+    private func fileURL(for preset: Preset) -> URL {
+        (appSupportURL() ?? preset.fileURL.deletingLastPathComponent()).appendingPathComponent(preset.title).appendingPathExtension(preset.pathExtension)
+    }
+
     private func save(preset: Preset) throws {
+        let url = fileURL(for: preset)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let archiver = NSKeyedArchiver(requiringSecureCoding: true)
         archiver.encode(preset, forKey: NSKeyedArchiveRootObjectKey)
         archiver.finishEncoding()
 
-        try archiver.encodedData.write(to: preset.fileURL, options: [.atomic])
+        try archiver.encodedData.write(to: url, options: [.atomic])
         preset.changed = false
     }
 

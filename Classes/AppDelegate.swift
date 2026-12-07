@@ -302,6 +302,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         prefsController.showWindow(self)
     }
 
+    @MainActor func showSubtitlePreferences() {
+        prefsController.showSubtitles()
+    }
+
     @IBAction func showDebugLog(_ sender: Any) {
         activityWindowController.showWindow(self)
     }

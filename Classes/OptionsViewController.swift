@@ -12,21 +12,14 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
     @IBOutlet weak var sendToExternalApp: NSButton!
     @IBOutlet var destButton: NSPopUpButton!
-    @IBOutlet var allowAppleIntelligenceCheckBox: NSButton!
-    @IBOutlet var tvShowLanguagePopUp: NSPopUpButton!
 
     @objc private dynamic let options: QueuePreferences
 
     @objc private dynamic var sets: [MetadataPreset]
     private var presetsObserver: Any?
 
-    @objc private dynamic let moviesProviders: [String]
-    @objc private dynamic let tvShowsProviders: [String]
 
-    @objc private dynamic var movieLanguages: [String]
 
-    private var moviesObserver: Any?
-    private var tvShowObserver: Any?
 
     @objc private dynamic let languages: [String]
     private let langManager: MP42Languages
@@ -42,9 +35,6 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
         self.sets = []
 
-        self.moviesProviders = MetadataSearch.movieProviders
-        self.tvShowsProviders = MetadataSearch.tvProviders
-        self.movieLanguages = []
 
         self.langManager = MP42Languages.defaultManager
         self.languages = MP42Languages.practicalLanguageNames
@@ -65,58 +55,8 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
             sendToExternalApp.title = NSLocalizedString("Send to TV", comment: "Send to tv app menu item")
         }
 
-        // Observe the providers changes
-        // to update the specific provider languages popup
-
-        moviesObserver = options.observe(\.movieProvider, options: [.initial, .new]) { [weak self] observed, change in
-            guard let s = self else { return }
-            let newProvider = change.newValue ?? MetadataSearch.movieProviders.first
-            let oldLanguage = s.options.movieProviderLanguage
-            let service = MetadataSearch.service(name: newProvider)
-
-            s.movieLanguages = s.localizedLanguages(service: service)
-
-            if service.languages.contains(oldLanguage) == false {
-                s.options.movieProviderLanguage = service.defaultLanguage
-            }
-        }
-
-        tvShowObserver = options.observe(\.tvShowProvider, options: [.initial, .new]) { [weak self] observed, change in
-            guard let s = self else { return }
-            let newProvider = change.newValue ?? MetadataSearch.tvProviders.first
-            let oldLanguage = s.options.tvShowProviderLanguage
-            let service = MetadataSearch.service(name: newProvider)
-
-            if service.languages.contains(oldLanguage) == false {
-                s.options.tvShowProviderLanguage = service.defaultLanguage
-            }
-            s.populateTVShowLanguagePopUp(service: service)
-        }
-
         prepareDestinationPopUp()
         preparePresetsPopUp()
-        prepareAppleIntelligenceCheckBox()
-    }
-
-    private func prepareAppleIntelligenceCheckBox() {
-        allowAppleIntelligenceCheckBox.isEnabled = FilenameParserMode.appleIntelligenceAvailable
-        if !FilenameParserMode.appleIntelligenceAvailable {
-            Prefs.filenameParserMode = .classic
-        }
-        allowAppleIntelligenceCheckBox.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off
-    }
-
-    @IBAction func setAllowAppleIntelligence(_ sender: NSButton) {
-        if sender.state == .on {
-            guard FilenameParserMode.appleIntelligenceAvailable else {
-                sender.state = .off
-                Prefs.filenameParserMode = .classic
-                return
-            }
-            Prefs.filenameParserMode = .appleIntelligence
-        } else {
-            Prefs.filenameParserMode = .classic
-        }
     }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
@@ -127,35 +67,6 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
         default:
             return false
         }
-    }
-
-    private func localizedLanguages(service: MetadataService) -> [String] {
-        MP42Languages.practicalProviderLanguages(service).map { service.languageType.displayName(language: $0) }
-    }
-
-    private func populateTVShowLanguagePopUp(service: MetadataService) {
-        tvShowLanguagePopUp.removeAllItems()
-        for languageCode in MP42Languages.practicalProviderLanguages(service) {
-            let item = NSMenuItem(
-                title: service.languageType.displayName(language: languageCode),
-                action: #selector(setTVShowProviderLanguage(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = languageCode
-            tvShowLanguagePopUp.menu?.addItem(item)
-        }
-
-        if let selectedItem = tvShowLanguagePopUp.itemArray.first(where: {
-            ($0.representedObject as? String) == options.tvShowProviderLanguage
-        }) {
-            tvShowLanguagePopUp.select(selectedItem)
-        }
-    }
-
-    @IBAction private func setTVShowProviderLanguage(_ sender: NSMenuItem) {
-        guard let languageCode = sender.representedObject as? String else { return }
-        options.tvShowProviderLanguage = languageCode
     }
 
     // MARK: Destination popUp

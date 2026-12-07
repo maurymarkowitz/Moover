@@ -52,7 +52,11 @@ final class PresetEditorViewController: MovieViewController {
     }
 
     @IBAction func done(_ sender: Any) {
-        presentingViewController?.dismiss(self)
+        guard view.window?.makeFirstResponder(nil) != false else { return }
+        do {
+            try PresetManager.shared.save()
+            presentingViewController?.dismiss(self)
+        } catch { view.window?.presentError(error) }
     }
 
     @IBAction func setReplaceArtworksState(_ sender: NSButton) {

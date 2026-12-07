@@ -26,35 +26,12 @@ class GeneralPrefsViewController: NSViewController {
     // MARK: Save As location popUp
 
     @IBOutlet var saveLocationPopUp: NSPopUpButton!
-    @IBOutlet var allowAppleIntelligenceCheckBox: NSButton!
 
     private let customLocationTag = 2
 
     override func viewDidLoad() {
         super.viewDidLoad()
         prepareSaveLocationPopUp()
-        prepareAppleIntelligenceCheckBox()
-    }
-
-    private func prepareAppleIntelligenceCheckBox() {
-        allowAppleIntelligenceCheckBox.isEnabled = FilenameParserMode.appleIntelligenceAvailable
-        if !FilenameParserMode.appleIntelligenceAvailable {
-            Prefs.filenameParserMode = .classic
-        }
-        allowAppleIntelligenceCheckBox.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off
-    }
-
-    @IBAction func setAllowAppleIntelligence(_ sender: NSButton) {
-        if sender.state == .on {
-            guard FilenameParserMode.appleIntelligenceAvailable else {
-                Prefs.filenameParserMode = .classic
-                sender.state = .off
-                return
-            }
-            Prefs.filenameParserMode = .appleIntelligence
-        } else {
-            Prefs.filenameParserMode = .classic
-        }
     }
 
     private func menuItem(url: URL) -> NSMenuItem {

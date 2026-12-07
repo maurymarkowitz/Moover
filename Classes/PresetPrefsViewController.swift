@@ -108,7 +108,7 @@ class PresetPrefsViewController: NSViewController, SectionsTableViewDataSource, 
     private func rename(preset: Preset, to title: String) {
         if title.isEmpty == false && preset.title != title {
 
-            let copy = preset.copy() as! MetadataPreset
+            let copy = preset.copy() as! Preset
             copy.title = title
 
             do {
@@ -140,8 +140,11 @@ class PresetPrefsViewController: NSViewController, SectionsTableViewDataSource, 
                 let preset = MetadataPreset(title: "Untitled Preset \(index)")
                 try presetManager.append(newElement: preset)
                 break
-            } catch {
+            } catch PresetManager.Error.alreadyExists {
                 index += 1
+            } catch {
+                view.window?.presentError(error)
+                return
             }
         }
     }

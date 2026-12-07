@@ -1,6 +1,6 @@
 # AppleScript automation
 
-Use Moover's queue commands for unattended batches. Configure the output location, metadata, subtitle, chapter, and TV handoff preferences in Moover before running a script. Scripts use those preferences and operate on the whole queue, including files already queued.
+Use Moover's queue commands for unattended batches. Configure the output location, metadata, subtitle, chapter, and TV handoff preferences in Moover before running a script. Scripts use those preferences and operate on the whole queue, including any files already queued.
 
 Open Moover's dictionary in Script Editor through **File → Open Dictionary** for command names and parameters. Existing command names and event codes are preserved.
 
@@ -14,7 +14,7 @@ end tell
 return runReport
 ```
 
-Replace example paths with existing supported media files. A single file reference or a list is accepted. Folders are expanded recursively for supported media, ignoring hidden entries. Files already queued are not added again. An empty folder or duplicate-only input may add nothing.
+Replace the example path with existing  media files. A single file reference or a list is accepted. Folders are expanded recursively for supported media, ignoring hidden entries. Files already queued are not added again. An empty folder or duplicate-only input may add nothing.
 
 The entire argument is validated before insertion. Missing or empty arguments, malformed file references, non-file URLs, unsupported file types, and missing or unreadable paths produce scripting errors. Use file references such as `POSIX file`, rather than plain path strings. Errors can be handled normally:
 

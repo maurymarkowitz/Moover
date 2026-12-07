@@ -466,7 +466,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
                                        season: season,
                                        episode: episode)
         let preferences = QueuePreferences()
-        let database = ChapterDatabase(rawValue: preferences.chapterDatabase) ?? .plex
+        let database = ChapterDatabase(rawValue: preferences.chapterDatabase) ?? .chaptersDBCom
         let controller = ChapterSearchController(delegate: self,
                                                  title: title,
                                                  duration: UInt64(mp4.duration),

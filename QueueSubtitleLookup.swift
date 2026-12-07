@@ -79,7 +79,7 @@ final class QueueSubtitleLookup {
     }
 
     static func canSearch(query: SubtitleLookupQuery, metadataCompleted: Bool) -> Bool {
-        metadataCompleted || hasIdentifier(query)
+        metadataCompleted || hasIdentifier(query) || query.openSubtitlesHash != nil
     }
 
     static func hasIdentifier(_ query: SubtitleLookupQuery) -> Bool {
@@ -92,6 +92,7 @@ final class QueueSubtitleLookup {
         func string(_ identifier: String) -> String? {
             metadata.metadataItemsFiltered(byIdentifier: identifier).first?.stringValue
         }
+        let originalHash = metadata.freeformStrings(name: "ORIGINAL_HASH").compactMap(SubtitleFileHash.normalized).first
         let query = SubtitleLookupQuery(
             fileURL: fileURL,
             mediaType: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind).first?.numberValue?.intValue == MediaKind.tvShow.rawValue ? .tv : nil,
@@ -100,9 +101,12 @@ final class QueueSubtitleLookup {
             tmdbID: string(MP42MetadataKeyTMDB),
             tvdbID: string(MP42MetadataKeyTVDB),
             season: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue,
-            episode: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
+            episode: metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue,
+            videoFileName: metadata.freeformStrings(name: "ORIGINAL_FILENAME").first ?? fileURL.lastPathComponent,
+            openSubtitlesHash: originalHash,
+            hashCalculationCompleted: originalHash != nil
         )
-        return hasIdentifier(query) ? query : nil
+        return hasIdentifier(query) || originalHash != nil ? query : nil
     }
 
     static func query(for item: QueueItem, language: String) -> SubtitleLookupQuery {
@@ -118,7 +122,7 @@ final class QueueSubtitleLookup {
             tvdbID: candidate?.tvdbID.map(String.init),
             season: item.seasonNumber,
             episode: item.episodeNumber,
-            videoFileName: item.fileURL.lastPathComponent,
+            videoFileName: item.subtitleLookupFilename,
             openSubtitlesHash: item.subtitleFileHash,
             hashCalculationCompleted: true
         )
@@ -149,6 +153,10 @@ struct QueueSubtitleSettings: Equatable {
     var additionalLanguages: [String] = []
     var removeAllSubtitles: Bool = false
     var removeUnselectedLanguages: Bool = false
+    var searchLocalFiles: Bool = true
+    var useVobSub: Bool = true
+    var keepVobSub: Bool = true
+    var removeAllVobSub: Bool = false
 
     var selectedLanguages: [String] {
         ([language] + additionalLanguages).reduce(into: [String]()) { result, code in
@@ -163,7 +171,8 @@ struct QueueSubtitleSettings: Equatable {
     var savePolicy: SubtitleSavePolicy {
         SubtitleSavePolicy(mainLanguage: language, languages: selectedLanguages,
             removeAll: enabled && removeAllSubtitles,
-            removeUnselected: enabled && removeUnselectedLanguages)
+            removeUnselected: removeUnselectedLanguages,
+            searchLocalFiles: searchLocalFiles, useVobSub: useVobSub, keepVobSub: keepVobSub, removeAllVobSub: removeAllVobSub)
     }
 
     private static let credentials = SubtitleCredentialPreferences(defaults: .standard)
@@ -194,7 +203,11 @@ struct QueueSubtitleSettings: Equatable {
             subSourceKey: key("SubSource", environmentName: "SUBSOURCE_API_KEY", selected: provider == .subSource),
             additionalLanguages: defaults.stringArray(forKey: "MooverSubtitleAdditionalLanguages") ?? [],
             removeAllSubtitles: defaults.bool(forKey: "MooverSubtitleRemoveAll"),
-            removeUnselectedLanguages: defaults.bool(forKey: "MooverSubtitleRemoveUnselected")
+            removeUnselectedLanguages: defaults.bool(forKey: "MooverSubtitleRemoveUnselected"),
+            searchLocalFiles: Prefs.subtitleSearchLocalFiles,
+            useVobSub: Prefs.subtitleConvertBitmap,
+            keepVobSub: Prefs.subtitleKeepVobSub,
+            removeAllVobSub: Prefs.subtitleRemoveAllVobSub
         )
     }
 
@@ -216,6 +229,10 @@ struct QueueSubtitleSettings: Equatable {
         defaults.set(additionalLanguages.filter { $0 != language }, forKey: "MooverSubtitleAdditionalLanguages")
         defaults.set(removeAllSubtitles, forKey: "MooverSubtitleRemoveAll")
         defaults.set(removeUnselectedLanguages, forKey: "MooverSubtitleRemoveUnselected")
+        Prefs.subtitleSearchLocalFiles = searchLocalFiles
+        Prefs.subtitleConvertBitmap = useVobSub
+        Prefs.subtitleKeepVobSub = keepVobSub
+        Prefs.subtitleRemoveAllVobSub = removeAllVobSub
     }
 
     var services: [(String, SubtitleService)] {
@@ -249,6 +266,10 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
 
     private var rows: [Row] = []
     private var selected: Set<String>
+    var onSelectionChanged: (([String]) -> Void)?
+    var isEnabled = true {
+        didSet { table.reloadData() }
+    }
 
     var selectedLanguages: [String] {
         MP42Languages.orderedPracticalLanguageTags(Array(selected), preservingOtherLanguages: true)
@@ -333,6 +354,7 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         case .language(let code):
             let name = MP42Languages.defaultManager.practicalLanguageName(for: code)
             let button = NSButton(checkboxWithTitle: name, target: self, action: #selector(toggleLanguage(_:)))
+            button.isEnabled = isEnabled
             button.identifier = NSUserInterfaceItemIdentifier(code)
             button.state = selected.contains(code) ? .on : .off
             button.translatesAutoresizingMaskIntoConstraints = false
@@ -351,6 +373,7 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         guard let code = sender.identifier?.rawValue else { return }
         if sender.state == .on { selected.insert(code) } else { selected.remove(code) }
         rebuildRows()
+        onSelectionChanged?(selectedLanguages)
     }
 }
 

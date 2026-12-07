@@ -48,6 +48,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var subtitleSettingsRefreshScheduled = false
     private var chapterPreparationItems = Set<ObjectIdentifier>()
     private var startRequestedAfterLookups = false
+    private var tableReloadDeferredUntilEditingEnds = false
     private var unattendedStartRequested = false
     private var scriptedInsertionInProgress = false
     private var artworkSearchSheet: NSWindow?
@@ -129,6 +130,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             toolbar.displayMode = .iconAndLabel
         }
         self.window?.toolbar = toolbar
+
+        // Include Remove beside Add in toolbar configurations saved before it existed.
+        if !toolbar.items.contains(where: { $0.itemIdentifier == .queueRemove }),
+           let addIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueAdd }) {
+            toolbar.insertItem(withItemIdentifier: .queueRemove, at: addIndex + 1)
+        }
 
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
         table.target = self
@@ -470,8 +477,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     try item.prepare()
                 } catch {
                     DispatchQueue.main.async {
+                        item.status = originalStatus
+                        let row = self.queue.index(of: item)
+                        if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                         self.presentError(error)
                     }
+                    return
                 }
             }
 
@@ -515,8 +526,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         doc.showWindows()
 
                         self.itemPopover?.close()
+                    } else {
+                        item.status = originalStatus
+                        let row = self.queue.index(of: item)
+                        if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                     }
                 } catch {
+                    item.status = originalStatus
+                    let row = self.queue.index(of: item)
+                    if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                     self.presentError(error)
                 }
             }
@@ -564,9 +582,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if prefs.setOutputFilename {
             item.addAction(QueueSetOutputFilenameAction())
         }
-        if prefs.subtitles {
-            item.addAction(QueueSubtitlesAction())
-        }
+        // The global subtitle source preferences govern this action, including
+        // changes made after the item has already entered the queue.
+        item.addAction(QueueSubtitlesAction())
         if prefs.organize {
             item.addAction(QueueOrganizeGroupsAction())
         }
@@ -582,8 +600,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if prefs.renameChapters {
             item.addAction(QueueRenameChaptersAction())
         }
-        if prefs.overrideChapterNames {
+        if prefs.lookupChaptersOnline {
             item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: prefs.chapterDatabase,
+                                                         namesOnly: prefs.overrideChapterNames,
                                                          onlyIfCountsMatch: prefs.chapterNamesOnlyIfMatch))
         }
         if prefs.fixTrackLanguage {
@@ -647,7 +666,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         group.addTask {
                             let hadChapterData = item.hasChapterData
                             let mediaRead = QueueItemMediaRead(url: url)
-                            item.cacheSubtitleFileHash()
+                            item.cacheSubtitleFileHash(metadata: mediaRead.metadata)
                             item.cacheExistingMetadataAnalysis(using: mediaRead)
                             item.analyzeFileReadinessForStartup(using: mediaRead)
                             item.updateChapterDataAvailability(using: mediaRead)
@@ -803,7 +822,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             var detailLines: [String] = []
             var artworkLines: [String] = []
             var detailsMatch = true
+            var detailsStatusSymbol: String?
             var everyCandidateHasArtwork = true
+            var onlineArtworkFound = false
             var fetchedEpisodeTitles: [(candidate: ParsedMediaMetadata, title: String?)] = []
             var selectedFetchedMetadata: (
                 candidate: ParsedMediaMetadata,
@@ -851,7 +872,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     detailsMatch = false
                     everyCandidateHasArtwork = false
                     detailLines.append("No matching entry found on \(source) for “\(candidate.title ?? "unknown title")”.")
-                    artworkLines.append("No artwork could be checked because \(source) returned no matching entry.")
                     continue
                 }
 
@@ -877,8 +897,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     )
                 }
 
+                let isOnlyMovieYearMismatch = issues.count == 1
+                    && isMovieTitleMatchWithYearMismatch(loadedResult, candidate: candidate)
                 if issues.isEmpty {
                     detailLines.append("\(source) found data for this file.")
+                } else if isOnlyMovieYearMismatch {
+                    detailLines.append(contentsOf: issues)
+                    if candidate.collector == .appleIntelligence && candidate.year != nil {
+                        detailsStatusSymbol = "questionmark.circle.fill"
+                    } else if detailsStatusSymbol == nil {
+                        detailsStatusSymbol = "circle.fill"
+                    }
                 } else {
                     detailsMatch = false
                     detailLines.append(contentsOf: issues)
@@ -886,13 +915,26 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 if loadedResult.remoteArtworks.isEmpty {
                     everyCandidateHasArtwork = false
-                    artworkLines.append("No artwork found on \(source) for “\(candidate.title ?? "unknown title")”.")
                 } else {
-                    artworkLines.append("\(source) found artwork for this file.")
+                    onlineArtworkFound = true
+                    artworkLines.append("\(source) found artwork online.")
                 }
             }
 
-            let detailsReadiness: QueueItem.FormatReadiness = detailsMatch ? .ready : .blocked
+            let selectedCriticalFieldsAreComplete = selectedFetchedMetadata.map {
+                item.criticalMetadataState(for: $0.candidate.mediaType).isComplete
+            } ?? false
+            let onlineHasAdditionalFields = selectedFetchedMetadata.map {
+                item.hasAdditionalMappedMetadata(in: $0.metadata)
+            } ?? false
+            let detailsReadiness: QueueItem.FormatReadiness
+            if !detailsMatch {
+                detailsReadiness = .blocked
+            } else if selectedCriticalFieldsAreComplete && !onlineHasAdditionalFields && detailsStatusSymbol == nil {
+                detailsReadiness = .unchanged
+            } else {
+                detailsReadiness = .ready
+            }
             let artworkReadiness: QueueItem.FormatReadiness = everyCandidateHasArtwork ? .ready : .blocked
             let validation = QueueItem.RemoteMetadataValidation(
                 detailsReadiness: detailsReadiness,
@@ -901,7 +943,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     .joined(separator: "\n"),
                 artworkReadiness: artworkReadiness,
                 artworkTooltip: (artworkLines.isEmpty ? ["No confident matches were found for artwork lookup."] : artworkLines)
-                    .joined(separator: "\n") + " Double click to edit."
+                    .joined(separator: "\n") + " Double click to edit.",
+                detailsStatusSymbol: detailsStatusSymbol,
+                detailsStatusColor: detailsReadiness == .ready && detailsStatusSymbol == nil
+                    ? (selectedCriticalFieldsAreComplete ? .systemBlue : .systemGreen)
+                    : nil,
+                onlineArtworkFound: onlineArtworkFound
             )
 
             if isManualLookup {
@@ -1022,7 +1069,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             fileURL: baseQuery.fileURL, mediaType: baseQuery.mediaType, title: baseQuery.title, year: baseQuery.year, language: settings.language,
             imdbID: baseQuery.imdbID, tmdbID: baseQuery.tmdbID, tvdbID: baseQuery.tvdbID,
             season: baseQuery.season, episode: baseQuery.episode,
-            videoFileName: item.fileURL.lastPathComponent, openSubtitlesHash: item.subtitleFileHash,
+            videoFileName: item.subtitleLookupFilename, openSubtitlesHash: item.subtitleFileHash,
             hashCalculationCompleted: true
         )
         guard QueueSubtitleLookup.canSearch(query: query, metadataCompleted: metadataCompleted) else {
@@ -1200,6 +1247,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         throw SubtitleServiceFailure.requestFailed("The media selection changed during download. Choose the subtitle again.")
                     }
                     subtitle.selectionID = SubtitleEditorModel.selectionID(result)
+                    subtitle.providerName = settings.provider.title
                     let previous = item.pendingSubtitles
                     item.addPendingSubtitle(subtitle)
                     do {
@@ -1237,74 +1285,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func showSubtitleLookupSettings() {
-        let settings = QueueSubtitleSettings.load(includeAllCredentials: true)
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 450, height: 590))
-        let enabled = NSButton(checkboxWithTitle: "Look up subtitles during queue setup", target: nil, action: nil)
-        enabled.frame = NSRect(x: 0, y: 560, width: 450, height: 24)
-        enabled.state = settings.enabled ? .on : .off
-        view.addSubview(enabled)
-        func label(_ title: String, y: CGFloat) {
-            let label = NSTextField(labelWithString: title)
-            label.frame = NSRect(x: 0, y: y, width: 150, height: 22)
-            view.addSubview(label)
-        }
-        let languages = SubtitleLanguageSelectionView(selectedLanguages: settings.selectedLanguages)
-        languages.frame.origin = NSPoint(x: 0, y: 235)
-        view.addSubview(languages)
-        let removeAll = NSButton(checkboxWithTitle: "Remove any existing subtitles before fetching", target: nil, action: nil)
-        removeAll.frame = NSRect(x: 0, y: 530, width: 450, height: 24)
-        removeAll.state = settings.removeAllSubtitles ? .on : .off
-        view.addSubview(removeAll)
-        let removeUnselected = NSButton(checkboxWithTitle: "Remove any existing languages not selected", target: nil, action: nil)
-        removeUnselected.frame = NSRect(x: 0, y: 500, width: 450, height: 24)
-        removeUnselected.state = settings.removeUnselectedLanguages ? .on : .off
-        view.addSubview(removeUnselected)
-        label("Providers and API keys", y: 207)
-        let divider = NSBox(frame: NSRect(x: 0, y: 199, width: 445, height: 1))
-        divider.boxType = .separator
-        view.addSubview(divider)
-        label("Provider", y: 173)
-        let provider = NSPopUpButton(frame: NSRect(x: 155, y: 171, width: 290, height: 26))
-        provider.addItems(withTitles: QueueSubtitleSettings.Provider.allCases.map(\.title))
-        provider.selectItem(at: QueueSubtitleSettings.Provider.allCases.firstIndex(of: settings.provider) ?? 0)
-        view.addSubview(provider)
-        label("OpenSubtitles API key", y: 140)
-        let openKey = NSSecureTextField(frame: NSRect(x: 155, y: 140, width: 270, height: 24))
-        openKey.stringValue = settings.openSubtitlesKey
-        view.addSubview(openKey)
-        label("Wyzie API key", y: 105)
-        let wyzieKey = NSSecureTextField(frame: NSRect(x: 155, y: 105, width: 270, height: 24))
-        wyzieKey.stringValue = settings.wyzieKey
-        view.addSubview(wyzieKey)
-        label("SubDL API key", y: 70)
-        let subDLKey = NSSecureTextField(frame: NSRect(x: 155, y: 70, width: 270, height: 24))
-        subDLKey.stringValue = settings.subDLKey
-        view.addSubview(subDLKey)
-        label("SubSource API key", y: 35)
-        let subSourceKey = NSSecureTextField(frame: NSRect(x: 155, y: 35, width: 270, height: 24))
-        subSourceKey.stringValue = settings.subSourceKey
-        view.addSubview(subSourceKey)
-        let panel = SubtitleSettingsPanel(settingsView: view)
-        guard panel.runModal() == .OK else { return }
-        let updated = QueueSubtitleSettings(
-            enabled: enabled.state == .on,
-            provider: QueueSubtitleSettings.Provider.allCases[provider.indexOfSelectedItem],
-            language: languages.selectedLanguages.first ?? "",
-            openSubtitlesKey: openKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            wyzieKey: wyzieKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            subDLKey: subDLKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            subSourceKey: subSourceKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            additionalLanguages: Array(languages.selectedLanguages.dropFirst()),
-            removeAllSubtitles: removeAll.state == .on,
-            removeUnselectedLanguages: removeUnselected.state == .on
-        )
-        do {
-            try updated.save()
-        } catch {
-            NSAlert(error: error).runModal()
-            return
-        }
-        scheduleSubtitleSettingsRefresh()
+        (NSApp.delegate as? AppDelegate)?.showSubtitlePreferences()
     }
 
     private func scheduleSubtitleSettingsRefresh() {
@@ -1395,6 +1376,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return score
     }
 
+    private func isMovieTitleMatchWithYearMismatch(_ result: MetadataResult, candidate: ParsedMediaMetadata) -> Bool {
+        guard candidate.mediaType == .movie,
+              result.mediaKind == .movie,
+              let expectedYear = candidate.year,
+              let sourceTitle = result[.name] as? String,
+              normalizedMetadataTitle(sourceTitle) == normalizedMetadataTitle(candidate.title ?? ""),
+              let sourceYear = metadataYear(result[.releaseDate]) else {
+            return false
+        }
+        return expectedYear != sourceYear
+    }
+
     private func metadataMismatches(for result: MetadataResult, candidate: ParsedMediaMetadata, source: String) -> [String] {
         var issues: [String] = []
         let expectedTitle = candidate.title ?? "unknown title"
@@ -1402,9 +1395,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             ? (result[.seriesName] as? String ?? result[.name] as? String)
             : result[.name] as? String
 
+        let candidateSource = candidate.collector.displayName
         if let sourceTitle {
             if normalizedMetadataTitle(sourceTitle) != normalizedMetadataTitle(expectedTitle) {
-                issues.append("Name differs on \(source): AI says “\(expectedTitle)”; source says “\(sourceTitle)”.")
+                issues.append("Name differs on \(source): \(candidateSource) says “\(expectedTitle)”; source says “\(sourceTitle)”.")
             }
         } else {
             issues.append("No title was returned by \(source) for “\(expectedTitle)”.")
@@ -1412,17 +1406,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let expectedKind: MediaKind = candidate.mediaType == .tv ? .tvShow : .movie
         if result.mediaKind != expectedKind {
-            issues.append("Type differs on \(source): AI says \(expectedKind.description); source says \(result.mediaKind.description).")
+            issues.append("Type differs on \(source): \(candidateSource) says \(expectedKind.description); source says \(result.mediaKind.description).")
         }
 
         if let expectedYear = candidate.year, let sourceYear = metadataYear(result[.releaseDate]), expectedYear != sourceYear {
-            issues.append("Year differs on \(source): AI says \(expectedYear); source says \(sourceYear). Is this correct?")
+            issues.append("Year differs on \(source): \(candidateSource) says \(expectedYear); source says \(sourceYear). Is this correct?")
         }
         if let expectedSeason = candidate.season, let sourceSeason = result[.season] as? Int, expectedSeason != sourceSeason {
-            issues.append("Season is different on \(source): AI says \(expectedSeason); source says \(sourceSeason). Is this correct?")
+            issues.append("Season is different on \(source): \(candidateSource) says \(expectedSeason); source says \(sourceSeason). Is this correct?")
         }
         if let expectedEpisode = candidate.episode, let sourceEpisode = result[.episodeNumber] as? Int, expectedEpisode != sourceEpisode {
-            issues.append("Episode is different on \(source): AI says \(expectedEpisode); source says \(sourceEpisode). Is this correct?")
+            issues.append("Episode is different on \(source): \(candidateSource) says \(expectedEpisode); source says \(sourceEpisode). Is this correct?")
         }
         return issues
     }
@@ -1760,12 +1754,34 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
+    private func activeQueueTextEditor() -> NSTextField? {
+        guard let fieldEditor = window?.firstResponder as? NSTextView,
+              let editor = fieldEditor.delegate as? NSTextField,
+              editor.currentEditor() === fieldEditor,
+              [mediaNameEditorIdentifier, yearEditorIdentifier, seasonEditorIdentifier, episodeEditorIdentifier].contains(editor.identifier) else {
+            return nil
+        }
+        return editor
+    }
+
     private func updateUI(indexes: IndexSet) {
-        table.reloadData(forRowIndexes: indexes, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+        var indexesToReload = indexes
+        if let editor = activeQueueTextEditor(), indexesToReload.contains(editor.tag) {
+            indexesToReload.remove(editor.tag)
+            tableReloadDeferredUntilEditingEnds = true
+        }
+        if !indexesToReload.isEmpty {
+            table.reloadData(forRowIndexes: indexesToReload, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+        }
         updateState()
     }
 
     private func updateUI() {
+        if activeQueueTextEditor() != nil {
+            tableReloadDeferredUntilEditingEnds = true
+            updateState()
+            return
+        }
         table.reloadData()
         updateState()
     }
@@ -2222,8 +2238,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                       subtitleDownloadItems.contains(ObjectIdentifier(item)) || subtitleRefreshTasks[ObjectIdentifier(item)] != nil {
                 indicator.contentTintColor = nil
                 setStatusIndicatorImage(indicator, in: cell, image: nil, spins: true)
+            } else if columnIdentifier == textColumn, item.allSelectedSubtitleLanguagesAvailableInFile {
+                indicator.contentTintColor = .systemBlue
+                setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("checkmark.circle.fill"), spins: false)
             } else if columnIdentifier == textColumn, item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles) {
-                indicator.contentTintColor = item.hasRetainedTextSubtitles ? .systemBlue : .systemGreen
+                indicator.contentTintColor = item.hasSelectedSubtitleLanguageInFile ? .systemBlue : .systemGreen
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("plus.circle.fill"), spins: false)
             } else if columnIdentifier == textColumn, item.subtitleLookup.status == .searching {
                 indicator.contentTintColor = nil
@@ -2242,20 +2261,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 indicator.contentTintColor = .secondaryLabelColor
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
             } else {
-                let symbolName: String
+                let defaultSymbolName: String
                 switch readiness {
                 case .ready:
-                    symbolName = isLookupStatusColumn ? "plus.circle.fill" : "checkmark.circle.fill"
+                    defaultSymbolName = isLookupStatusColumn ? "plus.circle.fill" : "checkmark.circle.fill"
                 case .unchanged, .minorIssues:
-                    symbolName = "checkmark.circle.fill"
+                    defaultSymbolName = "checkmark.circle.fill"
                 case .blocked:
-                    symbolName = "xmark.circle.fill"
+                    defaultSymbolName = "xmark.circle.fill"
                 case .notApplicable, .unknown:
-                    symbolName = "circle"
+                    defaultSymbolName = "circle"
                 }
-                indicator.contentTintColor = readiness == .unknown || readiness == .notApplicable
-                    ? .secondaryLabelColor
-                    : readiness.color
+                let symbolName = columnIdentifier == detailsReadinessColumn
+                    ? (item.detailsReadinessStatusSymbol ?? defaultSymbolName)
+                    : defaultSymbolName
+                if readiness == .unknown || readiness == .notApplicable {
+                    indicator.contentTintColor = .secondaryLabelColor
+                } else if columnIdentifier == detailsReadinessColumn,
+                          let detailsStatusColor = item.detailsReadinessStatusColor {
+                    indicator.contentTintColor = detailsStatusColor
+                } else {
+                    indicator.contentTintColor = readiness.color
+                }
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol(symbolName), spins: false)
             }
             let indicatorToolTip: String?
@@ -2582,7 +2609,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             editor.alignment = .center
             editor.isBordered = false
             editor.drawsBackground = false
-            editor.formatter = numberFormatter()
             editor.delegate = self
             editor.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(editor)
@@ -2595,7 +2621,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
 
         editor.tag = row
-        editor.stringValue = value.map(String.init) ?? ""
+        if editor.currentEditor() == nil {
+            editor.stringValue = value.map(String.init) ?? ""
+        }
         editor.isEditable = isEditable
         editor.isSelectable = isEditable
     }
@@ -2622,24 +2650,23 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
 
         editor.tag = row
-        editor.stringValue = value
+        if editor.currentEditor() == nil {
+            editor.stringValue = value
+        }
         editor.isEditable = isEditable
         editor.isSelectable = true
-    }
-
-    private func numberFormatter() -> NumberFormatter {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.allowsFloats = false
-        formatter.usesGroupingSeparator = false
-        formatter.minimum = 0
-        return formatter
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let editor = notification.object as? NSTextField,
               editor.tag >= 0,
               editor.tag < queue.count else { return }
+        defer {
+            if tableReloadDeferredUntilEditingEnds {
+                tableReloadDeferredUntilEditingEnds = false
+                table.reloadData()
+            }
+        }
 
         if editor.identifier == mediaNameEditorIdentifier {
             let item = queue.item(at: editor.tag)

@@ -195,6 +195,83 @@ struct MooverReleaseMetadata: Hashable, Sendable {
     let originalFilename: SourcedTechnicalValue<String>?
 }
 
+extension MooverReleaseMetadata {
+    /// Capture source-file release evidence once when a working file is prepared.
+    /// Existing entries (including binary/empty values) always take precedence.
+    static func apply(to metadata: MP42Metadata, sourceURL: URL, candidate: ParsedMediaMetadata? = nil, addOriginalFilename: Bool = true) {
+        let namespace = "com.moover"
+        let provenanceKey = "RELEASE_PROVENANCE"
+        let existingProvenance = metadata.freeformItems(forNamespace: namespace, name: provenanceKey)
+        let decodedProvenance = metadata.freeformStrings(name: provenanceKey).first
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+        var provenance = decodedProvenance ?? [:]
+        let canWriteProvenance = existingProvenance.isEmpty || decodedProvenance != nil
+        var changed = false
+        func fill(_ key: String, _ values: [String], source: String) {
+            guard metadata.freeformItems(forNamespace: namespace, name: key).isEmpty else { return }
+            let values = values.reduce(into: [String]()) { result, value in
+                let value = key == "ORIGINAL_FILENAME" ? value : value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty && !result.contains(value) { result.append(value) }
+            }
+            guard !values.isEmpty else { return }
+            metadata.setFreeformValues(values.map { MP42FreeformValue(string: $0) }, forNamespace: namespace, name: key)
+            provenance[key] = source
+            changed = true
+        }
+
+        if addOriginalFilename { fill("ORIGINAL_FILENAME", [sourceURL.lastPathComponent], source: "sourceFile") }
+        // Prefer a preserved original name after a previous output rename.
+        // A lookup's selected title must never become release evidence.
+        let filename: String? = metadata.freeformStrings(name: "ORIGINAL_FILENAME").first ?? sourceURL.lastPathComponent
+        let releaseURL = filename.map { sourceURL.deletingLastPathComponent().appendingPathComponent($0) }
+        let parsed = candidate ?? releaseURL.flatMap {
+            RulesBasedFilenameParser.parseNew($0.path, originalFilename: filename).first
+        }
+        if canWriteProvenance, let filename,
+           filename == URL(fileURLWithPath: filename).lastPathComponent,
+           let parsed, parsed.originalFilename == filename {
+            let source = "filenameParser:" + parsed.collector.rawValue
+            var sources = Array(Set(parsed.source ?? [])).sorted()
+            if sources.contains("Ultra HD Blu-ray") { sources.removeAll { $0 == "Blu-ray" } }
+            let hasSource = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyOriginalSource).isEmpty
+                || !metadata.freeformItems(forNamespace: namespace, name: "SOURCE").isEmpty
+            if !hasSource, sources.count == 1 {
+                metadata.addItem(MP42MetadataItem(identifier: MP42MetadataKeyOriginalSource, value: sources[0] as NSString,
+                                                  dataType: .string, extendedLanguageTag: nil))
+                provenance["udta:©src"] = source
+                changed = true
+            } else if !hasSource, sources.count > 1 {
+                // Preserve ambiguous source hints without choosing an official source value.
+                fill("SOURCE", sources, source: source)
+            }
+            fill("EDITION", parsed.edition ?? [], source: source)
+            fill("RELEASE_GROUP", parsed.releaseGroup.map { [$0] } ?? [], source: source)
+            fill("PROVIDER", parsed.streamingService.map { [$0] } ?? [], source: source)
+            var revision = parsed.version.map { ["v\($0)"] } ?? []
+            let other = Set((parsed.other ?? []).map { $0.lowercased() })
+            if other.contains("proper") {
+                let count = parsed.properCount ?? 1
+                revision.append(count > 1 ? "PROPER\(count)" : "PROPER")
+            }
+            if other.contains("repack") { revision.append("REPACK") }
+            fill("RELEASE_REVISION", revision, source: source)
+            if other.contains("remux") { fill("REMUX", ["true"], source: source) }
+            if other.contains("hardcoded subtitles") { fill("HARDCODED_SUBTITLES", ["true"], source: source) }
+        }
+        guard changed else { return }
+        fill("RELEASE_SCHEMA_VERSION", [String(currentSchemaVersion)], source: "moover")
+        // Preserve foreign/unknown provenance formats instead of overwriting them.
+        if canWriteProvenance {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            if let data = try? encoder.encode(provenance), let text = String(data: data, encoding: .utf8) {
+                metadata.setFreeformString(text, name: provenanceKey)
+            }
+        }
+    }
+}
+
 enum MetadataCollectorSource: String, Hashable, Sendable, Encodable {
     case appleIntelligence
     case rulesBasedFilename

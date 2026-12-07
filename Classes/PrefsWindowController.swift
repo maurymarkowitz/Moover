@@ -23,14 +23,22 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
                 switch item.itemIdentifier {
                 case general:
                     item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "")
+                case metadataLookup:
+                    item.image = NSImage(systemSymbolName: "network", accessibilityDescription: "")
                 case metadata:
                     item.image = NSImage(systemSymbolName: "network", accessibilityDescription: "")
                 case presets:
                     item.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: "")
                 case output:
                     item.image = NSImage(systemSymbolName: "rectangle.and.pencil.and.ellipsis", accessibilityDescription: "")
+                case subtitles:
+                    item.image = NSImage(systemSymbolName: "captions.bubble", accessibilityDescription: "")
                 case ocr:
                     item.image = NSImage(systemSymbolName: "doc.text.viewfinder", accessibilityDescription: "")
+                case chapters:
+                    item.image = NSImage(systemSymbolName: "list.number", accessibilityDescription: "")
+                case accounts:
+                    item.image = NSImage(systemSymbolName: "person.crop.circle", accessibilityDescription: "")
                 case advanced:
                     item.image = NSImage(systemSymbolName: "gearshape.2", accessibilityDescription: "")
                 default:
@@ -52,27 +60,46 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     lazy var generalController: GeneralPrefsViewController = { return GeneralPrefsViewController() }()
+    lazy var metadataLookupController = MetadataLookupPrefsViewController()
     lazy var metadataController: MetadataPrefsViewController = { return MetadataPrefsViewController() }()
     lazy var presetController: PresetPrefsViewController = { return PresetPrefsViewController() }()
     lazy var outputController: OutputPrefsViewController = { return OutputPrefsViewController() }()
+    lazy var subtitlesController = SubtitlesPrefsViewController()
     lazy var ocrController: OCRPrefsViewController = { return OCRPrefsViewController() }()
+    lazy var chaptersController = ChaptersPrefsViewController()
+    lazy var accountsController = AccountsPrefsViewController()
     lazy var advancedController: AdvancedPrefsViewController = { return AdvancedPrefsViewController() }()
 
     let general: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_GENERAL")
+    let metadataLookup = NSToolbarItem.Identifier("TOOLBAR_METADATA_LOOKUP")
     let metadata: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_METADATA")
     let presets: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_SETS")
     let output: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_OUTPUT")
+    let subtitles = NSToolbarItem.Identifier("TOOLBAR_SUBTITLES")
     let ocr: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_OCR")
+    let chapters = NSToolbarItem.Identifier("TOOLBAR_CHAPTERS")
+    let accounts = NSToolbarItem.Identifier("TOOLBAR_ACCOUNTS")
     let advanced: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_ADVANCED")
+
+    func showSubtitles() {
+        showWindow(nil)
+        guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == subtitles }) else { return }
+        window?.toolbar?.selectedItemIdentifier = subtitles
+        selectItem(item, animate: false)
+    }
 
     // MARK: Panel switching
 
     private func view(for identifier: NSToolbarItem.Identifier) -> NSView {
         if identifier == general { return generalController.view }
+        if identifier == metadataLookup { return metadataLookupController.view }
         if identifier == metadata { return metadataController.view }
         if identifier == presets { return presetController.view }
         if identifier == output { return outputController.view }
+        if identifier == subtitles { return subtitlesController.view }
         if identifier == ocr { return ocrController.view }
+        if identifier == chapters { return chaptersController.view }
+        if identifier == accounts { return accountsController.view }
         if identifier == advanced { return advancedController.view }
         return generalController.view
     }

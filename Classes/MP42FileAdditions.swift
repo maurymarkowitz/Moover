@@ -182,26 +182,15 @@ enum SubtitleFormatPolicy {
         )
     }
 
-    /// Keep VobSub originals and OCR a separate copy only when no text version exists.
+    /// Stage originals first; OCR is reconciled after text/local/online selections.
     static func addSourceTracks(_ sources: [MP42SubtitleTrack], to file: MP42File, sourcesAlreadyAdded: Bool = false) {
-        let textLanguages = (file.tracks.compactMap { $0 as? MP42SubtitleTrack } + sources)
-            .filter { $0.format != kMP42SubtitleCodecType_VobSub && $0.format != kMP42SubtitleCodecType_PGS }
-            .map(\.language)
         for track in sources {
             if track.format == kMP42SubtitleCodecType_VobSub {
                 track.conversionSettings = nil
-                if !sourcesAlreadyAdded { file.addTrack(track) }
-                if !textLanguages.contains(where: { SubtitleSourceSummary.matches($0, track.language) }),
-                   let text = track.copy() as? MP42SubtitleTrack {
-                    text.conversionSettings = MP42ConversionSettings.subtitlesConversion()
-                    text.name = SubtitleSourceSummary.languageName(track.language) + " subtitles"
-                    track.isEnabled = false
-                    file.addTrack(text)
-                }
             } else {
                 configure(track: track)
-                file.addTrack(track)
             }
+            if !sourcesAlreadyAdded { file.addTrack(track) }
         }
     }
 
@@ -420,6 +409,10 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
     var managedTracks: [MP42Track] = []
     var localTracks: [MP42Track] = []
     var localImporters: [MP42FileImporter] = []
+    var removedVobSub: [MP42Track] = []
+    var vobSubOriginals: [MP42Track] = []
+    var vobSubGenerated: [MP42Track] = []
+    var vobSubOriginalEnabled: [Bool] = []
     var removedOriginals: [MP42Track] = []
     var removedPositions: [Int] = []
     var policy: SubtitleSavePolicy?
@@ -434,12 +427,24 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
         coder.encode(ids.map(\.uuidString), forKey: "selectionIDs")
         coder.encode(ids.map { resources[$0]?.tracks.count ?? 0 }, forKey: "trackCounts")
         coder.encode(ids.flatMap { resources[$0]?.tracks ?? [] }, forKey: "managedTracks")
+        coder.encode(removedVobSub, forKey: "removedVobSub")
+        coder.encode(vobSubOriginals, forKey: "vobSubOriginals")
+        coder.encode(vobSubGenerated, forKey: "vobSubGenerated")
+        coder.encode(vobSubOriginalEnabled, forKey: "vobSubOriginalEnabled")
         coder.encode(localTracks, forKey: "localTracks")
         coder.encode(removedOriginals, forKey: "removedOriginals")
         coder.encode(removedPositions, forKey: "removedPositions")
     }
 
     required init?(coder: NSCoder) {
+        if coder.containsValue(forKey: "removedVobSub") {
+            removedVobSub = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedVobSub") as? [MP42Track] ?? []
+        }
+        if coder.containsValue(forKey: "vobSubOriginals") {
+            vobSubOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "vobSubOriginals") as? [MP42Track] ?? []
+            vobSubGenerated = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "vobSubGenerated") as? [MP42Track] ?? []
+            vobSubOriginalEnabled = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "vobSubOriginalEnabled") as? [NSNumber])?.map(\.boolValue) ?? []
+        }
         if coder.containsValue(forKey: "localTracks") {
             localTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "localTracks") as? [MP42Track] ?? []
         }
@@ -474,6 +479,19 @@ extension MP42File {
             imported[subtitle.id] = try subtitle.makeImportResource()
         }
         queueSubtitleWorkingState = state
+        removeTracks(state.vobSubGenerated.filter { generated in tracks.contains { $0 === generated } })
+        for (index, original) in state.vobSubOriginals.enumerated() {
+            if index < state.vobSubOriginalEnabled.count { original.isEnabled = state.vobSubOriginalEnabled[index] }
+            let isRemovedLocal = state.localTracks.contains { $0 === original } && policy?.searchLocalFiles == false
+            if !isRemovedLocal && !tracks.contains(where: { $0 === original }) { addTrack(original) }
+        }
+        for original in state.removedVobSub where !tracks.contains(where: { $0 === original }) {
+            addTrack(original)
+        }
+        state.removedVobSub = []
+        state.vobSubOriginals = []
+        state.vobSubGenerated = []
+        state.vobSubOriginalEnabled = []
         var restoredPositions: [ObjectIdentifier: Int] = [:]
         let isRestoring = state.needsRestoration
         if isRestoring {
@@ -563,7 +581,42 @@ extension MP42File {
             state.resources[subtitle.id] = resource
         }
         state.managedTracks = selections.flatMap { state.resources[$0.id]?.tracks ?? [] }
+        reconcileVobSub(in: state, policy: policy)
+        if policy?.removeAllVobSub ?? Prefs.subtitleRemoveAllVobSub {
+            // OCR copies still report their source format until save; keep those tx3g outputs.
+            let generated = Set(state.vobSubGenerated.map(ObjectIdentifier.init))
+            let originals = tracks.filter {
+                $0 is MP42SubtitleTrack && $0.format == kMP42SubtitleCodecType_VobSub &&
+                !generated.contains(ObjectIdentifier($0))
+            }
+            state.removedVobSub = originals
+            removeTracks(originals)
+        }
         state.policy = policy
+    }
+
+    private func reconcileVobSub(in state: QueueSubtitleWorkingState, policy: SubtitleSavePolicy?) {
+        guard policy?.useVobSub ?? Prefs.subtitleConvertBitmap else { return }
+        let selected = policy?.languages ?? QueueSubtitleSettings.load().selectedLanguages
+        var textLanguages = tracks.compactMap { $0 as? MP42SubtitleTrack }
+            .filter { $0.format != kMP42SubtitleCodecType_VobSub && $0.format != kMP42SubtitleCodecType_PGS }
+            .map(\.language)
+        let originals = tracks.compactMap { $0 as? MP42SubtitleTrack }
+            .filter { $0.format == kMP42SubtitleCodecType_VobSub }
+        for original in originals {
+            guard selected.contains(where: { SubtitleSourceSummary.matches(original.language, $0) }),
+                  !textLanguages.contains(where: { SubtitleSourceSummary.matches($0, original.language) }),
+                  let text = original.copy() as? MP42SubtitleTrack else { continue }
+            state.vobSubOriginals.append(original)
+            state.vobSubOriginalEnabled.append(original.isEnabled)
+            text.conversionSettings = MP42ConversionSettings.subtitlesConversion()
+            text.name = SubtitleSourceSummary.languageName(original.language) + " subtitles"
+            original.isEnabled = false
+            addTrack(text)
+            state.vobSubGenerated.append(text)
+            textLanguages.append(original.language)
+            if !(policy?.keepVobSub ?? Prefs.subtitleKeepVobSub) { removeTracks([original]) }
+        }
     }
 }
 
@@ -661,5 +714,99 @@ enum ProtectedMediaSave {
             }
             throw error
         }
+    }
+}
+
+extension MP42Metadata {
+    /// Text view of a custom field. Binary and undecodable elements remain in freeformItems.
+    func freeformStrings(name: String, namespace: String = "com.moover") -> [String] {
+        freeformItems(forNamespace: namespace, name: name).flatMap { item in
+            item.values.compactMap(\.stringValue)
+        }
+    }
+
+    /// nil removes the key; an empty string is retained as a real text value.
+    func setFreeformString(_ value: String?, name: String, namespace: String = "com.moover") {
+        setFreeformValues(value.map { [MP42FreeformValue(string: $0)] } ?? [],
+                          forNamespace: namespace, name: name)
+    }
+}
+
+/// File-level freeform rows retain atom occurrence and value positions while editing.
+struct FreeformMetadataRow {
+    let itemIndex: Int
+    let valueIndex: Int?
+    let item: MP42FreeformItem
+
+    static let fields: [(name: String, title: String)] = [
+        ("ORIGINAL_FILENAME", "Original Filename"), ("CREATION_DATE", "Creation Date"), ("ENCODER_SETTINGS", "Encoding Settings"),
+        ("RELEASE_GROUP", "Release Group"), ("PROVIDER", "Streaming Provider"),
+        ("EDITION", "Edition"), ("RELEASE_REVISION", "Release Revision"),
+        ("RELEASE_STATUS", "Release Status"), ("REMUX", "Remux"),
+        ("HARDCODED_SUBTITLES", "Hardcoded Subtitles"), ("SOURCE", "Source Details"),
+        ("DIRECTOR_OF_PHOTOGRAPHY", "Director of Photography"),
+        ("TMDB_MEDIA_TYPE", "TMDB Media Type"), ("TVDB_SERIES_ID", "TVDB Series ID"),
+        ("TVDB_EPISODE_ID", "TVDB Episode ID"), ("TVDB_MOVIE_ID", "TVDB Movie ID")
+    ]
+
+    static func rows(in metadata: MP42Metadata) -> [Self] {
+        metadata.freeformItems.enumerated()
+            .filter { _, item in
+                !(item.namespaceName == "com.moover" && ["MKV_TAGS", "MKV_TAGS_EBML"].contains(item.name ?? ""))
+            }
+            .flatMap { index, item in
+                item.values.isEmpty ? [Self(itemIndex: index, valueIndex: nil, item: item)] :
+                    item.values.indices.map { Self(itemIndex: index, valueIndex: $0, item: item) }
+            }
+    }
+
+    var isOriginalHash: Bool { item.namespaceName == "com.moover" && item.name == "ORIGINAL_HASH" }
+    var isInternal: Bool {
+        item.namespaceName == "com.moover" && ["MKV_TAGS", "MKV_TAGS_EBML", "QT_MOOV_META", "QT_UDTA_META", "QT_UDTA_ITEMS", "RELEASE_PROVENANCE", "RELEASE_SCHEMA_VERSION"].contains(item.name ?? "")
+    }
+    var value: MP42FreeformValue? { valueIndex.map { item.values[$0] } }
+    var isEditable: Bool { !isOriginalHash && !isInternal && value?.stringValue != nil }
+    var title: String {
+        let name = item.name ?? "(unnamed)"
+        let title = item.namespaceName == "com.moover" ?
+            Self.fields.first(where: { $0.name == name })?.title ?? (isOriginalHash ? "Original OpenSubtitles Hash" : name) : name
+        return item.values.count > 1 ? "\(title) [\((valueIndex ?? 0) + 1)]" : title
+    }
+    var details: String { "----:\(item.namespaceName ?? "(no namespace)"):\(item.name ?? "(unnamed)")" }
+    var displayValue: String {
+        guard let value else { return "No data elements" }
+        if isInternal { return "Preserved source data (\(value.data.count) bytes)" }
+        return value.stringValue ?? "Binary data (\(value.data.count) bytes; type \(value.typeCode))"
+    }
+
+    func replaceText(_ text: String, in metadata: MP42Metadata) {
+        guard isEditable, let valueIndex, let value else { return }
+        var items = metadata.freeformItems
+        guard items.indices.contains(itemIndex), items[itemIndex] === item else { return }
+        var values = item.values
+        values[valueIndex] = MP42FreeformValue(data: Data(text.utf8), typeCode: value.typeCode,
+                                             typeSetIdentifier: value.typeSetIdentifier, locale: value.locale)
+        items[itemIndex] = MP42FreeformItem(namespace: item.namespaceName, name: item.name, values: values)
+        metadata.freeformItems = items
+    }
+
+    static func addText(name: String, namespace: String, value: String, appendValue: Bool = false, to metadata: MP42Metadata) throws {
+        guard !name.isEmpty, !namespace.isEmpty, !name.contains("\0"), !namespace.contains("\0") else {
+            throw NSError(domain: "MooverMetadata", code: 1, userInfo: [NSLocalizedDescriptionKey: "Enter a field name and namespace without null characters."])
+        }
+        guard MP42Metadata.canStoreFreeform(namespace: namespace, name: name) else {
+            throw NSError(domain: "MooverMetadata", code: 2, userInfo: [NSLocalizedDescriptionKey: "This field is managed by the standard metadata editor. Add it from the standard field list."])
+        }
+        if let index = metadata.freeformItems.lastIndex(where: { $0.namespaceName == namespace && $0.name == name }) {
+            guard appendValue else { return }
+            // Preserve other atom occurrences and typed values when adding a repeated value.
+            var items = metadata.freeformItems
+            let item = items[index]
+            guard !(namespace == "com.moover" && name == "ORIGINAL_HASH") else { return }
+            items[index] = MP42FreeformItem(namespace: namespace, name: name, values: item.values + [MP42FreeformValue(string: value)])
+            metadata.freeformItems = items
+            return
+        }
+        metadata.setFreeformString(value, name: name, namespace: namespace)
     }
 }

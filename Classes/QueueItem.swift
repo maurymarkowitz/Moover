@@ -127,6 +127,12 @@ enum ChapterLookupOutcome: String {
     private struct ExistingMetadataAnalysis {
         let hasDetails: Bool
         let hasArtwork: Bool
+        let hasName: Bool
+        let hasYear: Bool
+        let hasTVShow: Bool
+        let hasSeason: Bool
+        let hasEpisode: Bool
+        let populatedFieldIdentifiers: Set<String>
         var hasAnyDetails: Bool = false
     }
 
@@ -135,6 +141,9 @@ enum ChapterLookupOutcome: String {
         let detailsTooltip: String
         let artworkReadiness: FormatReadiness
         let artworkTooltip: String
+        var detailsStatusSymbol: String? = nil
+        var detailsStatusColor: NSColor? = nil
+        var onlineArtworkFound: Bool = false
     }
 
     @objc enum Status: Int {
@@ -283,18 +292,46 @@ enum ChapterLookupOutcome: String {
     private var actionsInternal: [QueueActionProtocol]
     private var completedPreActionIDs = Set<ObjectIdentifier>()
     // Source-file identity survives changes to the selected metadata candidate.
+    private var originalSubtitleHashValues: [MP42FreeformValue]?
+    private var originalSubtitleFilenameValues: [MP42FreeformValue]?
+    private var cachedOriginalSubtitleFilename: String?
     private var cachedSubtitleFileHash: String?
     private var subtitleFileHashCalculationCompleted = false
 
     var subtitleFileHash: String? {
-        queue.sync { cachedSubtitleFileHash }
+        queue.sync {
+            let values = originalSubtitleHashValues ?? mp4File?.metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").flatMap(\.values) ?? []
+            return values.compactMap(\.stringValue).compactMap(SubtitleFileHash.normalized).first ?? cachedSubtitleFileHash
+        }
+    }
+
+    var subtitleLookupFilename: String {
+        queue.sync { cachedOriginalSubtitleFilename ?? mp4File?.metadata.freeformStrings(name: "ORIGINAL_FILENAME").first ?? fileURL.lastPathComponent }
     }
 
     /// Called by the background startup scan; caches unsuccessful attempts as well.
-    func cacheSubtitleFileHash() {
+    func cacheSubtitleFileHash(metadata: MP42Metadata? = nil,
+                               calculate: (URL) throws -> String? = SubtitleFileHash.calculate) {
+        // UI callers may arrive before prepare() has opened the working file.
+        // Inspect embedded metadata before deciding whether hashing is necessary.
+        let sourceMetadata = metadata ?? mp4File?.metadata ?? QueueItemMediaRead(url: fileURL).metadata
         queue.sync {
+            if cachedOriginalSubtitleFilename == nil {
+                cachedOriginalSubtitleFilename = sourceMetadata?.freeformStrings(name: "ORIGINAL_FILENAME").first
+            }
+            let metadata = sourceMetadata
+            if originalSubtitleFilenameValues == nil, let metadata,
+               !metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_FILENAME").isEmpty {
+                originalSubtitleFilenameValues = metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_FILENAME").flatMap(\.values)
+            }
+            if originalSubtitleHashValues == nil, let metadata,
+               !metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").isEmpty {
+                originalSubtitleHashValues = metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").flatMap(\.values)
+            }
             guard !subtitleFileHashCalculationCompleted else { return }
-            cachedSubtitleFileHash = try? SubtitleFileHash.calculate(for: fileURL)
+            if originalSubtitleHashValues?.compactMap(\.stringValue).compactMap(SubtitleFileHash.normalized).isEmpty != false {
+                cachedSubtitleFileHash = try? calculate(fileURL)
+            }
             subtitleFileHashCalculationCompleted = true
         }
     }
@@ -322,9 +359,46 @@ enum ChapterLookupOutcome: String {
             policy: policy, added: pendingSubtitles.map(\.language))
     }
 
+    /// Addition switches never replace a value already present, including empty/binary values.
+    /// Captured source values can be restored after an explicit metadata-clear action.
+    func stageOriginalFileIdentity(addHash: Bool = Prefs.addOriginalHash,
+                                   addFilename: Bool = Prefs.addOriginalFilename) {
+        guard let metadata = mp4File?.metadata else { return }
+        func recordProvenance(_ key: String, source: String) {
+            let existing = metadata.freeformItems(forNamespace: "com.moover", name: "RELEASE_PROVENANCE")
+            let decoded = metadata.freeformStrings(name: "RELEASE_PROVENANCE").first
+                .flatMap { $0.data(using: .utf8) }
+                .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+            guard existing.isEmpty || decoded != nil else { return }
+            var provenance = decoded ?? [:]
+            provenance[key] = source
+            if let data = try? JSONEncoder().encode(provenance), let text = String(data: data, encoding: .utf8) {
+                metadata.setFreeformString(text, name: "RELEASE_PROVENANCE")
+            }
+        }
+        if metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_FILENAME").isEmpty {
+            if let originalSubtitleFilenameValues {
+                metadata.setFreeformValues(originalSubtitleFilenameValues, forNamespace: "com.moover", name: "ORIGINAL_FILENAME")
+            } else if addFilename {
+                let name = cachedOriginalSubtitleFilename ?? fileURL.lastPathComponent
+                metadata.setFreeformString(name, name: "ORIGINAL_FILENAME")
+                originalSubtitleFilenameValues = [MP42FreeformValue(string: name)]
+                recordProvenance("ORIGINAL_FILENAME", source: "sourceFile")
+            }
+        }
+        guard metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").isEmpty else { return }
+        if let originalSubtitleHashValues {
+            metadata.setFreeformValues(originalSubtitleHashValues, forNamespace: "com.moover", name: "ORIGINAL_HASH")
+        } else if addHash, let hash = subtitleFileHash {
+            metadata.setFreeformString(hash, name: "ORIGINAL_HASH")
+            originalSubtitleHashValues = [MP42FreeformValue(string: hash)]
+            recordProvenance("ORIGINAL_HASH", source: "sourceFile:opensubtitlesHash")
+        }
+    }
+
     /// Retained embedded/local tracks take precedence over earlier queued downloads.
     func discardRedundantSubtitleDownloads() {
-        let retained = sourceSubtitles.filter { $0.isRetained(by: subtitleSavePolicy) }
+        let retained = sourceSubtitles.filter { $0.providesLanguage(by: subtitleSavePolicy) }
         queue.sync {
             pendingSubtitlesInternal.removeAll { pending in
                 retained.contains { SubtitleSourceSummary.matches($0.language, pending.language) }
@@ -350,6 +424,7 @@ enum ChapterLookupOutcome: String {
             if cancellation?.isCancelled == true { throw CancellationError() }
             _ = queue.sync { completedPreActionIDs.insert(id) }
         }
+        stageOriginalFileIdentity()
         discardRedundantSubtitleDownloads()
         try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
     }
@@ -363,7 +438,7 @@ enum ChapterLookupOutcome: String {
                 !policy.languages.contains { SubtitleSourceSummary.matches(pending.language, $0) }
             }
             sourceSubtitlesInternal.removeAll { source in
-                source.isLocal && !policy.languages.contains { SubtitleSourceSummary.matches(source.language, $0) }
+                source.isLocal && (!policy.searchLocalFiles || !policy.languages.contains { SubtitleSourceSummary.matches(source.language, $0) })
             }
             for action in actionsInternal where action is QueueSubtitlesAction {
                 completedPreActionIDs.remove(ObjectIdentifier(action))
@@ -371,9 +446,19 @@ enum ChapterLookupOutcome: String {
         }
         if let file = mp4File, let state = file.queueSubtitleWorkingState {
             let removed = state.localTracks.filter { track in
-                !policy.languages.contains { SubtitleSourceSummary.matches(track.language, $0) }
+                !policy.searchLocalFiles || !policy.languages.contains { SubtitleSourceSummary.matches(track.language, $0) }
+            }
+            for index in state.vobSubOriginals.indices.reversed()
+                where removed.contains(where: { $0 === state.vobSubOriginals[index] }) {
+                if index < state.vobSubGenerated.count {
+                    let generated = state.vobSubGenerated.remove(at: index)
+                    file.removeTracks(file.tracks.filter { $0 === generated })
+                }
+                state.vobSubOriginals.remove(at: index)
+                if index < state.vobSubOriginalEnabled.count { state.vobSubOriginalEnabled.remove(at: index) }
             }
             file.removeTracks(removed.filter { track in file.tracks.contains { $0 === track } })
+            state.removedVobSub.removeAll { track in removed.contains { $0 === track } }
             state.localTracks.removeAll { track in removed.contains { $0 === track } }
             state.localImporters.removeAll { importer in
                 !importer.tracks.contains { track in state.localTracks.contains { $0 === track } }
@@ -396,7 +481,32 @@ enum ChapterLookupOutcome: String {
         recordSubtitleSources(tracks, append: true)
     }
 
-    var existingSubtitleLanguages: [String] { queue.sync { existingSubtitleLanguagesInternal } }
+    var existingSubtitleLanguages: [String] {
+        let policy = subtitleSavePolicy
+        return sourceSubtitles.filter { $0.providesLanguage(by: policy) }.map(\.language)
+    }
+
+    private var selectedSubtitleLanguageCoverage: (selected: [String], inFile: [String], online: [String]) {
+        let policy = subtitleSavePolicy
+        let selected = policy?.languages ?? []
+        let inFile = selected.filter { wanted in
+            sourceSubtitles.contains { $0.providesLanguage(by: policy) && SubtitleSourceSummary.matches($0.language, wanted) }
+        }
+        let online = selected.filter { wanted in
+            !inFile.contains(where: { SubtitleSourceSummary.matches($0, wanted) })
+                && pendingSubtitles.contains { SubtitleSourceSummary.matches($0.language, wanted) }
+        }
+        return (selected, inFile, online)
+    }
+
+    var allSelectedSubtitleLanguagesAvailableInFile: Bool {
+        let coverage = selectedSubtitleLanguageCoverage
+        return !coverage.selected.isEmpty && coverage.inFile.count == coverage.selected.count
+    }
+
+    var hasSelectedSubtitleLanguageInFile: Bool {
+        !selectedSubtitleLanguageCoverage.inFile.isEmpty
+    }
 
     private var lookupPreparationPendingInternal = false
     var lookupPreparationPending: Bool {
@@ -438,7 +548,7 @@ enum ChapterLookupOutcome: String {
 
     func addPendingSubtitle(_ subtitle: PendingQueueSubtitle) {
         guard !sourceSubtitles.contains(where: {
-            $0.isRetained(by: subtitleSavePolicy) && SubtitleSourceSummary.matches($0.language, subtitle.language)
+            $0.providesLanguage(by: subtitleSavePolicy) && SubtitleSourceSummary.matches($0.language, subtitle.language)
         }) else { return }
         queue.sync {
             pendingSubtitlesInternal.removeAll { $0.language == subtitle.language }
@@ -465,6 +575,8 @@ enum ChapterLookupOutcome: String {
     var embeddedSubtitleQuery: SubtitleLookupQuery?
     private var parsedMetadataResults: [ParsedMediaMetadata] = []
     private var fetchedEpisodeTitles: [Int: String] = [:]
+    private weak var releaseMetadataFile: MP42File?
+
     private(set) var selectedMetadataResultIndex: Int?
     private(set) var isEditingMediaName = false
     private var metadataWasManuallyEdited = false
@@ -1200,46 +1312,59 @@ enum ChapterLookupOutcome: String {
 
     var subtitleFormatTooltip: String {
         if fileReadinessIndicatorsArePending { return "Checking the subtitle format." }
-        let policy = subtitleSavePolicy
-        let selected = policy?.languages ?? []
-        let retained = sourceSubtitles.filter { $0.isRetained(by: policy) }
+        let coverage = selectedSubtitleLanguageCoverage
         var lines: [String] = []
-        if policy?.removeAll == true { lines.append("Existing subtitles will be cleared.") }
-        else if policy?.removeUnselected == true { lines.append("Existing subtitles in unselected languages will be removed.") }
-        for format in Array(Set(retained.map(\.format))).sorted() {
-            let group = retained.filter { $0.format == format }
-            let languages = Array(Set(group.map(\.language))).sorted()
-            let names = languages.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
-            let coversSelected = selected.count > 1 && selected.allSatisfy { wanted in
-                languages.contains { SubtitleSourceSummary.matches($0, wanted) }
+
+        if coverage.selected.count == 1, let language = coverage.selected.first {
+            let name = SubtitleSourceSummary.languageName(language)
+            if coverage.inFile.contains(where: { SubtitleSourceSummary.matches($0, language) }) {
+                lines.append("\(name) subtitles are already in the file.")
+            } else if coverage.online.contains(where: { SubtitleSourceSummary.matches($0, language) }) {
+                lines.append("\(name) subtitles were found online and will be added.")
             }
-            let suffix = coversSelected ? "in the selected languages" : "in " + names
-            let name = group[0].formatName
-            if !group[0].isBitmap {
-                let conversion = group[0].needsTextConversion ? " and will be converted to tx3g" : ""
-                lines.append("\(name) subtitles already exist \(suffix)\(conversion).")
-            } else {
-                let needsOCR = format == kMP42SubtitleCodecType_PGS || group.contains { bitmap in
-                    !retained.contains { !$0.isBitmap && SubtitleSourceSummary.matches($0.language, bitmap.language) }
+        } else if coverage.selected.count > 1 {
+            if coverage.inFile.count == coverage.selected.count {
+                lines.append("Subtitles for your selected languages are already in the file.")
+            } else if !coverage.inFile.isEmpty {
+                if coverage.inFile.count == 1 && coverage.online.count == 1 {
+                    let inFileName = SubtitleSourceSummary.languageName(coverage.inFile[0])
+                    let onlineName = SubtitleSourceSummary.languageName(coverage.online[0])
+                    lines.append("\(inFileName) subtitles are already in the file, and \(onlineName) was found online and will be added.")
+                } else {
+                    lines.append("Subtitles for some of your selected languages are already in the file.")
+                    if coverage.online.count == 1, let language = coverage.online.first {
+                        lines.append("\(SubtitleSourceSummary.languageName(language)) was found online and will be added.")
+                    } else if coverage.online.count > 1 {
+                        lines.append("Others were found online and will be added.")
+                    }
                 }
-                if needsOCR {
-                    lines.append("\(name) subtitles already exist \(suffix) and will be used to create tx3g subtitle tracks.")
-                }
+            } else if !coverage.online.isEmpty {
+                lines.append(coverage.online.count == coverage.selected.count
+                    ? "Subtitles for all of your selected languages were found online and will be added."
+                    : "Subtitles for some of your selected languages were found online and will be added.")
             }
         }
-        let added = pendingSubtitles.map(\.language)
-        let missing = added.filter { language in
-            !retained.contains { SubtitleSourceSummary.matches($0.language, language) }
+
+        let retained = sourceSubtitles.filter { $0.isRetained(by: subtitleSavePolicy) }
+        if retained.contains(where: { $0.needsTextConversion && !$0.isBitmap }) {
+            lines.append("Existing text subtitles will be converted to tx3g.")
         }
-        if !missing.isEmpty {
-            let names = missing.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
-            lines.append(missing.count == 1
-                ? "\(names) subtitles were missing but were found online and will be added."
-                : "Some languages were missing but were found online and will be added: \(names).")
+        if retained.contains(where: { $0.format == kMP42SubtitleCodecType_PGS })
+            || (subtitleSavePolicy?.useVobSub != false && retained.contains(where: { $0.format == kMP42SubtitleCodecType_VobSub })) {
+            lines.append("Some existing bitmap subtitles may be used to create tx3g tracks.")
         }
-        if !missingSubtitleLanguages.isEmpty {
-            lines.append("Selected languages still missing: " + missingSubtitleLanguages.map(SubtitleSourceSummary.languageName).joined(separator: ", ") + ".")
+
+        if subtitleSavePolicy?.removeUnselected == true {
+            let removedLanguages = Array(Set(sourceSubtitles.filter { subtitleSavePolicy?.removes(language: $0.language) == true }.map(\.language))).sorted()
+            if removedLanguages.count == 1, let language = removedLanguages.first {
+                lines.append("\(SubtitleSourceSummary.languageName(language)) subtitles in the file will be removed.")
+            } else if !removedLanguages.isEmpty {
+                lines.append("Other languages in the file will be removed.")
+            }
+        } else if subtitleSavePolicy?.removeAll == true, !sourceSubtitles.isEmpty {
+            lines.append("Existing subtitles in the file will be removed.")
         }
+
         return lines.joined(separator: " ")
     }
 
@@ -1247,10 +1372,17 @@ enum ChapterLookupOutcome: String {
     var subtitlePreservationTooltip: String {
         let retained = sourceSubtitles.filter { $0.isBitmap && $0.isRetained(by: subtitleSavePolicy) }
         var notes: [String] = []
-        if retained.contains(where: { $0.format == kMP42SubtitleCodecType_VobSub }) {
+        if subtitleSavePolicy?.removeAllVobSub == true {
+            notes.append("All original VobSub tracks will be removed.")
+        }
+        if subtitleSavePolicy?.removeAllVobSub != true, retained.contains(where: { $0.format == kMP42SubtitleCodecType_VobSub }) {
+            let usesOCR = subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap
+            let keepsOriginal = subtitleSavePolicy?.keepVobSub ?? Prefs.subtitleKeepVobSub
             let languages = Array(Set(retained.filter { $0.format == kMP42SubtitleCodecType_VobSub }.map(\.language))).sorted()
             let names = languages.map(SubtitleSourceSummary.languageName).joined(separator: ", ")
-            notes.append("Existing VobSub tracks in \(names) will be copied as-is.")
+            notes.append(usesOCR && !keepsOriginal
+                ? "VobSub originals used for OCR in \(names) will not be kept."
+                : "Existing VobSub tracks in \(names) will be copied as-is.")
         }
         if retained.contains(where: { $0.format == kMP42SubtitleCodecType_PGS }) {
             notes.append("Original PGS tracks cannot be copied as-is into MP4.")
@@ -1279,7 +1411,7 @@ enum ChapterLookupOutcome: String {
         case .disabled:
             if subtitleSavePolicy?.languages.isEmpty == true { return "No subtitle languages selected." }
             return missingSubtitleLanguages.isEmpty
-                ? "All selected subtitle languages are available; no online lookup is needed."
+                ? ""
                 : "Subtitle lookup is disabled."
         }
     }
@@ -1345,7 +1477,23 @@ enum ChapterLookupOutcome: String {
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
         if let validation { return validation.detailsReadiness }
-        return existingMetadataAnalysis().hasDetails ? .unchanged : .unknown
+        return criticalMetadataState(for: metadataMediaType).isComplete ? .unchanged : .unknown
+    }
+
+    var detailsReadinessStatusSymbol: String? {
+        guard !metadataReadinessIndicatorsArePending else { return nil }
+        remoteMetadataValidationLock.lock()
+        let symbol = remoteMetadataValidation?.detailsStatusSymbol
+        remoteMetadataValidationLock.unlock()
+        return symbol
+    }
+
+    var detailsReadinessStatusColor: NSColor? {
+        guard !metadataReadinessIndicatorsArePending else { return nil }
+        remoteMetadataValidationLock.lock()
+        let color = remoteMetadataValidation?.detailsStatusColor
+        remoteMetadataValidationLock.unlock()
+        return color
     }
 
     var detailsReadinessTooltip: String {
@@ -1355,12 +1503,22 @@ enum ChapterLookupOutcome: String {
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
-        let existing = existingMetadataAnalysis()
-        let presence = existing.hasAnyDetails
-            ? (actions.contains { $0 is QueueClearExistingMetadataAction }
-                ? "Metadata is in the file, but will be erased." : "Metadata is already present in the file.")
-            : "No metadata is present in the file."
-        return presence + " " + (validation?.detailsTooltip ?? "Double click to edit.")
+        let criticalState = criticalMetadataState(for: metadataMediaType)
+        let presence: String
+        if validation?.detailsReadiness == .unchanged || (validation == nil && criticalState.isComplete) {
+            presence = actions.contains { $0 is QueueClearExistingMetadataAction }
+                ? "Metadata is in the file, but will be erased."
+                : "Metadata is already present in the file."
+        } else if criticalState.isComplete {
+            presence = "Critical metadata is present in the file."
+        } else if criticalState.hasAny {
+            presence = "Some critical metadata is present in the file."
+        } else {
+            presence = ""
+        }
+        return [presence, validation?.detailsTooltip ?? "Double click to edit."]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     var artworkReadiness: FormatReadiness {
@@ -1379,11 +1537,20 @@ enum ChapterLookupOutcome: String {
         remoteMetadataValidationLock.lock()
         let validation = remoteMetadataValidation
         remoteMetadataValidationLock.unlock()
-        let presence = existingMetadataAnalysis().hasArtwork
-            ? (actions.contains { $0 is QueueClearExistingMetadataAction }
-                ? "Existing artwork will be cleared." : "Artwork is already present in the file.")
-            : "No artwork is present in the file."
-        return presence + " " + (validation?.artworkTooltip ?? "Double click to edit.")
+        let hasArtworkInFile = existingMetadataAnalysis().hasArtwork
+        let presence: String
+        if validation?.onlineArtworkFound == true {
+            presence = hasArtworkInFile ? "Artwork is present in the file." : ""
+        } else if hasArtworkInFile {
+            presence = actions.contains { $0 is QueueClearExistingMetadataAction }
+                ? "Existing artwork will be cleared."
+                : "Artwork is already present in the file."
+        } else {
+            presence = "No artwork is present in the file."
+        }
+        return [presence, validation?.artworkTooltip ?? "Double click to edit."]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     func setRemoteMetadataValidation(_ validation: RemoteMetadataValidation, forManualNameChange: Bool = false) {
@@ -1396,7 +1563,10 @@ enum ChapterLookupOutcome: String {
                 detailsReadiness: validation.detailsReadiness,
                 detailsTooltip: validation.detailsTooltip,
                 artworkReadiness: .ready,
-                artworkTooltip: validation.artworkTooltip
+                artworkTooltip: validation.artworkTooltip,
+                detailsStatusSymbol: validation.detailsStatusSymbol,
+                detailsStatusColor: validation.detailsStatusColor,
+                onlineArtworkFound: validation.onlineArtworkFound
             )
         } else {
             effectiveValidation = validation
@@ -1492,11 +1662,18 @@ enum ChapterLookupOutcome: String {
     }
 
     private func determineExistingMetadataAnalysis() -> ExistingMetadataAnalysis {
-        if let mp4File {
-            return existingMetadataAnalysis(in: mp4File.metadata)
-        }
-
-        var result = ExistingMetadataAnalysis(hasDetails: false, hasArtwork: false)
+        // Read the on-disk source/output metadata, not mp4File.metadata. The
+        // metadata editor may merge fetched online values into that working copy.
+        var result = ExistingMetadataAnalysis(
+            hasDetails: false,
+            hasArtwork: false,
+            hasName: false,
+            hasYear: false,
+            hasTVShow: false,
+            hasSeason: false,
+            hasEpisode: false,
+            populatedFieldIdentifiers: []
+        )
         for url in [fileURL, destURL] where FileManager.default.fileExists(atPath: url.path) {
             #if SB_SANDBOX
             let fileToken = MP42SecurityAccessToken(object: url as NSURL)
@@ -1514,6 +1691,12 @@ enum ChapterLookupOutcome: String {
             result = ExistingMetadataAnalysis(
                 hasDetails: result.hasDetails || current.hasDetails,
                 hasArtwork: result.hasArtwork || current.hasArtwork,
+                hasName: result.hasName || current.hasName,
+                hasYear: result.hasYear || current.hasYear,
+                hasTVShow: result.hasTVShow || current.hasTVShow,
+                hasSeason: result.hasSeason || current.hasSeason,
+                hasEpisode: result.hasEpisode || current.hasEpisode,
+                populatedFieldIdentifiers: result.populatedFieldIdentifiers.union(current.populatedFieldIdentifiers),
                 hasAnyDetails: result.hasAnyDetails || current.hasAnyDetails
             )
             if result.hasDetails && result.hasArtwork {
@@ -1544,16 +1727,56 @@ enum ChapterLookupOutcome: String {
         case MediaKind.movie.rawValue:
             hasCompleteDetails = hasName && hasYear
         case MediaKind.tvShow.rawValue:
-            hasCompleteDetails = hasTVShow && hasSeason && hasEpisode
+            hasCompleteDetails = hasTVShow && hasName && hasSeason && hasEpisode
         default:
             hasCompleteDetails = false
         }
         let hasArtwork = !metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt).isEmpty
+        let populatedFieldIdentifiers = Set(metadata.items.compactMap { item -> String? in
+            if !(item.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return item.identifier }
+            if item.numberValue != nil || item.dateValue != nil { return item.identifier }
+            if let values = item.arrayValue as? [Any], !values.isEmpty { return item.identifier }
+            return nil
+        })
         return ExistingMetadataAnalysis(
             hasDetails: hasCompleteDetails,
             hasArtwork: hasArtwork,
-            hasAnyDetails: !metadata.items.filter { $0.identifier != MP42MetadataKeyCoverArt }.isEmpty
+            hasName: hasName,
+            hasYear: hasYear,
+            hasTVShow: hasTVShow,
+            hasSeason: hasSeason,
+            hasEpisode: hasEpisode,
+            populatedFieldIdentifiers: populatedFieldIdentifiers,
+            hasAnyDetails: !populatedFieldIdentifiers.subtracting([MP42MetadataKeyCoverArt]).isEmpty
         )
+    }
+
+    private var metadataMediaType: ParsedMediaMetadata.MediaType {
+        switch format {
+        case .movie: return .movie
+        case .tv: return .tv
+        case .video: return .unknown
+        }
+    }
+
+    func criticalMetadataState(for mediaType: ParsedMediaMetadata.MediaType) -> (hasAny: Bool, isComplete: Bool) {
+        let analysis = existingMetadataAnalysis()
+        switch mediaType {
+        case .movie:
+            return (analysis.hasName || analysis.hasYear, analysis.hasName && analysis.hasYear)
+        case .tv:
+            let hasAny = analysis.hasTVShow || analysis.hasName || analysis.hasSeason || analysis.hasEpisode
+            let isComplete = analysis.hasTVShow && analysis.hasName && analysis.hasSeason && analysis.hasEpisode
+            return (hasAny, isComplete)
+        case .unknown:
+            return (false, false)
+        }
+    }
+
+    func hasAdditionalMappedMetadata(in onlineMetadata: MP42Metadata) -> Bool {
+        let existingIdentifiers = existingMetadataAnalysis().populatedFieldIdentifiers
+        let onlineIdentifiers = existingMetadataAnalysis(in: onlineMetadata).populatedFieldIdentifiers
+        return !onlineIdentifiers.subtracting(existingIdentifiers).isEmpty
     }
 
     private func invalidateExistingMetadataAnalysis() {
@@ -1765,6 +1988,9 @@ enum ChapterLookupOutcome: String {
             }
         }
 
+        // Capture before Clear Metadata can remove the original identity.
+        cacheSubtitleFileHash(metadata: mp4File?.metadata)
+        var shouldSeedReleaseMetadata = mp4File !== releaseMetadataFile
         if runActions {
             let preActions = actions.filter { $0.type == .pre }
             let orderedPreActions = preActions.filter { !($0 is QueueSetOutputFilenameAction) }
@@ -1778,9 +2004,16 @@ enum ChapterLookupOutcome: String {
                 localizedWorkingDescription = action.localizedDescription
                 delegate?.updateProgress(0)
                 _ = action.runAction(self)
+                if action is QueueClearExistingMetadataAction { shouldSeedReleaseMetadata = true }
                 _ = queue.sync { completedPreActionIDs.insert(actionID) }
             }
         }
+        if shouldSeedReleaseMetadata, let file = mp4File {
+            stageOriginalFileIdentity()
+            MooverReleaseMetadata.apply(to: file.metadata, sourceURL: fileURL, addOriginalFilename: Prefs.addOriginalFilename)
+            releaseMetadataFile = file
+        }
+        stageOriginalFileIdentity()
         discardRedundantSubtitleDownloads()
         try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
     }
@@ -1963,6 +2196,12 @@ enum ChapterLookupOutcome: String {
 
     func encode(with aCoder: NSCoder) {
         aCoder.encode(5, forKey: "SBQueueItemTagEncodeVersion")
+        aCoder.encode(originalSubtitleHashValues, forKey: "MooverOriginalSubtitleHashValues")
+        aCoder.encode(cachedOriginalSubtitleFilename, forKey: "MooverOriginalSubtitleFilename")
+        aCoder.encode(originalSubtitleFilenameValues, forKey: "MooverOriginalSubtitleFilenameValues")
+        aCoder.encode(cachedSubtitleFileHash, forKey: "MooverCachedSubtitleHash")
+        aCoder.encode(subtitleFileHashCalculationCompleted, forKey: "MooverSubtitleHashCompleted")
+        aCoder.encode(mp4File != nil && mp4File === releaseMetadataFile, forKey: "MooverReleaseMetadataSeeded")
 
         if let data = try? JSONEncoder().encode(pendingSubtitles) {
             aCoder.encode(data, forKey: "MooverPendingSubtitles")
@@ -2018,8 +2257,26 @@ enum ChapterLookupOutcome: String {
            let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverSubtitleSavePolicy") as Data? {
             subtitleSavePolicyInternal = try? JSONDecoder().decode(SubtitleSavePolicy.self, from: data)
         }
+        if aDecoder.containsValue(forKey: "MooverOriginalSubtitleFilenameValues") {
+            originalSubtitleFilenameValues = aDecoder.decodeObject(of: [NSArray.self, MP42FreeformValue.self], forKey: "MooverOriginalSubtitleFilenameValues") as? [MP42FreeformValue]
+        }
+        if aDecoder.containsValue(forKey: "MooverOriginalSubtitleFilename") {
+            cachedOriginalSubtitleFilename = aDecoder.decodeObject(of: NSString.self, forKey: "MooverOriginalSubtitleFilename") as String?
+        }
+        if aDecoder.containsValue(forKey: "MooverOriginalSubtitleHashValues") {
+            originalSubtitleHashValues = aDecoder.decodeObject(of: [NSArray.self, MP42FreeformValue.self], forKey: "MooverOriginalSubtitleHashValues") as? [MP42FreeformValue]
+        }
+        if aDecoder.containsValue(forKey: "MooverCachedSubtitleHash") {
+            cachedSubtitleFileHash = aDecoder.decodeObject(of: NSString.self, forKey: "MooverCachedSubtitleHash") as String?
+        }
+        if aDecoder.containsValue(forKey: "MooverSubtitleHashCompleted") {
+            subtitleFileHashCalculationCompleted = aDecoder.decodeBool(forKey: "MooverSubtitleHashCompleted")
+        }
         statusInternal = QueueItem.Status(rawValue: Int(aDecoder.decodeInt32(forKey: "SBQueueItemStatus"))) ?? .failed
         mp4File = aDecoder.decodeObject(of: [MP42File.classForCoder()], forKey: "SBQueueItemMp4File") as? MP42File
+        if aDecoder.containsValue(forKey: "MooverReleaseMetadataSeeded"), aDecoder.decodeBool(forKey: "MooverReleaseMetadataSeeded") {
+            releaseMetadataFile = mp4File
+        }
         if aDecoder.containsValue(forKey: "MooverSubtitleWorkingState") {
             mp4File?.queueSubtitleWorkingState = aDecoder.decodeObject(of: QueueSubtitleWorkingState.self, forKey: "MooverSubtitleWorkingState")
         }
@@ -2122,6 +2379,38 @@ struct SubtitleSavePolicy: Codable, Equatable {
     var languages: [String]
     var removeAll: Bool
     var removeUnselected: Bool
+    var searchLocalFiles: Bool = true
+    var useVobSub: Bool = true
+    var keepVobSub: Bool = true
+    var removeAllVobSub: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case mainLanguage, languages, removeAll, removeUnselected, searchLocalFiles, useVobSub, keepVobSub, removeAllVobSub
+    }
+
+    init(mainLanguage: String, languages: [String], removeAll: Bool, removeUnselected: Bool,
+         searchLocalFiles: Bool = true, useVobSub: Bool = true, keepVobSub: Bool = true, removeAllVobSub: Bool = false) {
+        self.mainLanguage = mainLanguage
+        self.languages = languages
+        self.removeAll = removeAll
+        self.removeUnselected = removeUnselected
+        self.searchLocalFiles = searchLocalFiles
+        self.useVobSub = useVobSub
+        self.keepVobSub = keepVobSub
+        self.removeAllVobSub = removeAllVobSub
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        mainLanguage = try values.decode(String.self, forKey: .mainLanguage)
+        languages = try values.decode([String].self, forKey: .languages)
+        removeAll = try values.decode(Bool.self, forKey: .removeAll)
+        removeUnselected = try values.decode(Bool.self, forKey: .removeUnselected)
+        searchLocalFiles = try values.decodeIfPresent(Bool.self, forKey: .searchLocalFiles) ?? true
+        useVobSub = try values.decodeIfPresent(Bool.self, forKey: .useVobSub) ?? true
+        keepVobSub = try values.decodeIfPresent(Bool.self, forKey: .keepVobSub) ?? true
+        removeAllVobSub = try values.decodeIfPresent(Bool.self, forKey: .removeAllVobSub) ?? false
+    }
 
     func removes(language: String) -> Bool {
         if removeAll { return true }
@@ -2145,9 +2434,14 @@ struct SubtitleSourceSummary {
     func isRetained(by policy: SubtitleSavePolicy?) -> Bool {
         guard let policy else { return true }
         if isLocal {
+            guard policy.searchLocalFiles else { return false }
             return !policy.removeUnselected || policy.languages.contains { Self.matches(language, $0) }
         }
         return !policy.removes(language: language)
+    }
+
+    func providesLanguage(by policy: SubtitleSavePolicy?) -> Bool {
+        isRetained(by: policy) && (format != kMP42SubtitleCodecType_VobSub || policy?.useVobSub != false)
     }
 
     var isBitmap: Bool { format == kMP42SubtitleCodecType_VobSub || format == kMP42SubtitleCodecType_PGS }
@@ -2176,7 +2470,9 @@ struct SubtitleSourceSummary {
     }
 
     static func missingLanguages(selected: [String], sources: [Self], policy: SubtitleSavePolicy?, added: [String]) -> [String] {
-        let available = sources.filter { $0.isRetained(by: policy) }.map(\.language) + added
+        let available = sources.filter {
+            $0.providesLanguage(by: policy)
+        }.map(\.language) + added
         return selected.filter { requested in !available.contains { matches($0, requested) } }
     }
 }

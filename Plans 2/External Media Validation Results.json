@@ -1,0 +1,459 @@
+[
+  {
+    "actual": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "854x480",
+        "displayDimensions": "854.0x480.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "en",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "44100",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "",
+        "type": "1936684398"
+      }
+    ],
+    "expected": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "854x480",
+        "displayDimensions": "854.0x480.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "en",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "44100",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "",
+        "type": "1936684398"
+      }
+    ],
+    "file": "tetris gods.mp4",
+    "mismatches": [],
+    "outputAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "outputVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "preservationPassed": true,
+    "skippedFormats": [],
+    "sourceAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "sourceUnchanged": true,
+    "sourceVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "videoCompared": true,
+    "videoSamplesUnchanged": true
+  },
+  {
+    "actual": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "1432x810",
+        "displayDimensions": "1432.0x810.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "ja",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "ja",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "true",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes,public.subtitles.forced-only",
+        "type": "1935832172"
+      }
+    ],
+    "expected": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "1432x810",
+        "displayDimensions": "1432.0x810.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "ja",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "ja",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "true",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes,public.subtitles.forced-only",
+        "type": "1935832172"
+      }
+    ],
+    "file": "[OZC]Planetes 'DVD Trailer 5'.mkv",
+    "mismatches": [],
+    "outputAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "outputVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "preservationPassed": true,
+    "skippedFormats": [],
+    "sourceUnchanged": true,
+    "videoCompared": false
+  },
+  {
+    "actual": [
+      {
+        "color": "6/1/6/0",
+        "dimensions": "672x512",
+        "displayDimensions": "672.0x512.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "und",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "44100",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "und",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1936684398"
+      }
+    ],
+    "expected": [
+      {
+        "color": "6/1/6/0",
+        "dimensions": "672x512",
+        "displayDimensions": "672.0x512.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "und",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "44100",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "und",
+        "tags": "com.moover.matroska.default.yes,com.moover.matroska.enabled.yes",
+        "type": "1936684398"
+      }
+    ],
+    "file": "One Step Beyond - S01E01 - The Bride Possessed.mkv",
+    "mismatches": [],
+    "outputAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "outputVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "preservationPassed": true,
+    "skippedFormats": [],
+    "sourceUnchanged": true,
+    "videoCompared": false
+  },
+  {
+    "actual": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "1920x1080",
+        "displayDimensions": "1920.0x1080.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "ja",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "false",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "",
+        "type": "1935832172"
+      }
+    ],
+    "expected": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "1920x1080",
+        "displayDimensions": "1920.0x1080.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "ja",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "false",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "",
+        "type": "1935832172"
+      }
+    ],
+    "file": "[OZC]Planetes E01 'Outside the Atmosphere' [v2].mkv.m4v",
+    "mismatches": [],
+    "outputAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "outputVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "preservationPassed": true,
+    "skippedFormats": [],
+    "sourceAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "sourceUnchanged": true,
+    "sourceVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "videoCompared": true,
+    "videoSamplesUnchanged": true
+  },
+  {
+    "actual": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "720x540",
+        "displayDimensions": "720.0x540.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "und",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "public.main-program-content",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "false",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "public.main-program-content",
+        "type": "1935832172"
+      },
+      {
+        "enabled": "false",
+        "forced": "false",
+        "format": "1937072752",
+        "language": "en",
+        "tags": "",
+        "type": "1937072752"
+      },
+      {
+        "enabled": "false",
+        "format": "1952807028",
+        "language": "und",
+        "tags": "",
+        "type": "1952807028"
+      }
+    ],
+    "expected": [
+      {
+        "color": "0/0/0/0",
+        "dimensions": "720x540",
+        "displayDimensions": "720.0x540.0",
+        "enabled": "true",
+        "format": "1635148593",
+        "language": "und",
+        "mastering": "0",
+        "pixelAspect": "1/1",
+        "tags": "",
+        "type": "1986618469"
+      },
+      {
+        "audioTimescale": "48000",
+        "channelLayout": "6619138",
+        "channels": "2",
+        "enabled": "true",
+        "format": "1633772320",
+        "language": "en",
+        "tags": "public.main-program-content",
+        "type": "1936684398"
+      },
+      {
+        "enabled": "true",
+        "forced": "false",
+        "format": "1954034535",
+        "language": "en",
+        "tags": "public.main-program-content",
+        "type": "1935832172"
+      },
+      {
+        "enabled": "false",
+        "forced": "false",
+        "format": "1937072752",
+        "language": "en",
+        "tags": "",
+        "type": "1937072752"
+      },
+      {
+        "enabled": "false",
+        "format": "1952807028",
+        "language": "und",
+        "tags": "",
+        "type": "1952807028"
+      }
+    ],
+    "file": "01 The Hitchhikers Guide To The Galaxy - Eposode 1.1 1981.mp4",
+    "mismatches": [],
+    "outputAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "outputVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "preservationPassed": true,
+    "skippedFormats": [],
+    "sourceAudioDecode": {
+      "code": -11800,
+      "domain": "AVFoundationErrorDomain",
+      "error": "The operation could not be completed",
+      "underlyingCode": -1
+    },
+    "sourceUnchanged": true,
+    "sourceVideoDecode": {
+      "code": -11821,
+      "domain": "AVFoundationErrorDomain",
+      "error": "Cannot Decode",
+      "underlyingCode": -12911
+    },
+    "videoCompared": true,
+    "videoSamplesUnchanged": true
+  }
+]

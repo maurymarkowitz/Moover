@@ -28,10 +28,42 @@ import MP42Foundation
     init(title: String, metadata: MP42Metadata, replaceArtworks: Bool, replaceAnnotations: Bool) {
         self.title = title
         self.metadata = metadata.copy() as! MP42Metadata
+        Self.removeSourceIdentity(from: self.metadata)
         self.replaceArtworks = replaceArtworks
         self.replaceAnnotations = replaceAnnotations
         self.changed = true
         self.version = 2
+    }
+
+    // File identity and importer snapshots must not be stamped onto another file.
+    private static func removeSourceIdentity(from metadata: MP42Metadata) {
+        let excluded = Set(["ORIGINAL_HASH", "MKV_TAGS", "MKV_TAGS_EBML", "QT_MOOV_META", "QT_UDTA_META", "QT_UDTA_ITEMS", "RELEASE_PROVENANCE", "RELEASE_SCHEMA_VERSION"])
+        metadata.freeformItems = metadata.freeformItems.filter {
+            $0.namespaceName != "com.moover" || !excluded.contains($0.name ?? "")
+        }
+    }
+
+    /// Both editor and queue use the same replace/keep semantics, including custom fields.
+    func apply(to target: MP42Metadata) {
+        let incoming = metadata.copy() as! MP42Metadata
+        Self.removeSourceIdentity(from: incoming)
+        let originalHashes = target.freeformItems.filter { $0.namespaceName == "com.moover" && $0.name == "ORIGINAL_HASH" }
+        if replaceAnnotations {
+            target.removeItems(target.items.filter { $0.identifier != MP42MetadataKeyCoverArt })
+            target.removeAllQuickTimeSourceMetadata()
+            target.removeAllFreeformMetadata()
+        }
+        if replaceArtworks {
+            target.removeItems(target.metadataItemsFiltered(byIdentifier: MP42MetadataKeyCoverArt))
+        }
+        for item in incoming.items { target.addItem(item.copy() as! MP42MetadataItem) }
+        let keys = incoming.freeformItems
+        target.freeformItems = target.freeformItems.filter { existing in
+            !keys.contains { $0.namespaceName == existing.namespaceName && $0.name == existing.name }
+        } + keys
+        if !originalHashes.isEmpty {
+            target.freeformItems = target.freeformItems.filter { $0.namespaceName != "com.moover" || $0.name != "ORIGINAL_HASH" } + originalHashes
+        }
     }
 
     // MARK: NSCoding
