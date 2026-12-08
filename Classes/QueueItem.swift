@@ -1735,7 +1735,7 @@ enum ChapterLookupOutcome: String {
         let populatedFieldIdentifiers = Set(metadata.items.compactMap { item -> String? in
             if !(item.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return item.identifier }
             if item.numberValue != nil || item.dateValue != nil { return item.identifier }
-            if let values = item.arrayValue as? [Any], !values.isEmpty { return item.identifier }
+            if let values = item.arrayValue, !values.isEmpty { return item.identifier }
             return nil
         })
         return ExistingMetadataAnalysis(

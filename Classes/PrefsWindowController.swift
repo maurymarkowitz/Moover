@@ -23,6 +23,8 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
                 switch item.itemIdentifier {
                 case general:
                     item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "")
+                case audio:
+                    item.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "")
                 case metadataLookup:
                     item.image = NSImage(systemSymbolName: "network", accessibilityDescription: "")
                 case metadata:
@@ -58,6 +60,7 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     lazy var generalController: GeneralPrefsViewController = { return GeneralPrefsViewController() }()
+    lazy var audioController = AudioPrefsViewController()
     lazy var metadataLookupController = MetadataLookupPrefsViewController()
     lazy var metadataController: MetadataPrefsViewController = { return MetadataPrefsViewController() }()
     lazy var presetController: PresetPrefsViewController = { return PresetPrefsViewController() }()
@@ -68,6 +71,7 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     lazy var advancedController: AdvancedPrefsViewController = { return AdvancedPrefsViewController() }()
 
     let general: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_GENERAL")
+    let audio = NSToolbarItem.Identifier("TOOLBAR_AUDIO")
     let metadataLookup = NSToolbarItem.Identifier("TOOLBAR_METADATA_LOOKUP")
     let metadata: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_METADATA")
     let presets: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_SETS")
@@ -88,6 +92,7 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
 
     private func view(for identifier: NSToolbarItem.Identifier) -> NSView {
         if identifier == general { return generalController.view }
+        if identifier == audio { return audioController.view }
         if identifier == metadataLookup { return metadataLookupController.view }
         if identifier == metadata { return metadataController.view }
         if identifier == presets { return presetController.view }

@@ -333,9 +333,12 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
         let unselected = MP42Languages.practicalLanguageTags.filter {
             !selected.contains($0) && !preferredSet.contains($0)
         }
-        rows = preferred.map(Row.language)
-        rows += selectedLanguages.filter { !preferredSet.contains($0) }.map(Row.language)
+        let unselectedPreferred = preferred.filter { !selected.contains($0) }
+
+        rows = [.section("Selected")]
+        rows += selectedLanguages.map(Row.language)
         rows.append(.section("Common"))
+        rows += unselectedPreferred.map(Row.language)
         rows += unselected.filter { MP42Languages.practicalLanguagePriority(for: $0) < 2 }.map(Row.language)
         rows.append(.section("Other languages"))
         rows += unselected.filter { MP42Languages.practicalLanguagePriority(for: $0) == 2 }.map(Row.language)

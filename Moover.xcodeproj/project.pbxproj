@@ -18,6 +18,7 @@
 		55258B2C30C20436002E3119 /* SubtitlesSubSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2B30C20436002E3119 /* SubtitlesSubSource.swift */; };
 		55258B2E30C20464002E3119 /* SubtitleZIP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2D30C20464002E3119 /* SubtitleZIP.swift */; };
 		55258B3030C30AB9002E3119 /* MP42LanguagesAdditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B2F30C30AB9002E3119 /* MP42LanguagesAdditions.swift */; };
+		55258B7330C78193002E3119 /* AudioPrefsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55258B7230C78193002E3119 /* AudioPrefsViewController.swift */; };
 		558295D630B712E500305248 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 558295D530B712E500305248 /* README.md */; };
 		55E9956130B8B221006E048F /* MetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955C30B8B221006E048F /* MetadataParser.swift */; };
 		55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955D30B8B221006E048F /* RegexFilenameParser.swift */; };
@@ -242,6 +243,7 @@
 		55258B2B30C20436002E3119 /* SubtitlesSubSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesSubSource.swift; sourceTree = "<group>"; };
 		55258B2D30C20464002E3119 /* SubtitleZIP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleZIP.swift; sourceTree = "<group>"; };
 		55258B2F30C30AB9002E3119 /* MP42LanguagesAdditions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP42LanguagesAdditions.swift; sourceTree = "<group>"; };
+		55258B7230C78193002E3119 /* AudioPrefsViewController.swift */ = {isa = PBXFileReference; path = AudioPrefsViewController.swift; sourceTree = "<group>"; };
 		558295D530B712E500305248 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		55E9955B30B8B221006E048F /* AppleIntelligenceParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleIntelligenceParser.swift; sourceTree = "<group>"; };
 		55E9955C30B8B221006E048F /* MetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataParser.swift; sourceTree = "<group>"; };
@@ -779,6 +781,7 @@
 				C4A970012F00000000000004 /* SubtitlesPrefsViewController.swift */,
 				C4A970012F00000000000006 /* MetadataLookupPrefsViewController.swift */,
 				A9ACF03422A2BCF200AD5B12 /* OCRPrefsViewController.xib */,
+				55258B7230C78193002E3119 /* AudioPrefsViewController.swift */,
 			);
 			name = Preferences;
 			sourceTree = "<group>";
@@ -1229,6 +1232,7 @@
 				A9C09C9C1F9A08A9007939EE /* MultiSelectViewController.swift in Sources */,
 				A9AE70E11F2F7B3D001CF27C /* MetadataHelper.swift in Sources */,
 				A90057B61F99DE2700FA4ED1 /* ComboBoxCellView.swift in Sources */,
+				55258B7330C78193002E3119 /* AudioPrefsViewController.swift in Sources */,
 				55258B2430C1F2AF002E3119 /* QueueSubtitleLookup.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

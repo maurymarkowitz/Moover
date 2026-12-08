@@ -45,7 +45,7 @@ final class SubtitlesPrefsViewController: NSViewController {
         ])
         stack.addArrangedSubview(keepRow)
 
-        let enabled = checkbox("Lookup subtitles online", key: "MooverSubtitleLookupEnabled")
+        let enabled = checkbox("Lookup missing languages online", key: "MooverSubtitleLookupEnabled")
         // Match the existing lookup default when no preference has been saved yet.
         enabled.state = settings.enabled ? .on : .off
         let options = NSStackView()

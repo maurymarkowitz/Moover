@@ -21,7 +21,7 @@ final class MetadataLookupPrefsViewController: NSViewController {
         intelligence.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off
         stack.addArrangedSubview(intelligence)
 
-        let fetch = checkbox("Fetch metadata", key: "SBQueueMetadata")
+        let fetch = checkbox("Look up missing info online", key: "SBQueueMetadata")
         let settings = NSStackView()
         settings.orientation = .vertical
         settings.alignment = .leading
@@ -44,7 +44,7 @@ final class MetadataLookupPrefsViewController: NSViewController {
         grid.column(at: 1).width = 240
         settings.addArrangedSubview(grid)
         stack.addArrangedSubview(CheckboxGroupView(checkbox: fetch, content: settings))
-        stack.addArrangedSubview(checkbox("Add original hash", key: "MooverAddOriginalHash"))
+        stack.addArrangedSubview(checkbox("Add original OpenSubtitles hash", key: "MooverAddOriginalHash"))
         stack.addArrangedSubview(checkbox("Add original filename", key: "MooverAddOriginalFilename"))
         stack.addArrangedSubview(checkbox("Remove existing metadata", key: "SBQueueClearExistingMetadata"))
 

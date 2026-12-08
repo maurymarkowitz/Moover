@@ -31,6 +31,11 @@
                             <action selector="setPrefView:" target="-2" id="I0W-MA-Ho3"/>
                         </connections>
                     </toolbarItem>
+                    <toolbarItem explicitItemIdentifier="TOOLBAR_AUDIO" label="Audio" paletteLabel="Audio" sizingBehavior="auto" selectable="YES" id="audioToolbarItem">
+                        <connections>
+                            <action selector="setPrefView:" target="-2" id="audioToolbarAction"/>
+                        </connections>
+                    </toolbarItem>
                     <toolbarItem explicitItemIdentifier="TOOLBAR_METADATA_LOOKUP" label="Metadata" paletteLabel="Metadata" sizingBehavior="auto" selectable="YES" id="metadataLookupToolbarItem">
                         <connections>
                             <action selector="setPrefView:" target="-2" id="metadataLookupToolbarAction"/>
@@ -74,6 +79,7 @@
                 </allowedToolbarItems>
                 <defaultToolbarItems>
                     <toolbarItem reference="5r6-9s-apQ"/>
+                    <toolbarItem reference="audioToolbarItem"/>
                     <toolbarItem reference="metadataLookupToolbarItem"/>
                     <toolbarItem reference="Z2w-05-k1g"/>
                     <toolbarItem reference="PFq-0J-qih"/>

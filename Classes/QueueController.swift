@@ -2394,11 +2394,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     indicator.heightAnchor.constraint(equalToConstant: 18)
                 ])
             }
-            if item.fileReadinessIndicatorsArePending || item.chapterLookupOutcome == .notChecked {
-                // Reading local chapters does not mean the online lookup has completed.
+            let onlineChapterLookupEnabled = UserDefaults.standard.bool(forKey: "SBQueueLookupChaptersOnline")
+            if item.fileReadinessIndicatorsArePending {
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
                 indicator.contentTintColor = .secondaryLabelColor
-                indicator.toolTip = "Chapter lookup has not completed. Double click to edit."
+                indicator.toolTip = onlineChapterLookupEnabled
+                    ? "Chapter lookup has not completed. Double click to edit."
+                    : "Chapter information is still being read from the file."
                 cell.toolTip = indicator.toolTip
                 return cell
             }
@@ -2409,15 +2411,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 indicator.image = queueStatusSymbol("arrow.triangle.2.circlepath")
                 indicator.contentTintColor = .systemBlue
             case .notChecked, .found, .notFound, .failed:
-                indicator.image = quality != .none || lookupOutcome == .found
-                    ? queueStatusSymbol("checkmark.circle.fill")
-                    : queueStatusSymbol("circle")
+                if quality == .medium {
+                    indicator.image = queueStatusSymbol("questionmark.circle.fill")
+                } else {
+                    indicator.image = quality == .high || lookupOutcome == .found
+                        ? queueStatusSymbol("checkmark.circle.fill")
+                        : queueStatusSymbol("circle")
+                }
                 switch quality {
                 case .none:
-                    indicator.contentTintColor = .secondaryLabelColor
-                case .medium:
-                    indicator.contentTintColor = .systemBlue
-                case .high:
+                    indicator.contentTintColor = lookupOutcome == .found ? .systemBlue : .secondaryLabelColor
+                case .medium, .high:
                     indicator.contentTintColor = .systemBlue
                 }
             }
@@ -2426,24 +2430,30 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             case .none:
                 tooltip = "No chapters are present in the file"
             case .medium:
-                tooltip = "Chapters are already present in the file with generic names"
+                tooltip = "Chapter information was found in the file, but it appears generic"
             case .high:
                 tooltip = "Chapters are already present in the file with descriptive names"
             }
-            let lookupDescription: String
-            switch lookupOutcome {
-            case .notChecked:
-                lookupDescription = "Online chapter lookup has not completed"
-            case .searching:
-                lookupDescription = "Online chapter lookup is in progress"
-            case .found:
-                lookupDescription = "Chapters were found online"
-            case .notFound:
-                lookupDescription = "Online chapter lookup found no matching chapters"
-            case .failed:
-                lookupDescription = "Online chapter lookup failed"
+            let lookupDescription: String?
+            if lookupOutcome == .notChecked && !onlineChapterLookupEnabled {
+                lookupDescription = nil
+            } else {
+                switch lookupOutcome {
+                case .notChecked:
+                    lookupDescription = "Online chapter lookup has not completed"
+                case .searching:
+                    lookupDescription = "Online chapter lookup is in progress"
+                case .found:
+                    lookupDescription = "Chapters were found online"
+                case .notFound:
+                    lookupDescription = "Online chapter lookup found no matching chapters"
+                case .failed:
+                    lookupDescription = "Online chapter lookup failed"
+                }
             }
-            let fullTooltip = "\(tooltip). \(lookupDescription). Double click to edit."
+            let fullTooltip = ([tooltip, lookupDescription, "Double click to edit"]
+                .compactMap { $0 }
+                .joined(separator: ". ")) + "."
             indicator.toolTip = fullTooltip
             cell.toolTip = fullTooltip
             return cell
