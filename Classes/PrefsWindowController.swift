@@ -23,6 +23,8 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
                 switch item.itemIdentifier {
                 case general:
                     item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "")
+                case video:
+                    item.image = NSImage(systemSymbolName: "video", accessibilityDescription: "")
                 case audio:
                     item.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "")
                 case metadataLookup:
@@ -39,8 +41,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
                     item.image = NSImage(systemSymbolName: "list.number", accessibilityDescription: "")
                 case accounts:
                     item.image = NSImage(systemSymbolName: "person.crop.circle", accessibilityDescription: "")
-                case advanced:
-                    item.image = NSImage(systemSymbolName: "gearshape.2", accessibilityDescription: "")
                 default:
                     item.image = NSImage(systemSymbolName: "placeholdertext.fill", accessibilityDescription: "")
                 }
@@ -60,6 +60,7 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     lazy var generalController: GeneralPrefsViewController = { return GeneralPrefsViewController() }()
+    lazy var videoController = VideoPrefsViewController()
     lazy var audioController = AudioPrefsViewController()
     lazy var metadataLookupController = MetadataLookupPrefsViewController()
     lazy var metadataController: MetadataPrefsViewController = { return MetadataPrefsViewController() }()
@@ -68,9 +69,9 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     lazy var subtitlesController = SubtitlesPrefsViewController()
     lazy var chaptersController = ChaptersPrefsViewController()
     lazy var accountsController = AccountsPrefsViewController()
-    lazy var advancedController: AdvancedPrefsViewController = { return AdvancedPrefsViewController() }()
 
     let general: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_GENERAL")
+    let video = NSToolbarItem.Identifier("TOOLBAR_VIDEO")
     let audio = NSToolbarItem.Identifier("TOOLBAR_AUDIO")
     let metadataLookup = NSToolbarItem.Identifier("TOOLBAR_METADATA_LOOKUP")
     let metadata: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_METADATA")
@@ -79,7 +80,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
     let subtitles = NSToolbarItem.Identifier("TOOLBAR_SUBTITLES")
     let chapters = NSToolbarItem.Identifier("TOOLBAR_CHAPTERS")
     let accounts = NSToolbarItem.Identifier("TOOLBAR_ACCOUNTS")
-    let advanced: NSToolbarItem.Identifier = NSToolbarItem.Identifier("TOOLBAR_ADVANCED")
 
     func showSubtitles() {
         showWindow(nil)
@@ -92,6 +92,7 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
 
     private func view(for identifier: NSToolbarItem.Identifier) -> NSView {
         if identifier == general { return generalController.view }
+        if identifier == video { return videoController.view }
         if identifier == audio { return audioController.view }
         if identifier == metadataLookup { return metadataLookupController.view }
         if identifier == metadata { return metadataController.view }
@@ -100,7 +101,6 @@ class PrefsWindowController: NSWindowController, NSWindowDelegate {
         if identifier == subtitles { return subtitlesController.view }
         if identifier == chapters { return chaptersController.view }
         if identifier == accounts { return accountsController.view }
-        if identifier == advanced { return advancedController.view }
         return generalController.view
     }
 

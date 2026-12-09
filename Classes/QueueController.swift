@@ -34,7 +34,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private let prefs = QueuePreferences()
     private var outputPreferenceObservations: [NSKeyValueObservation] = []
     private var defaultsChangeObserver: NSObjectProtocol?
-    private var popover: NSPopover?
     private var itemPopover: NSPopover?
     private let toolbarDelegate = QueueToolbarDelegate()
     private var pendingFilenameIdentificationItems: [QueueItem] = []
@@ -84,7 +83,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private init() {
-        popover = nil
         itemPopover = nil
         if let url = prefs.queueURL {
             queue = Queue(url: url)
@@ -132,11 +130,31 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         self.window?.toolbar = toolbar
 
+        // Remove the former settings item from saved toolbar layouts.
+        for index in toolbar.items.indices.reversed() where toolbar.items[index].itemIdentifier.rawValue == "QueueSettings" {
+            toolbar.removeItem(at: index)
+        }
+
         // Include Remove beside Add in toolbar configurations saved before it existed.
         if !toolbar.items.contains(where: { $0.itemIdentifier == .queueRemove }),
            let addIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueAdd }) {
             toolbar.insertItem(withItemIdentifier: .queueRemove, at: addIndex + 1)
         }
+
+        // Keep Start/Stop separate from the Add and Remove group in saved layouts too.
+        if let startIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueStartStop }) {
+            toolbar.removeItem(at: startIndex)
+        }
+        var startIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueRemove }).map { $0 + 1 } ?? toolbar.items.count
+        if toolbar.items.indices.contains(startIndex),
+           toolbar.items[startIndex].itemIdentifier != .space,
+           toolbar.items[startIndex].itemIdentifier != .flexibleSpace {
+            toolbar.insertItem(withItemIdentifier: .space, at: startIndex)
+            startIndex += 1
+        } else if toolbar.items.indices.contains(startIndex) {
+            startIndex += 1
+        }
+        toolbar.insertItem(withItemIdentifier: .queueStartStop, at: startIndex)
 
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
         table.target = self
@@ -380,8 +398,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return false
         case #selector(removeCompletedItems(_:)):
             return true
-        case #selector(toggleOptions(_:)):
-            return true
         case #selector(toggleStartStop(_:)):
             return queue.status == .working || subtitleWorkIsActive || startRequestedAfterLookups
                 || (queue.readyCount > 0 && !(0..<queue.count).contains { index in
@@ -586,9 +602,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         // The global subtitle source preferences govern this action, including
         // changes made after the item has already entered the queue.
         item.addAction(QueueSubtitlesAction())
-        if prefs.organize {
-            item.addAction(QueueOrganizeGroupsAction())
-        }
+        // Track grouping and characteristic inference use the Video tab preferences.
+        item.addAction(QueueOrganizeGroupsAction())
         if prefs.fixFallbacks {
             item.addAction(QueueFixFallbacksAction())
         }
@@ -605,6 +620,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: prefs.chapterDatabase,
                                                          namesOnly: prefs.overrideChapterNames,
                                                          onlyIfCountsMatch: prefs.chapterNamesOnlyIfMatch))
+        }
+        if prefs.addDefaultChapters {
+            item.addAction(QueueDefaultChaptersAction(intervalMinutes: prefs.defaultChapterInterval))
         }
         if prefs.fixTrackLanguage {
             item.addAction(QueueSetLanguageAction(language: prefs.fixTrackLanguageValue))
@@ -1152,13 +1170,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let editor = SubtitleEditorView(model: SubtitleEditorModel(
             results: item.subtitleLookup.results, fileName: item.fileURL.lastPathComponent,
             settings: settings, existingLanguages: item.existingSubtitleLanguages,
-            pending: item.pendingSubtitles, policy: policy))
+            sources: item.sourceSubtitles, pending: item.pendingSubtitles, policy: policy))
         let panel = SubtitleLookupPanel(editor: editor)
         let response = panel.runModal()
         if response == .alertFirstButtonReturn {
             var updatedPolicy = policy
-            updatedPolicy.removeAll = editor.model.removeAll
             updatedPolicy.removeUnselected = editor.model.removeUnselected
+            updatedPolicy.keepOverrides = editor.model.retentionOverrides
             let selected = editor.model.selectedResults
             updatedPolicy.languages = Array(Set(settings.selectedLanguages + selected.map(\.language)))
             let reusable = item.pendingSubtitles.filter { pending in
@@ -1542,12 +1560,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             undo.setActionName(NSLocalizedString("Add Queue Item", comment: "Queue -> redo add item."))
         }
 
-        if !(undo.isUndoing || undo.isRedoing) {
-            if prefs.autoStart {
-                if scriptedInsertionInProgress { unattendedStartRequested = true }
-                start(self)
-            }
-        }
     }
 
     private func remove(at index: Int) {
@@ -1707,19 +1719,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     //MARK: Popover delegate
 
-    /// Creates a popover with the queue options.
-    private func createOptionsPopover() {
-        if popover == nil {
-            let p = NSPopover()
-            p.contentViewController = OptionsViewController(options: prefs)
-            p.animates = true
-            p.behavior = NSPopover.Behavior.semitransient
-            p.delegate = self
-
-            popover = p
-        }
-    }
-
     /// Creates a popover with a QueueItem
     private func createItemPopover(_ item: QueueItem) {
         let p = NSPopover()
@@ -1734,16 +1733,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     func popoverShouldDetach(_ popover: NSPopover) -> Bool {
-        return popover == self.popover
+        return false
     }
 
     func popoverDidClose(_ notification: Notification) {
         guard let closedPopover = notification.object as? NSPopover
             else { return }
 
-        if popover == closedPopover {
-            popover = nil
-        }
         if itemPopover == closedPopover {
             itemPopover = nil
         }
@@ -1995,29 +1991,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             stop(self)
         } else {
             start(self)
-        }
-    }
-
-    @IBAction func toggleOptions(_ sender: Any?) {
-        guard let window = self.window else { return }
-        createOptionsPopover()
-
-        if let p = popover, p.isShown == false {
-            let toolbarItem = window.toolbar?.visibleItems?.first(where: { $0.itemIdentifier == .queueSettings })
-            let target = ((toolbarItem?.view?.window) != nil) ? toolbarItem?.view : window.contentView
-
-            if #available(macOS 14, *) {
-                if let toolbarItem, let toolbar = window.toolbar, toolbar.isVisible == true {
-                    p.show(relativeTo: toolbarItem)
-                } else if let target {
-                    p.show(relativeTo: target.bounds, of: target, preferredEdge: .maxY)
-                }
-            } else if let target {
-                p.show(relativeTo: target.bounds, of: target, preferredEdge: .maxY)
-            }
-        } else {
-            popover?.close()
-            popover = nil
         }
     }
 
@@ -2927,6 +2900,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         })
                         let row = self.queue.index(of: item)
                         if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                    }
+                    controller.onInsertDefaultChapters = { [weak controller, weak item] in
+                        guard let controller, let item, let file = item.mp4File else { return }
+                        let interval = UserDefaults.standard.integer(forKey: "SBQueueDefaultChapterInterval") * 60 * 1000
+                        guard interval > 0 else { return }
+                        for (index, timestamp) in stride(from: 0, to: file.duration, by: interval).enumerated() {
+                            controller.track.addChapter("Chapter \(index + 1)", timestamp: UInt64(timestamp))
+                        }
                     }
                     editorWindow.contentViewController = controller
                     editorWindow.setContentSize(NSSize(width: 600, height: 420))

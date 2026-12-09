@@ -403,6 +403,12 @@
                                                 <action selector="renameChapters:" target="-2" id="82u-lm-Qty"/>
                                             </connections>
                                         </menuItem>
+                                        <menuItem title="Insert default chapters" id="InsertDefaultChaptersMenuItem">
+                                            <modifierMask key="keyEquivalentModifierMask"/>
+                                            <connections>
+                                                <action selector="insertDefaultChapters:" target="-2" id="InsertDefaultChaptersAction"/>
+                                            </connections>
+                                        </menuItem>
                                     </items>
                                 </menu>
                             </popUpButtonCell>

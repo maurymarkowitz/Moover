@@ -9,6 +9,7 @@
         <customObject id="-2" userLabel="File's Owner" customClass="GeneralPrefsViewController" customModule="Moover" customModuleProvider="target">
             <connections>
                 <outlet property="saveLocationPopUp" destination="saveLocationPopUp" id="saveLocationOutlet"/>
+                <outlet property="ratingsCountryPopUp" destination="236" id="ratingsCountryOutlet"/>
                 <outlet property="view" destination="76" id="u5x-9E-WAf"/>
             </connections>
         </customObject>

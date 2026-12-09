@@ -1,4 +1,5 @@
 import Cocoa
+import MP42Foundation
 
 final class AudioPrefsViewController: NSViewController {
     init() {
@@ -19,11 +20,11 @@ final class AudioPrefsViewController: NSViewController {
         content.translatesAutoresizingMaskIntoConstraints = false
 
         let conversion = sectionTitle("Audio Conversion")
-        let dtsConversion = checkbox("DTS audio to AAC", key: "SBAudioConvertDts")
+        let dtsConversion = checkbox("Convert DTS audio to AAC", key: "SBAudioConvertDts")
         let dtsOptions = popup([
-            ("Discard DTS", 0),
-            ("Convert to AC-3", 1),
-            ("Keep DTS", 2)
+            ("Discard the DTS", 0),
+            ("Convert it to AC-3", 1),
+            ("Keep the DTS", 2)
         ], key: "SBAudioDtsOptions")
         dtsOptions.bind(NSBindingName("enabled"), to: NSUserDefaultsController.shared,
                         withKeyPath: "values.SBAudioConvertDts", options: nil)
@@ -31,7 +32,7 @@ final class AudioPrefsViewController: NSViewController {
         dtsOptionsRow.orientation = .horizontal
         dtsOptionsRow.alignment = .centerY
         dtsOptionsRow.spacing = 10
-        let convertLabel = NSTextField(labelWithString: NSLocalizedString("Convert:", comment: "Audio conversion label"))
+        let convertLabel = NSTextField(labelWithString: NSLocalizedString("And then:", comment: "Audio conversion label"))
         convertLabel.widthAnchor.constraint(equalToConstant: 150).isActive = true
         dtsOptionsRow.addArrangedSubview(convertLabel)
         dtsOptionsRow.addArrangedSubview(dtsOptions)
@@ -57,24 +58,62 @@ final class AudioPrefsViewController: NSViewController {
             ("0", 0), ("1", 1), ("2", 2), ("3", 3), ("4", 4)
         ], key: "SBAudioDRC")
 
-        let organization = sectionTitle("Track Organization")
-        let organizeGroups = checkbox("Keep groups organized", key: "SBOrganizeAlternateGroups")
-        let inferCharacteristics = checkbox("Infer media characteristics", key: "SBInferMediaCharacteristics")
-        inferCharacteristics.bind(NSBindingName("enabled"), to: NSUserDefaultsController.shared,
-                                  withKeyPath: "values.SBOrganizeAlternateGroups", options: nil)
+        let trackOrganization = sectionTitle("Track Organization")
+        let fixAudioFallbacks = checkbox("Fix audio fallbacks", key: "SBQueueFixFallbacks")
+        let prettifyAudioTrackNames = checkbox("Prettify audio track names", key: "SBQueuePrettifyAudioTrackName")
+
+        let trackLanguages = sectionTitle("Track Languages")
+        let renameUnknownLanguages = checkbox("Rename unknown languages to:", key: "SBQueueFixTrackLanguage")
+        let languagePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for name in MP42Languages.practicalLanguageNames {
+            languagePopup.addItem(withTitle: name)
+        }
+        let languageManager = MP42Languages.defaultManager
+        let selectedLanguageCode = UserDefaults.standard.string(forKey: "SBQueueFixTrackLanguageValue") ?? "en"
+        languagePopup.selectItem(withTitle: languageManager.practicalLanguageName(for: selectedLanguageCode))
+        languagePopup.target = self
+        languagePopup.action = #selector(trackLanguageChanged(_:))
+        languagePopup.bind(.enabled, to: NSUserDefaultsController.shared,
+                           withKeyPath: "values.SBQueueFixTrackLanguage")
+        let enableAudioTrack = checkbox("Enable audio track with language", key: "SBQueueChangeAudioLanguage")
+        let audioLanguagePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for name in MP42Languages.practicalLanguageNames {
+            audioLanguagePopup.addItem(withTitle: name)
+        }
+        let selectedAudioLanguage = UserDefaults.standard.string(forKey: "SBQueueChangeAudioLanguageValue") ?? "en"
+        audioLanguagePopup.selectItem(withTitle: languageManager.practicalLanguageName(for: selectedAudioLanguage))
+        audioLanguagePopup.target = self
+        audioLanguagePopup.action = #selector(audioTrackLanguageChanged(_:))
+        audioLanguagePopup.bind(.enabled, to: NSUserDefaultsController.shared,
+                                withKeyPath: "values.SBQueueChangeAudioLanguage")
+        let audioLanguageRow = NSStackView(views: [audioLanguagePopup])
+        audioLanguageRow.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
+
+        let subtitleNote = NSTextField(labelWithString: NSLocalizedString("Also applies to subtitles", comment: "Track language preference help"))
+        subtitleNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        subtitleNote.bind(.enabled, to: NSUserDefaultsController.shared,
+                          withKeyPath: "values.SBQueueFixTrackLanguage")
+        let languageRow = NSStackView(views: [languagePopup, subtitleNote])
+        languageRow.orientation = .horizontal
+        languageRow.alignment = .centerY
+        languageRow.spacing = 8
+        languageRow.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
 
         for view in [conversion, dtsConversion, dtsOptionsRow, ac3Conversion, keepAC3,
-                     downmix, mixdown, bitrate, drc, organization, organizeGroups, inferCharacteristics] {
+                     downmix, mixdown, bitrate, drc, trackOrganization, fixAudioFallbacks, prettifyAudioTrackNames,
+                     trackLanguages, renameUnknownLanguages, languageRow, enableAudioTrack, audioLanguageRow] {
             content.addArrangedSubview(view)
         }
 
-        let root = NSView()
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 660, height: 1))
         root.addSubview(content)
         NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            content.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor),
-            content.topAnchor.constraint(equalTo: root.topAnchor),
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            root.widthAnchor.constraint(greaterThanOrEqualToConstant: 660),
+            content.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            content.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            content.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 20),
+            root.trailingAnchor.constraint(greaterThanOrEqualTo: content.trailingAnchor, constant: 20),
+            root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 20)
         ])
         view = root
     }
@@ -100,6 +139,18 @@ final class AudioPrefsViewController: NSViewController {
         popup.bind(NSBindingName("selectedTag"), to: NSUserDefaultsController.shared,
                    withKeyPath: "values.\(key)", options: nil)
         return popup
+    }
+
+    @objc private func audioTrackLanguageChanged(_ sender: NSPopUpButton) {
+        guard let name = sender.titleOfSelectedItem else { return }
+        UserDefaults.standard.set(MP42Languages.defaultManager.practicalLanguageTag(for: name),
+                                  forKey: "SBQueueChangeAudioLanguageValue")
+    }
+
+    @objc private func trackLanguageChanged(_ sender: NSPopUpButton) {
+        guard let name = sender.titleOfSelectedItem else { return }
+        UserDefaults.standard.set(MP42Languages.defaultManager.practicalLanguageTag(for: name),
+                                  forKey: "SBQueueFixTrackLanguageValue")
     }
 
     private func labeledPopup(_ title: String, _ items: [(String, Int)], key: String) -> NSView {

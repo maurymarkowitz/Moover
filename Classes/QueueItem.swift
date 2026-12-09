@@ -438,7 +438,7 @@ enum ChapterLookupOutcome: String {
                 !policy.languages.contains { SubtitleSourceSummary.matches(pending.language, $0) }
             }
             sourceSubtitlesInternal.removeAll { source in
-                source.isLocal && (!policy.searchLocalFiles || !policy.languages.contains { SubtitleSourceSummary.matches(source.language, $0) })
+                source.isLocal && !source.isRetained(by: policy)
             }
             for action in actionsInternal where action is QueueSubtitlesAction {
                 completedPreActionIDs.remove(ObjectIdentifier(action))
@@ -1361,8 +1361,6 @@ enum ChapterLookupOutcome: String {
             } else if !removedLanguages.isEmpty {
                 lines.append("Other languages in the file will be removed.")
             }
-        } else if subtitleSavePolicy?.removeAll == true, !sourceSubtitles.isEmpty {
-            lines.append("Existing subtitles in the file will be removed.")
         }
 
         return lines.joined(separator: " ")
@@ -1938,6 +1936,9 @@ enum ChapterLookupOutcome: String {
         let activeTracks = importer.tracks.filter { isTrackMuxable($0.format) || trackNeedConversion($0.format) }
 
         mp4.metadata.merge(importer.metadata, overwrite: true)
+        mp4.metadata.freeformItems = mp4.metadata.freeformItems.filter { item in
+            item.namespaceName != "com.moover" || !["MKV_TAGS", "MKV_TAGS_EBML"].contains(item.name ?? "")
+        }
 
         for track in activeTracks where !(track is MP42SubtitleTrack) {
             if let audio = track as? MP42AudioTrack { configureAudio(track: audio, mp4: mp4) }
@@ -2139,7 +2140,6 @@ enum ChapterLookupOutcome: String {
                         guard track is MP42SubtitleTrack else { return nil }
                         return SubtitleSavePolicy.normalized(track.language)
                     }
-                    subtitleSavePolicyInternal?.removeAll = false
                 }
             }
             print("[Moover Save Debug] Write completed: " + destURL.path)
@@ -2279,6 +2279,11 @@ enum ChapterLookupOutcome: String {
         }
         if aDecoder.containsValue(forKey: "MooverSubtitleWorkingState") {
             mp4File?.queueSubtitleWorkingState = aDecoder.decodeObject(of: QueueSubtitleWorkingState.self, forKey: "MooverSubtitleWorkingState")
+            sourceSubtitlesInternal = (mp4File?.queueSubtitleWorkingState?.localTracks ?? []).compactMap { track in
+                guard let subtitle = track as? MP42SubtitleTrack else { return nil }
+                return SubtitleSourceSummary(format: subtitle.format, language: subtitle.language, isLocal: true)
+            }
+            existingSubtitleLanguagesInternal = sourceSubtitlesInternal.map(\.language)
         }
         uniqueID = aDecoder.decodeObject(of: [NSString.classForCoder()], forKey: "SBQueueItemID") as? String ?? UUID().uuidString
         attributes = aDecoder.decodeObject(of: [NSDictionary.classForCoder(), NSString.classForCoder(), NSNumber.classForCoder()], forKey: "SBQueueItemAttributes") as? [String : Any] ?? [:]
@@ -2330,6 +2335,7 @@ enum ChapterLookupOutcome: String {
                                                      QueueClearTrackNameAction.classForCoder(), QueuePrettifyAudioTrackNameAction.classForCoder(),
                                                      QueueRenameChaptersAction.classForCoder(),
                                                      QueueOnlineChapterNamesAction.classForCoder(),
+                                                     QueueDefaultChaptersAction.classForCoder(),
                                                      QueueOrganizeGroupsAction.classForCoder(), QueueColorSpaceAction.classForCoder(),
                                                      QueueSetOutputFilenameAction.classForCoder(), QueueClearExistingMetadataAction.classForCoder(),
                                                      QueueOptimizeAction.classForCoder(), QueueSendToiTunesAction.classForCoder(),
@@ -2383,13 +2389,15 @@ struct SubtitleSavePolicy: Codable, Equatable {
     var useVobSub: Bool = true
     var keepVobSub: Bool = true
     var removeAllVobSub: Bool = false
+    var keepOverrides: [String: Bool] = [:]
 
     private enum CodingKeys: String, CodingKey {
-        case mainLanguage, languages, removeAll, removeUnselected, searchLocalFiles, useVobSub, keepVobSub, removeAllVobSub
+        case mainLanguage, languages, removeAll, removeUnselected, searchLocalFiles, useVobSub, keepVobSub, removeAllVobSub, keepOverrides
     }
 
     init(mainLanguage: String, languages: [String], removeAll: Bool, removeUnselected: Bool,
-         searchLocalFiles: Bool = true, useVobSub: Bool = true, keepVobSub: Bool = true, removeAllVobSub: Bool = false) {
+         searchLocalFiles: Bool = true, useVobSub: Bool = true, keepVobSub: Bool = true, removeAllVobSub: Bool = false,
+         keepOverrides: [String: Bool] = [:]) {
         self.mainLanguage = mainLanguage
         self.languages = languages
         self.removeAll = removeAll
@@ -2398,22 +2406,38 @@ struct SubtitleSavePolicy: Codable, Equatable {
         self.useVobSub = useVobSub
         self.keepVobSub = keepVobSub
         self.removeAllVobSub = removeAllVobSub
+        self.keepOverrides = keepOverrides
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         mainLanguage = try values.decode(String.self, forKey: .mainLanguage)
         languages = try values.decode([String].self, forKey: .languages)
-        removeAll = try values.decode(Bool.self, forKey: .removeAll)
+        removeAll = false
         removeUnselected = try values.decode(Bool.self, forKey: .removeUnselected)
         searchLocalFiles = try values.decodeIfPresent(Bool.self, forKey: .searchLocalFiles) ?? true
         useVobSub = try values.decodeIfPresent(Bool.self, forKey: .useVobSub) ?? true
         keepVobSub = try values.decodeIfPresent(Bool.self, forKey: .keepVobSub) ?? true
         removeAllVobSub = try values.decodeIfPresent(Bool.self, forKey: .removeAllVobSub) ?? false
+        keepOverrides = try values.decodeIfPresent([String: Bool].self, forKey: .keepOverrides) ?? [:]
+    }
+
+    func keepOverride(for language: String) -> Bool? {
+        let normalized = Self.normalized(language)
+        if let exact = keepOverrides.first(where: { Self.normalized($0.key) == normalized }) {
+            return exact.value
+        }
+        return keepOverrides.first { SubtitleSourceSummary.matches($0.key, language) }?.value
+    }
+
+    func retainsLocal(language: String) -> Bool {
+        guard searchLocalFiles else { return false }
+        if let override = keepOverride(for: language) { return override }
+        return !removeUnselected || languages.contains { SubtitleSourceSummary.matches(language, $0) }
     }
 
     func removes(language: String) -> Bool {
-        if removeAll { return true }
+        if let override = keepOverride(for: language) { return !override }
         guard removeUnselected else { return false }
         return !languages.contains { SubtitleSourceSummary.matches(language, $0) }
     }
@@ -2434,8 +2458,7 @@ struct SubtitleSourceSummary {
     func isRetained(by policy: SubtitleSavePolicy?) -> Bool {
         guard let policy else { return true }
         if isLocal {
-            guard policy.searchLocalFiles else { return false }
-            return !policy.removeUnselected || policy.languages.contains { Self.matches(language, $0) }
+            return policy.retainsLocal(language: language)
         }
         return !policy.removes(language: language)
     }

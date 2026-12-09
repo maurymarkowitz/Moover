@@ -151,7 +151,6 @@ struct QueueSubtitleSettings: Equatable {
     var subDLKey: String = ""
     var subSourceKey: String = ""
     var additionalLanguages: [String] = []
-    var removeAllSubtitles: Bool = false
     var removeUnselectedLanguages: Bool = false
     var searchLocalFiles: Bool = true
     var useVobSub: Bool = true
@@ -170,7 +169,7 @@ struct QueueSubtitleSettings: Equatable {
 
     var savePolicy: SubtitleSavePolicy {
         SubtitleSavePolicy(mainLanguage: language, languages: selectedLanguages,
-            removeAll: enabled && removeAllSubtitles,
+            removeAll: false,
             removeUnselected: removeUnselectedLanguages,
             searchLocalFiles: searchLocalFiles, useVobSub: useVobSub, keepVobSub: keepVobSub, removeAllVobSub: removeAllVobSub)
     }
@@ -202,7 +201,6 @@ struct QueueSubtitleSettings: Equatable {
             subDLKey: key("SubDL", environmentName: "SUBDL_API_KEY", selected: provider == .subDL),
             subSourceKey: key("SubSource", environmentName: "SUBSOURCE_API_KEY", selected: provider == .subSource),
             additionalLanguages: defaults.stringArray(forKey: "MooverSubtitleAdditionalLanguages") ?? [],
-            removeAllSubtitles: defaults.bool(forKey: "MooverSubtitleRemoveAll"),
             removeUnselectedLanguages: defaults.bool(forKey: "MooverSubtitleRemoveUnselected"),
             searchLocalFiles: Prefs.subtitleSearchLocalFiles,
             useVobSub: Prefs.subtitleConvertBitmap,
@@ -227,7 +225,7 @@ struct QueueSubtitleSettings: Equatable {
         defaults.set(provider.rawValue, forKey: "MooverSubtitleProvider")
         defaults.set(language, forKey: "MooverSubtitleLanguage")
         defaults.set(additionalLanguages.filter { $0 != language }, forKey: "MooverSubtitleAdditionalLanguages")
-        defaults.set(removeAllSubtitles, forKey: "MooverSubtitleRemoveAll")
+        defaults.removeObject(forKey: "MooverSubtitleRemoveAll")
         defaults.set(removeUnselectedLanguages, forKey: "MooverSubtitleRemoveUnselected")
         Prefs.subtitleSearchLocalFiles = searchLocalFiles
         Prefs.subtitleConvertBitmap = useVobSub
@@ -283,21 +281,21 @@ final class SubtitleLanguageSelectionView: NSView, NSTableViewDataSource, NSTabl
 
     init(selectedLanguages: [String]) {
         selected = Set(selectedLanguages.filter { !$0.isEmpty }.map(SubtitleSavePolicy.normalized))
-        super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 260))
+        super.init(frame: NSRect(x: 0, y: 0, width: 460, height: 260))
         let scroll = NSScrollView(frame: .zero)
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
         let languageColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("language"))
         languageColumn.title = NSLocalizedString("Languages", comment: "Subtitle language column")
-        languageColumn.width = 410
+        languageColumn.width = 307.5
         table.addTableColumn(languageColumn)
         let ocrColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ocr"))
         ocrColumn.title = NSLocalizedString("OCR data", comment: "OCR language data column")
         ocrColumn.width = 130
         table.addTableColumn(ocrColumn)
-        table.frame = NSRect(x: 0, y: 0, width: 540, height: 260)
-        table.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 540, height: 24))
+        table.frame = NSRect(x: 0, y: 0, width: 440, height: 260)
+        table.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
         table.rowHeight = 24
         table.dataSource = self
         table.delegate = self
@@ -472,8 +470,12 @@ struct SubtitleEditorModel {
         let code: String
         let result: SubtitlesResult?
         let exists: Bool
+        let local: Bool
         let downloaded: Bool
         var checked: Bool
+
+        var hasSource: Bool { exists || local || result != nil }
+        var hasRetainableSource: Bool { exists || local }
     }
 
     let releases: [Release]
@@ -481,13 +483,18 @@ struct SubtitleEditorModel {
     let existingLanguages: Set<String>
     private let pending: [PendingQueueSubtitle]
     private let pendingResults: [SubtitlesResult]
-    var removeAll: Bool
+    private let sourceSubtitles: [SubtitleSourceSummary]
+    private var sourcePolicy: SubtitleSavePolicy
     var removeUnselected: Bool
     private(set) var selectedIndex = 0
     private(set) var rows: [LanguageRow] = []
 
-    init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy) {
+    init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], sources: [SubtitleSourceSummary] = [], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy) {
         self.pending = pending
+        self.sourceSubtitles = sources.isEmpty
+            ? existingLanguages.map { SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: $0) }
+            : sources
+        self.sourcePolicy = policy
         var available = results
         for subtitle in pending where !available.contains(where: { Self.matches(subtitle, result: $0) }) {
             let identity = subtitle.selectionID?.split(separator: ":", maxSplits: 1).map(String.init)
@@ -502,9 +509,9 @@ struct SubtitleEditorModel {
         pendingResults = available.filter { result in pending.contains { Self.matches($0, result: result) } }
         let results = available
         preferredLanguages = settings.selectedLanguages.map(SubtitleSavePolicy.normalized)
-        self.existingLanguages = Set(existingLanguages.map(SubtitleSavePolicy.normalized))
-        removeAll = policy.removeAll
-        removeUnselected = policy.removeUnselected
+        self.existingLanguages = Set((existingLanguages + self.sourceSubtitles.filter { !$0.isLocal }.map(\.language))
+            .map(SubtitleSavePolicy.normalized))
+        self.removeUnselected = policy.removeUnselected
         let languageOrder = settings.selectedLanguages + results.map(\.language).filter { !settings.selectedLanguages.contains($0) }
         var ordered: [SubtitlesResult] = []
         var seen: Set<String> = []
@@ -559,45 +566,55 @@ struct SubtitleEditorModel {
     mutating func selectRelease(_ index: Int) {
         selectedIndex = index
         let results = releases.indices.contains(index) ? releases[index].results : []
-        let codes = Set(preferredLanguages + Array(existingLanguages) + (results + pendingResults).map { SubtitleSavePolicy.normalized($0.language) })
+        let codes = Set(preferredLanguages + Array(existingLanguages)
+            + sourceSubtitles.map { SubtitleSavePolicy.normalized($0.language) }
+            + (results + pendingResults).map { SubtitleSavePolicy.normalized($0.language) })
         rows = MP42Languages.orderedPracticalLanguageTags(Array(codes), preservingOtherLanguages: true).map { code in
             let result = results.first { SubtitleSavePolicy.normalized($0.language) == code }
                 ?? pendingResults.first { SubtitleSavePolicy.normalized($0.language) == code }
             let downloaded = result.map { result in pending.contains { Self.matches($0, result: result) } } ?? false
-            let exists = existingLanguages.contains { SubtitleSourceSummary.matches($0, code) }
-            let keepsExisting = exists && !removeAll && (!removeUnselected || preferredLanguages.contains(code))
-            return LanguageRow(code: code, result: result, exists: exists, downloaded: downloaded,
-                checked: (preferredLanguages.contains(code) || downloaded) && result != nil && !keepsExisting)
+            let matchingSources = sourceSubtitles.filter { SubtitleSourceSummary.matches($0.language, code) }
+            let exists = matchingSources.contains { !$0.isLocal }
+            let local = matchingSources.contains { $0.isLocal }
+            let checked = matchingSources.isEmpty
+                ? (downloaded || (preferredLanguages.contains(code) && result != nil))
+                : matchingSources.allSatisfy { $0.isRetained(by: sourcePolicy) }
+            return LanguageRow(code: code, result: result, exists: exists, local: local,
+                downloaded: downloaded, checked: checked)
         }
-    }
-
-    mutating func setRemoveAll(_ value: Bool) {
-        removeAll = value
-        selectRelease(selectedIndex)
     }
 
     mutating func setRemoveUnselected(_ value: Bool) {
         removeUnselected = value
+        sourcePolicy.removeUnselected = value
         selectRelease(selectedIndex)
     }
 
     mutating func setChecked(_ checked: Bool, row: Int) {
-        guard rows.indices.contains(row), rows[row].result != nil else { return }
+        guard rows.indices.contains(row), rows[row].hasSource else { return }
         rows[row].checked = checked
+        if rows[row].hasRetainableSource {
+            sourcePolicy.keepOverrides[rows[row].code] = checked
+        }
     }
 
     func keepsExisting(_ row: LanguageRow) -> Bool {
-        row.exists && !removeAll && (!removeUnselected || preferredLanguages.contains(row.code))
+        row.exists && row.checked
     }
 
-    var selectedResults: [SubtitlesResult] { rows.filter(\.checked).compactMap(\.result) }
+    var retentionOverrides: [String: Bool] {
+        Dictionary(uniqueKeysWithValues: rows.filter(\.hasRetainableSource).map { ($0.code, $0.checked) })
+    }
+
+    var selectedResults: [SubtitlesResult] {
+        rows.filter { $0.checked && !$0.hasRetainableSource }.compactMap(\.result)
+    }
 }
 
 final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private(set) var model: SubtitleEditorModel
     private let popup = NSPopUpButton()
     private let table = NSTableView()
-    private let removeAll = NSButton(checkboxWithTitle: "Remove any existing subtitles before fetching", target: nil, action: nil)
     private let removeUnused = NSButton(checkboxWithTitle: "Remove any existing languages not selected", target: nil, action: nil)
 
     init(model: SubtitleEditorModel) {
@@ -633,12 +650,6 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         table.setAccessibilityLabel("Subtitle languages")
         scroll.documentView = table
         addSubview(scroll)
-        removeAll.frame = NSRect(x: 0, y: 30, width: bounds.width, height: 26)
-        removeAll.autoresizingMask = [.width]
-        removeAll.state = model.removeAll ? .on : .off
-        removeAll.target = self
-        removeAll.action = #selector(removeAllChanged(_:))
-        addSubview(removeAll)
         removeUnused.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 26)
         removeUnused.autoresizingMask = [.width]
         removeUnused.state = model.removeUnselected ? .on : .off
@@ -662,11 +673,6 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         table.reloadData()
     }
 
-    @objc private func removeAllChanged(_ sender: NSButton) {
-        model.setRemoveAll(sender.state == .on)
-        table.reloadData()
-    }
-
     @objc private func removalChanged(_ sender: NSButton) {
         model.setRemoveUnselected(sender.state == .on)
         table.reloadData()
@@ -686,20 +692,23 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         let checkbox = NSButton(checkboxWithTitle: "", target: self, action: #selector(languageChanged(_:)))
         checkbox.tag = row
         checkbox.state = entry.checked ? .on : .off
-        checkbox.isEnabled = entry.result != nil
-        checkbox.setAccessibilityLabel("Download " + name + " subtitles")
+        checkbox.isEnabled = entry.hasSource
+        checkbox.setAccessibilityLabel((entry.hasRetainableSource ? "Keep or remove " : "Add ") + name + " subtitles")
 
         let indicator = NSImageView()
-        let added = entry.checked && entry.result != nil
-        let existing = model.keepsExisting(entry)
-        let unavailable = model.preferredLanguages.contains(entry.code) && entry.result == nil && !existing
-        let symbol = added ? "plus.circle.fill" : (existing ? "checkmark.circle.fill" : (unavailable ? "xmark.circle.fill" : "circle"))
+        let existing = entry.exists
+        let local = !existing && entry.local
+        let online = !existing && !entry.local && entry.result != nil
+        let symbol = existing ? "checkmark.circle.fill" : ((local || online) ? "plus.circle.fill" : "circle")
         indicator.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .medium))
         indicator.imageScaling = .scaleProportionallyUpOrDown
         indicator.imageAlignment = .alignCenter
-        indicator.contentTintColor = added ? .systemGreen : (existing ? .systemBlue : (unavailable ? .systemRed : .secondaryLabelColor))
-        let status = added ? (entry.downloaded ? "Downloaded and selected to add" : "Selected for download") : (existing ? "Already in the file" : (unavailable ? "Selected in settings but unavailable for this release" : "No subtitle selected"))
+        indicator.contentTintColor = existing || local ? .systemBlue : (online ? .systemGreen : .secondaryLabelColor)
+        let status = existing ? (model.keepsExisting(entry) ? "In the file and selected to keep" : "In the file and selected for removal")
+            : (local ? (entry.checked ? "Found beside the media file and selected to keep" : "Found beside the media file and not selected")
+                : (online ? (entry.downloaded ? "Downloaded and available to add" : "Found online and available to add")
+                    : "Selected in settings but not found"))
         indicator.toolTip = status
         indicator.setAccessibilityLabel(name + ": " + status)
         let label = NSTextField(labelWithString: name)

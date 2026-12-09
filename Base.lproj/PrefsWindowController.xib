@@ -31,6 +31,11 @@
                             <action selector="setPrefView:" target="-2" id="I0W-MA-Ho3"/>
                         </connections>
                     </toolbarItem>
+                    <toolbarItem explicitItemIdentifier="TOOLBAR_VIDEO" label="Video" paletteLabel="Video" sizingBehavior="auto" selectable="YES" id="videoToolbarItem">
+                        <connections>
+                            <action selector="setPrefView:" target="-2" id="videoToolbarAction"/>
+                        </connections>
+                    </toolbarItem>
                     <toolbarItem explicitItemIdentifier="TOOLBAR_AUDIO" label="Audio" paletteLabel="Audio" sizingBehavior="auto" selectable="YES" id="audioToolbarItem">
                         <connections>
                             <action selector="setPrefView:" target="-2" id="audioToolbarAction"/>
@@ -39,21 +44,6 @@
                     <toolbarItem explicitItemIdentifier="TOOLBAR_METADATA_LOOKUP" label="Metadata" paletteLabel="Metadata" sizingBehavior="auto" selectable="YES" id="metadataLookupToolbarItem">
                         <connections>
                             <action selector="setPrefView:" target="-2" id="metadataLookupToolbarAction"/>
-                        </connections>
-                    </toolbarItem>
-                    <toolbarItem implicitItemIdentifier="B4B16AB5-D0AC-49AA-8F2A-92BFA33DBB7A" explicitItemIdentifier="TOOLBAR_METADATA" label="Fields" paletteLabel="Fields" tag="-1" image="NSUserAccounts" sizingBehavior="auto" selectable="YES" id="Z2w-05-k1g">
-                        <connections>
-                            <action selector="setPrefView:" target="-2" id="uqj-TW-Lva"/>
-                        </connections>
-                    </toolbarItem>
-                    <toolbarItem implicitItemIdentifier="9FDFABCC-7ABB-428D-9371-4AADD095798A" explicitItemIdentifier="TOOLBAR_SETS" label="Sets" paletteLabel="Sets" tag="-1" image="NSFolderSmart" sizingBehavior="auto" selectable="YES" id="PFq-0J-qih">
-                        <connections>
-                            <action selector="setPrefView:" target="-2" id="3cc-L0-stl"/>
-                        </connections>
-                    </toolbarItem>
-                    <toolbarItem implicitItemIdentifier="AED95BFB-F0CC-4D21-BDD8-C2122EEF5F57" explicitItemIdentifier="TOOLBAR_OUTPUT" label="Filename" paletteLabel="Filename" tag="-1" image="mp4-file" sizingBehavior="auto" selectable="YES" id="uxW-fx-zpe">
-                        <connections>
-                            <action selector="setPrefView:" target="-2" id="Wer-vH-QP9"/>
                         </connections>
                     </toolbarItem>
                     <toolbarItem explicitItemIdentifier="TOOLBAR_SUBTITLES" label="Subtitles" paletteLabel="Subtitles" sizingBehavior="auto" selectable="YES" id="subtitlesToolbarItem">
@@ -71,23 +61,33 @@
                             <action selector="setPrefView:" target="-2" id="accountsToolbarAction"/>
                         </connections>
                     </toolbarItem>
-                    <toolbarItem implicitItemIdentifier="58DDAD82-C0AC-42A2-842E-E52C50A91828" explicitItemIdentifier="TOOLBAR_ADVANCED" label="Advanced" paletteLabel="Advanced" tag="-1" image="NSAdvanced" sizingBehavior="auto" selectable="YES" id="udf-m4-mG8">
+                    <toolbarItem implicitItemIdentifier="B4B16AB5-D0AC-49AA-8F2A-92BFA33DBB7A" explicitItemIdentifier="TOOLBAR_METADATA" label="Fields" paletteLabel="Fields" tag="-1" image="NSUserAccounts" sizingBehavior="auto" selectable="YES" id="Z2w-05-k1g">
                         <connections>
-                            <action selector="setPrefView:" target="-2" id="da5-1C-vGr"/>
+                            <action selector="setPrefView:" target="-2" id="uqj-TW-Lva"/>
+                        </connections>
+                    </toolbarItem>
+                    <toolbarItem implicitItemIdentifier="9FDFABCC-7ABB-428D-9371-4AADD095798A" explicitItemIdentifier="TOOLBAR_SETS" label="Sets" paletteLabel="Sets" tag="-1" image="NSFolderSmart" sizingBehavior="auto" selectable="YES" id="PFq-0J-qih">
+                        <connections>
+                            <action selector="setPrefView:" target="-2" id="3cc-L0-stl"/>
+                        </connections>
+                    </toolbarItem>
+                    <toolbarItem implicitItemIdentifier="AED95BFB-F0CC-4D21-BDD8-C2122EEF5F57" explicitItemIdentifier="TOOLBAR_OUTPUT" label="Filenames" paletteLabel="Filenames" tag="-1" image="mp4-file" sizingBehavior="auto" selectable="YES" id="uxW-fx-zpe">
+                        <connections>
+                            <action selector="setPrefView:" target="-2" id="Wer-vH-QP9"/>
                         </connections>
                     </toolbarItem>
                 </allowedToolbarItems>
                 <defaultToolbarItems>
                     <toolbarItem reference="5r6-9s-apQ"/>
+                    <toolbarItem reference="videoToolbarItem"/>
                     <toolbarItem reference="audioToolbarItem"/>
                     <toolbarItem reference="metadataLookupToolbarItem"/>
-                    <toolbarItem reference="Z2w-05-k1g"/>
-                    <toolbarItem reference="PFq-0J-qih"/>
-                    <toolbarItem reference="uxW-fx-zpe"/>
                     <toolbarItem reference="subtitlesToolbarItem"/>
                     <toolbarItem reference="chaptersToolbarItem"/>
                     <toolbarItem reference="accountsToolbarItem"/>
-                    <toolbarItem reference="udf-m4-mG8"/>
+                    <toolbarItem reference="Z2w-05-k1g"/>
+                    <toolbarItem reference="PFq-0J-qih"/>
+                    <toolbarItem reference="uxW-fx-zpe"/>
                     <toolbarItem reference="R2N-58-umt"/>
                 </defaultToolbarItems>
             </toolbar>
@@ -98,7 +98,6 @@
         </window>
     </objects>
     <resources>
-        <image name="NSAdvanced" width="32" height="32"/>
         <image name="NSFolderSmart" width="32" height="32"/>
         <image name="NSFontPanel" width="32" height="32"/>
         <image name="NSPreferencesGeneral" width="32" height="32"/>

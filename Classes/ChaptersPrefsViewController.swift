@@ -24,35 +24,14 @@ final class ChaptersPrefsViewController: NSViewController {
         stack.addArrangedSubview(renameRow)
         stack.setCustomSpacing(20, after: renameRow)
 
-        let preview = checkBox("Create Preview Images at position:", key: "chaptersPreviewTrack")
-        stack.addArrangedSubview(preview)
-
-        let position = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
-        position.numberOfTickMarks = 7
-        position.bind(.value, to: NSUserDefaultsController.shared,
-                      withKeyPath: "values.SBChaptersPreviewPosition")
-        position.bind(.enabled, to: NSUserDefaultsController.shared,
-                      withKeyPath: "values.chaptersPreviewTrack")
-        stack.addArrangedSubview(position)
-        position.widthAnchor.constraint(equalToConstant: 280).isActive = true
-
-        let labels = NSStackView(views: ["Beginning", "Middle", "End"].map {
-            let label = NSTextField(labelWithString: NSLocalizedString($0, comment: "Chapter preview position"))
-            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            return label
-        })
-        labels.distribution = .equalSpacing
-        stack.addArrangedSubview(labels)
-        labels.widthAnchor.constraint(equalTo: position.widthAnchor).isActive = true
-
         let lookup = checkBox("Lookup chapters online", key: "SBQueueLookupChaptersOnline")
         let groupContent = NSStackView()
         groupContent.orientation = .vertical
         groupContent.alignment = .leading
         groupContent.spacing = 10
         let group = CheckboxGroupView(checkbox: lookup, content: groupContent)
-        stack.setCustomSpacing(20, after: labels)
         stack.addArrangedSubview(group)
+        stack.setCustomSpacing(20, after: group)
         let provider = NSPopUpButton(frame: .zero, pullsDown: false)
         for database in ChapterDatabase.allCases {
             provider.addItem(withTitle: database.displayName)
@@ -87,6 +66,45 @@ final class ChaptersPrefsViewController: NSViewController {
             countsRow.bottomAnchor.constraint(equalTo: counts.bottomAnchor)
         ])
         groupContent.addArrangedSubview(countsRow)
+
+        let preview = checkBox("Create Preview Images at position:", key: "chaptersPreviewTrack")
+        stack.addArrangedSubview(preview)
+
+        let position = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
+        position.numberOfTickMarks = 7
+        position.bind(.value, to: NSUserDefaultsController.shared,
+                      withKeyPath: "values.SBChaptersPreviewPosition")
+        position.bind(.enabled, to: NSUserDefaultsController.shared,
+                      withKeyPath: "values.chaptersPreviewTrack")
+        stack.addArrangedSubview(position)
+        position.widthAnchor.constraint(equalToConstant: 280).isActive = true
+
+        let labels = NSStackView(views: ["Beginning", "Middle", "End"].map {
+            let label = NSTextField(labelWithString: NSLocalizedString($0, comment: "Chapter preview position"))
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            return label
+        })
+        labels.distribution = .equalSpacing
+        stack.addArrangedSubview(labels)
+        labels.widthAnchor.constraint(equalTo: position.widthAnchor).isActive = true
+
+        stack.setCustomSpacing(20, after: labels)
+        let addDefaults = checkBox("Add default chapters if none exist", key: "SBQueueAddDefaultChapters")
+        stack.addArrangedSubview(addDefaults)
+        let intervalLabel = NSTextField(labelWithString: NSLocalizedString("Every", comment: "Default chapter interval"))
+        let interval = NSPopUpButton(frame: .zero, pullsDown: false)
+        for minutes in [1, 2, 5, 10, 15, 20, 30] {
+            interval.addItem(withTitle: String(format: NSLocalizedString("%@ minutes", comment: "Default chapter interval"), "\(minutes)"))
+            interval.lastItem?.tag = minutes
+        }
+        interval.bind(.selectedTag, to: NSUserDefaultsController.shared,
+                      withKeyPath: "values.SBQueueDefaultChapterInterval")
+        interval.bind(.enabled, to: NSUserDefaultsController.shared,
+                      withKeyPath: "values.SBQueueAddDefaultChapters")
+        let intervalRow = NSStackView(views: [intervalLabel, interval])
+        intervalRow.spacing = 8
+        intervalRow.edgeInsets = NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0)
+        stack.addArrangedSubview(intervalRow)
 
         NSLayoutConstraint.activate([
             content.widthAnchor.constraint(greaterThanOrEqualToConstant: 660),

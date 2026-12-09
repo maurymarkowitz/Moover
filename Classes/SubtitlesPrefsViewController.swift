@@ -1,4 +1,5 @@
 import Cocoa
+import MP42Foundation
 
 final class SubtitlesPrefsViewController: NSViewController {
     private var languages: SubtitleLanguageSelectionView?
@@ -23,7 +24,7 @@ final class SubtitlesPrefsViewController: NSViewController {
         self.languages = languages
         stack.addArrangedSubview(languages)
         NSLayoutConstraint.activate([
-            languages.widthAnchor.constraint(equalToConstant: 560),
+            languages.widthAnchor.constraint(equalToConstant: 460),
             languages.heightAnchor.constraint(equalToConstant: 260)
         ])
 
@@ -45,6 +46,29 @@ final class SubtitlesPrefsViewController: NSViewController {
         ])
         stack.addArrangedSubview(keepRow)
 
+        let defaultTrackLanguage = checkbox("Enable subtitles track with language", key: "SBQueueChangeSubtitleLanguage")
+        stack.addArrangedSubview(defaultTrackLanguage)
+        let trackLanguage = NSPopUpButton(frame: .zero, pullsDown: false)
+        for name in MP42Languages.practicalLanguageNames {
+            trackLanguage.addItem(withTitle: name)
+            trackLanguage.lastItem?.representedObject = MP42Languages.defaultManager.practicalLanguageTag(for: name)
+        }
+        let selectedTrackLanguage = UserDefaults.standard.string(forKey: "SBQueueChangeSubtitleLanguageValue") ?? "en"
+        if let item = trackLanguage.itemArray.first(where: { $0.representedObject as? String == selectedTrackLanguage }) {
+            trackLanguage.select(item)
+        }
+        trackLanguage.target = self
+        trackLanguage.action = #selector(trackLanguageChanged(_:))
+        trackLanguage.bind(.enabled, to: NSUserDefaultsController.shared,
+                           withKeyPath: "values.SBQueueChangeSubtitleLanguage")
+        let trackLanguageLabel = NSTextField(labelWithString: NSLocalizedString("Language:", comment: "Default subtitle track language"))
+        trackLanguageLabel.bind(.enabled, to: NSUserDefaultsController.shared,
+                                withKeyPath: "values.SBQueueChangeSubtitleLanguage")
+        let trackLanguageRow = NSStackView(views: [trackLanguageLabel, trackLanguage])
+        trackLanguageRow.spacing = 8
+        trackLanguageRow.edgeInsets = NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0)
+        stack.addArrangedSubview(trackLanguageRow)
+
         let enabled = checkbox("Lookup missing languages online", key: "MooverSubtitleLookupEnabled")
         // Match the existing lookup default when no preference has been saved yet.
         enabled.state = settings.enabled ? .on : .off
@@ -55,7 +79,6 @@ final class SubtitlesPrefsViewController: NSViewController {
         let group = CheckboxGroupView(checkbox: enabled, content: options)
         stack.addArrangedSubview(group)
 
-        options.addArrangedSubview(checkbox("Remove any existing subtitles before fetching", key: "MooverSubtitleRemoveAll", lookupControlled: true))
         let provider = NSPopUpButton(frame: .zero, pullsDown: false)
         for source in QueueSubtitleSettings.Provider.allCases {
             provider.addItem(withTitle: source.title)
@@ -97,6 +120,11 @@ final class SubtitlesPrefsViewController: NSViewController {
     @objc private func providerChanged(_ sender: NSPopUpButton) {
         guard let source = sender.selectedItem?.representedObject as? String else { return }
         UserDefaults.standard.set(source, forKey: "MooverSubtitleProvider")
+    }
+
+    @objc private func trackLanguageChanged(_ sender: NSPopUpButton) {
+        guard let language = sender.selectedItem?.representedObject as? String else { return }
+        UserDefaults.standard.set(language, forKey: "SBQueueChangeSubtitleLanguageValue")
     }
 }
 

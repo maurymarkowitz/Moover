@@ -189,6 +189,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
                     chapterViewController.track = track
                 } else {
                     chapterViewController = ChapterViewController(track: track)
+                    chapterViewController?.onInsertDefaultChapters = { [weak self] in self?.insertDefaultChaptersFromEditor() }
                 }
                 return chapterViewController!
 
@@ -343,20 +344,25 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
     }
 
     @IBAction func addChaptersEvery(_ sender: NSMenuItem) {
-        let track: MP42ChapterTrack = mp4.chapters ?? { let track = MP42ChapterTrack(); self.mp4.addTrack(track); return track }()
-        let minutes = sender.tag * 60 * 1000
+        insertDefaultChapters(everyMinutes: sender.tag)
+    }
 
-        if minutes > 0 {
-            for (index, timestamp) in stride(from: 0, to: mp4.duration, by: minutes).enumerated() {
+    private func insertDefaultChapters(everyMinutes: Int) {
+        let track: MP42ChapterTrack = mp4.chapters ?? { let track = MP42ChapterTrack(); self.mp4.addTrack(track); return track }()
+        let interval = everyMinutes * 60 * 1000
+        if interval > 0 {
+            for (index, timestamp) in stride(from: 0, to: mp4.duration, by: interval).enumerated() {
                 track.addChapter("Chapter \(index + 1)", timestamp: UInt64(timestamp))
             }
-        }
-        else {
+        } else {
             track.addChapter("Chapter 1", timestamp: 0)
         }
-
         tracksViewController.reloadData()
         tracksViewController.selectTracks([track])
+    }
+
+    func insertDefaultChaptersFromEditor() {
+        insertDefaultChapters(everyMinutes: UserDefaults.standard.integer(forKey: "SBQueueDefaultChapterInterval"))
     }
 
     @IBAction func iTunesFriendlyTrackGroups(_ sender: Any) {

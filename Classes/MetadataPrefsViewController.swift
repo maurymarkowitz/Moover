@@ -15,6 +15,7 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
     @IBOutlet var removeMetadataButton: NSButton!
 
     @IBOutlet var tableView: NSTableView!
+    @IBOutlet var availableValuesLabel: NSTextField!
 
     @IBOutlet var typesController: NSArrayController!
     @objc var types: [String]
@@ -31,6 +32,8 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
 
     let tokenDelegate: TokenDelegate
     let tableTokenDelegate: TokenDelegate
+    private let applySetPopUp = NSPopUpButton()
+    private var presetsObserver: NSObjectProtocol?
 
     override var nibName: NSNib.Name? {
         return "MetadataPrefsViewController"
@@ -69,6 +72,8 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        addApplySetControl()
+
         tokenDelegate.delegate = self
         tableTokenDelegate.delegate = self
 
@@ -102,6 +107,64 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
         }
 
         updateControlsState()
+    }
+
+    private func addApplySetControl() {
+        let label = NSTextField(labelWithString: NSLocalizedString("Apply Set:", comment: "Metadata preference"))
+        label.translatesAutoresizingMaskIntoConstraints = false
+        applySetPopUp.translatesAutoresizingMaskIntoConstraints = false
+        applySetPopUp.target = self
+        applySetPopUp.action = #selector(applySetChanged(_:))
+        applySetPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+        view.addSubview(label)
+        view.addSubview(applySetPopUp)
+
+        if let topConstraint = availableValuesLabel.superview?.constraints.first(where: {
+            $0.firstItem === availableValuesLabel && $0.firstAttribute == .top
+        }) {
+            topConstraint.isActive = false
+        }
+
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            label.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            label.centerYAnchor.constraint(equalTo: applySetPopUp.centerYAnchor),
+            applySetPopUp.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+            applySetPopUp.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
+            availableValuesLabel.topAnchor.constraint(equalTo: applySetPopUp.bottomAnchor, constant: 12)
+        ])
+
+        rebuildApplySetMenu()
+        presetsObserver = NotificationCenter.default.addObserver(forName: PresetManager.updateNotification,
+                                                                object: nil,
+                                                                queue: .main) { [weak self] _ in
+            self?.rebuildApplySetMenu()
+        }
+    }
+
+    private func rebuildApplySetMenu() {
+        let selectedTitle = UserDefaults.standard.string(forKey: "SBQueueSet")
+        applySetPopUp.removeAllItems()
+        applySetPopUp.addItem(withTitle: NSLocalizedString("None", comment: "No metadata preset"))
+        applySetPopUp.lastItem?.representedObject = NSNull()
+        for preset in PresetManager.shared.metadataPresets {
+            applySetPopUp.addItem(withTitle: preset.title)
+            applySetPopUp.lastItem?.representedObject = preset
+        }
+        if let selectedTitle, applySetPopUp.itemTitles.contains(selectedTitle) {
+            applySetPopUp.selectItem(withTitle: selectedTitle)
+        } else {
+            applySetPopUp.selectItem(at: 0)
+            UserDefaults.standard.removeObject(forKey: "SBQueueSet")
+        }
+    }
+
+    @objc private func applySetChanged(_ sender: NSPopUpButton) {
+        if let preset = sender.selectedItem?.representedObject as? MetadataPreset {
+            UserDefaults.standard.set(preset.title, forKey: "SBQueueSet")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "SBQueueSet")
+        }
     }
 
     private func updateControlsState() {

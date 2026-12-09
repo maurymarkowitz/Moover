@@ -11,6 +11,7 @@ import MP42Foundation
 final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTableViewDelegate, ExpandedTableViewDelegate {
 
     var onChapterContentChanged: (() -> Void)?
+    var onInsertDefaultChapters: (() -> Void)?
 
     var track: MP42ChapterTrack {
         didSet {
@@ -134,6 +135,12 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
         tableView.insertRows(at: indexSet, withAnimation: .slideDown)
         tableView.selectRowIndexes(indexSet, byExtendingSelection: false)
         view.window?.makeFirstResponder(tableView)
+        onChapterContentChanged?()
+    }
+
+    @IBAction func insertDefaultChapters(_ sender: Any) {
+        onInsertDefaultChapters?()
+        tableView.reloadData()
         onChapterContentChanged?()
     }
 

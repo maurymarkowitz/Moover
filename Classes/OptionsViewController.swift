@@ -10,16 +10,9 @@ import MP42Foundation
 
 final class OptionsViewController: NSViewController, NSUserInterfaceValidations {
 
-    @IBOutlet weak var sendToExternalApp: NSButton!
     @IBOutlet var destButton: NSPopUpButton!
 
     @objc private dynamic let options: QueuePreferences
-
-    @objc private dynamic var sets: [MetadataPreset]
-    private var presetsObserver: Any?
-
-
-
 
     @objc private dynamic let languages: [String]
     private let langManager: MP42Languages
@@ -32,9 +25,6 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
 
     init(options: QueuePreferences) {
         self.options = options
-
-        self.sets = []
-
 
         self.langManager = MP42Languages.defaultManager
         self.languages = MP42Languages.practicalLanguageNames
@@ -51,12 +41,7 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        if #available(macOS 10.15, *) {
-            sendToExternalApp.title = NSLocalizedString("Send to TV", comment: "Send to tv app menu item")
-        }
-
         prepareDestinationPopUp()
-        preparePresetsPopUp()
     }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
@@ -176,25 +161,6 @@ final class OptionsViewController: NSViewController, NSUserInterfaceValidations 
         } else {
             options.destination = nil
         }
-    }
-
-    // MARK: Presets popUp
-
-    private func preparePresetsPopUp() {
-        let update: (Notification) -> Void = { [weak self] notification in
-            guard let s = self else { return }
-            s.sets = PresetManager.shared.metadataPresets
-            if let set = s.options.metadataSet, s.sets.contains(set) == false {
-                s.options.metadataSet = nil
-            }
-        }
-
-        update(Notification(name: Notification.Name(rawValue: "")))
-
-        presetsObserver = NotificationCenter.default.addObserver(forName: PresetManager.updateNotification,
-                                                          object: nil,
-                                                          queue: OperationQueue.main,
-                                                          using: update)
     }
 
 }

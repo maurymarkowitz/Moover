@@ -547,7 +547,7 @@ extension MP42File {
             guard $0.element is MP42SubtitleTrack, !managed.contains(ObjectIdentifier($0.element)) else { return false }
             let track = $0.element
             if state.localTracks.contains(where: { $0 === track }) {
-                return policy?.removeUnselected == true && !(policy?.languages.contains { SubtitleSourceSummary.matches(track.language, $0) } ?? false)
+                return policy?.retainsLocal(language: track.language) != true
             }
             return policy?.removes(language: track.language) == true
         }

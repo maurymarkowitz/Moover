@@ -81,7 +81,7 @@ There is an exception to this rule right now, chapters. At the time of writing, 
 
 ## A typical workflow
 
-Getting started in Moover is as simple as dropping the files on the Moover icon. If you want a more classic approach, open Moover first and then use the **Add Item** in the toolbar, or drag the files into the queue window. You can also add or drag in folders, in which case Moover will look through all of the contents for anything it can read and add it all.
+Getting started in Moover is as simple as dropping the files on the Moover icon. If you want a more classic approach, open Moover first and then use the **Add Item** button in the toolbar, or drag the files into the queue window. You can also add or drag in folders, in which case Moover will look through all of the contents and adds  anything it can read.
 
 After adding the files into the queue, Moover will begin identifying them using a couple of different methods (see below). Normally this is very quick, but on occasion, and assuming you have the option turned on, Moover might as Apple Intelligence to have a look. This can take up to 20 seconds to start up, but once it's up and running it can process additional files very quickly.
 

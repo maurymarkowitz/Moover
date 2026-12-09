@@ -26,12 +26,48 @@ class GeneralPrefsViewController: NSViewController {
     // MARK: Save As location popUp
 
     @IBOutlet var saveLocationPopUp: NSPopUpButton!
+    @IBOutlet var ratingsCountryPopUp: NSPopUpButton!
 
     private let customLocationTag = 2
 
     override func viewDidLoad() {
         super.viewDidLoad()
         prepareSaveLocationPopUp()
+        addQueueDefaultsControls()
+    }
+
+    private func addQueueDefaultsControls() {
+        QueuePreferences.registerUserDefaults()
+
+        let controls = [
+            (NSLocalizedString("Optimize MP4 output files", comment: "General queue setting"), "SBQueueOptimize"),
+            (NSLocalizedString("Send completed files to Apple TV / iTunes", comment: "General queue setting"), "SBQueueSendToiTunes"),
+            (NSLocalizedString("Show Notification When Done", comment: "General queue setting"), "SBQueueShowDoneNotification")
+        ]
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for (title, key) in controls {
+            let button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            button.bind(.value, to: NSUserDefaultsController.shared, withKeyPath: "values." + key)
+            stack.addArrangedSubview(button)
+        }
+
+        view.addSubview(stack)
+        if let ratingsTopConstraint = ratingsCountryPopUp.superview?.constraints.first(where: {
+            $0.firstItem === ratingsCountryPopUp && $0.firstAttribute == .top
+        }) {
+            ratingsTopConstraint.isActive = false
+        }
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: saveLocationPopUp.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: saveLocationPopUp.bottomAnchor, constant: 8),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
+            ratingsCountryPopUp.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 12)
+        ])
     }
 
     private func menuItem(url: URL) -> NSMenuItem {

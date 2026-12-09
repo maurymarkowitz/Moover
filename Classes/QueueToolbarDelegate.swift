@@ -10,7 +10,6 @@ import Cocoa
 extension NSToolbarItem.Identifier {
     static let queueAdd: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueAdd")
     static let queueRemove: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueRemove")
-    static let queueSettings: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueSettings")
     static let queueStartStop: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueStartStop")
 }
 
@@ -40,14 +39,6 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
                                      action: #selector(QueueController.removeSelectedItems(_:)))
             setDocumentBadge("minus", on: item)
             return item
-        } else if itemIdentifier == .queueSettings {
-            return ButtonToolbarItem(itemIdentifier: itemIdentifier,
-                                     label: NSLocalizedString("Settings", comment: "Toolbar"),
-                                     toolTip: NSLocalizedString("Show/Hide settings", comment: "Toolbar"),
-                                     image: "NSActionTemplate",
-                                     symbolName: "gear",
-                                     target: target,
-                                     action: #selector(QueueController.toggleOptions(_:)))
         } else if itemIdentifier == .queueStartStop {
             return ButtonToolbarItem(itemIdentifier: itemIdentifier,
                                      label: NSLocalizedString("Start", comment: "Toolbar"),
@@ -82,11 +73,11 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     @MainActor func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        return [.queueStartStop, .space, .queueSettings, .space, .queueAdd, .queueRemove]
+        return [.flexibleSpace, .queueAdd, .queueRemove, .space, .queueStartStop]
     }
 
     @MainActor func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        return [.queueStartStop, .queueSettings, .queueAdd, .queueRemove, .flexibleSpace, .space]
+        return [.queueStartStop, .queueAdd, .queueRemove, .flexibleSpace, .space]
     }
 
     func setState(working: Bool, toolbar: NSToolbar) {

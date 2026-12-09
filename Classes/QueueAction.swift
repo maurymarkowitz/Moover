@@ -403,9 +403,12 @@ class QueueOrganizeGroupsAction : NSObject, QueueActionProtocol {
     override init() {}
 
     func runAction(_ item: QueueItem) -> Bool {
-        item.mp4File?.organizeAlternateGroups()
-        item.mp4File?.inferTracksLanguages()
-        item.mp4File?.inferMediaCharacteristics()
+        guard Prefs.organizeAlternateGroups, let file = item.mp4File else { return false }
+        file.organizeAlternateGroups()
+        if Prefs.inferMediaCharacteristics {
+            file.inferTracksLanguages()
+            file.inferMediaCharacteristics()
+        }
         return true
     }
 
@@ -951,4 +954,43 @@ enum LocalSubtitleMatching {
         default: return 0
         }
     }
+}
+
+/// Adds numbered chapter markers only when the source and online lookup have no chapters.
+final class QueueDefaultChaptersAction: NSObject, QueueActionProtocol {
+    private let intervalMinutes: Int
+
+    init(intervalMinutes: Int) {
+        self.intervalMinutes = intervalMinutes
+    }
+
+    var type: QueueActionType { .pre }
+    var localizedDescription: String { NSLocalizedString("Adding default chapters", comment: "Action localized description") }
+    override var description: String { NSLocalizedString("Add default chapters", comment: "Action description") }
+
+    func runAction(_ item: QueueItem) -> Bool {
+        guard let file = item.mp4File,
+              file.chapters?.chapters.isEmpty != false else { return false }
+
+        let track = MP42ChapterTrack()
+        let interval = intervalMinutes * 60 * 1000
+        guard interval > 0 else { return false }
+        for (index, timestamp) in stride(from: 0, to: file.duration, by: interval).enumerated() {
+            track.addChapter("Chapter \(index + 1)", timestamp: UInt64(timestamp))
+        }
+        guard !track.chapters.isEmpty else { return false }
+        file.addTrack(track)
+        item.chapterNameQuality = .medium
+        return true
+    }
+
+    func encode(with aCoder: NSCoder) {
+        aCoder.encode(intervalMinutes, forKey: "intervalMinutes")
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        intervalMinutes = aDecoder.decodeInteger(forKey: "intervalMinutes")
+    }
+
+    static var supportsSecureCoding: Bool { true }
 }
