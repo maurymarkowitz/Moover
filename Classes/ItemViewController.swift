@@ -9,6 +9,7 @@ import Cocoa
 
 protocol ItemViewDelegate: AnyObject {
     @MainActor func edit(item: QueueItem)
+    @MainActor func editSettings(item: QueueItem)
 }
 
 final class ItemViewController : NSViewController {
@@ -29,6 +30,7 @@ final class ItemViewController : NSViewController {
 
     @IBOutlet var editButton: NSButton!
     @IBOutlet var spinner: NSProgressIndicator!
+    private var settingsButton: NSButton!
     @IBOutlet var tableHeight: NSLayoutConstraint!
     @IBOutlet var tableView: NSTableView!
 
@@ -67,6 +69,18 @@ final class ItemViewController : NSViewController {
         destinationPathField.toolTip = item.destURL.path
         tableView.deselectAll(self)
 
+        settingsButton = NSButton(title: NSLocalizedString("Settings…", comment: "Queue item settings button"),
+                                  target: self,
+                                  action: #selector(editSettings(_:)))
+        settingsButton.bezelStyle = .rounded
+        settingsButton.controlSize = .small
+        settingsButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(settingsButton)
+        NSLayoutConstraint.activate([
+            settingsButton.leadingAnchor.constraint(equalTo: editButton.trailingAnchor, constant: 8),
+            settingsButton.centerYAnchor.constraint(equalTo: editButton.centerYAnchor)
+        ])
+
         // Observe the item status
         statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, change in
             guard let s = self else { return }
@@ -76,6 +90,7 @@ final class ItemViewController : NSViewController {
 
                 let canEdit = observed.status == .ready || observed.status == .completed
                 s.editButton.isEnabled = canEdit
+                s.settingsButton.isEnabled = observed.status == .ready
                 if observed.status != .editing {
                     s.spinner.stopAnimation(nil)
                     s.spinner.isHidden = true
@@ -98,5 +113,9 @@ final class ItemViewController : NSViewController {
         spinner.isHidden = false
         spinner.startAnimation(nil)
         delegate.edit(item: item)
+    }
+
+    @objc private func editSettings(_ sender: Any) {
+        delegate.editSettings(item: item)
     }
 }

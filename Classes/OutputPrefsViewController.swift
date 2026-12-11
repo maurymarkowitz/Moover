@@ -19,6 +19,9 @@ class OutputPrefsViewController: NSViewController, TokenChangeObserver {
 
     let tokenDelegate: TokenDelegate
     private let queuePreferences = QueuePreferences()
+    private var rowEditing = false
+    private var rowMovieTokens: [Token] = []
+    private var rowTVShowTokens: [Token] = []
     private let locationPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
     private let fileTypePopUp = NSPopUpButton(frame: .zero, pullsDown: false)
 
@@ -33,6 +36,22 @@ class OutputPrefsViewController: NSViewController, TokenChangeObserver {
         super.init(nibName: nil, bundle: nil)
         self.title = NSLocalizedString("Filename", comment: "")
     }
+
+    convenience init(rowMovieTokens: [Token], rowTVShowTokens: [Token]) {
+        self.init()
+        rowEditing = true
+        self.rowMovieTokens = Self.copyTokens(rowMovieTokens)
+        self.rowTVShowTokens = Self.copyTokens(rowTVShowTokens)
+    }
+
+    var editedMovieTokens: [Token] { Self.copyTokens(rowMovieTokens) }
+    var editedTVShowTokens: [Token] { Self.copyTokens(rowTVShowTokens) }
+
+    private static func copyTokens(_ tokens: [Token]) -> [Token] {
+        guard let data = try? JSONEncoder().encode(tokens),
+              let copy = try? JSONDecoder().decode([Token].self, from: data) else { return tokens }
+        return copy
+    }
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -41,7 +60,11 @@ class OutputPrefsViewController: NSViewController, TokenChangeObserver {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        addQueueOutputControls()
+        if rowEditing {
+            setQueueOutputFilenameButton.isHidden = true
+        } else {
+            addQueueOutputControls()
+        }
 
         tokenDelegate.delegate = self
 
@@ -51,8 +74,8 @@ class OutputPrefsViewController: NSViewController, TokenChangeObserver {
         movieField.tokenizingCharacterSet = CharacterSet(charactersIn: "/")
         tvShowField.tokenizingCharacterSet = CharacterSet(charactersIn: "/")
 
-        movieField.objectValue = MetadataPrefs.movieFormatTokens
-        tvShowField.objectValue = MetadataPrefs.tvShowFormatTokens
+        movieField.objectValue = rowEditing ? rowMovieTokens : MetadataPrefs.movieFormatTokens
+        tvShowField.objectValue = rowEditing ? rowTVShowTokens : MetadataPrefs.tvShowFormatTokens
     }
 
     private func addQueueOutputControls() {
@@ -176,8 +199,15 @@ class OutputPrefsViewController: NSViewController, TokenChangeObserver {
     }
 
     private func save() {
-        MetadataPrefs.movieFormatTokens = movieField.objectValue as! [Token]
-        MetadataPrefs.tvShowFormatTokens = tvShowField.objectValue as! [Token]
+        guard let movieTokens = movieField.objectValue as? [Token],
+              let tvTokens = tvShowField.objectValue as? [Token] else { return }
+        if rowEditing {
+            rowMovieTokens = Self.copyTokens(movieTokens)
+            rowTVShowTokens = Self.copyTokens(tvTokens)
+        } else {
+            MetadataPrefs.movieFormatTokens = movieTokens
+            MetadataPrefs.tvShowFormatTokens = tvTokens
+        }
     }
 
     // MARK: Actions

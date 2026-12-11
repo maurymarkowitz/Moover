@@ -1,0 +1,89 @@
+
+# Moover developer notes
+
+Moover started as a minor effort to develop a more robust version of Subler's filename parser. It did not support a number of common styles I was finding in real-world filenames, like roman numerals and a huge variety of ways to represent TV show information. Using a Swift Playground I started developing a series of updated regex patterns to deal with these. When I started looking at the code, I also noticed the Subler implemented the parsing by creating a Perl script and then running it externally, which struck me as odd, so I re-wrote that to use Swift's built-in regex processing instead.
+
+And then I got busy at work and forgot all about it.
+
+Three years later I burned a copy of my Hitchhiker's Guide DVDs that had been in the basement for a decade. After Handbraking them I ran them through Subler and remembered all the issues I had encountered back then. So I started fixing them. And other things. And that other thing... oh, and this thing that always bugged me... Soon enough I had made so many changes that there was no way they could be merged back into the Subler code, and I was only getting started.
+
+And so Moover was born.
+
+What follows is a description of the changes at a high level so programmers who are familiar with Subler can get up to speed in Moover.
+
+## The basic concept
+
+Moover is ultimately a re-skinning of the Subler system, which makes it "queue first" instead of "editor first".
+
+In Subler, the UI is geared around the editor window, which allows you to perform track-level actions. You can use the editor to fetch information about the video, add or remove subtitle languages, and so forth. It also includes a "Queue" window which semi-automates these actions across multiple files. So instead of opening each file and, for instance, adding English subtitles, in the Queue you can add all of the files, add the subs, and then click Go and all of them will be written out at once.
+
+In my personal use, I found the Queue was much more aligned with what I actually wanted to do in the vast majority of cases. I mostly wanted to add show info, cover artwork and English subtitles. I did not need, or use, the level of detail in the editor that Subler defaulted to. At the same time, the Queue lacked information about whether or not this data existed in the file, so I ended up having to go through the data by hand in many cases anyway.
+
+Moover changes the system to focus almost entirely on the queue, and the editor becomes the secondary interface you'll use only on occasion. Many architechtural changes were needed to make this work smoothly, and these will be described in the following sections.
+## Starting with the lookups
+
+There are a bewildering array of ways people name their files and we often need to read these in order to figure out what the file is. So I went looking for some sort of sample that I could use to develop a more robust parser. And that led me to two projects:
+### MagnetDB
+
+[MagnetDB](https://magnetdb.secretlab.page/) is a collection effort run by the University of Oklahoma. It catalogs approximately 30 million torrents and collects filenames from them. It then cross-indexes them to find the 950 million unique files, and then matches those it can, the movies and TV shows, with their entry on IMDB. The database can be downloaded from their page. I used a script to extract a random selection of 100,000 media files to match against.
+
+The database is a goldmine for this sort of development. For instance, I found that the well-known re-cut of the original \*Star Wars\* movie is named "4k77_NoDNR_v1.4.qsv.mkv". Thanks for that one, whomever is to blame! There was no way we were going to write a filename parser that could figure that out. However, while looking for this DB I also came across...
+### GuessIt
+
+[GuessIt](https://github.com/guessit-io/guessit) is a Python library that uses a selection of regex patterns to find various bits of data in the filename, but much more importantly, has a rules engine. This makes it *much* smarter about the patterns of data in the line, so that it doesn't confuse a 264 in the name of the movie with the x264 that was added to the name to indicate the type of media. Its been around for a while, I have no idea why I didn't find it the first time I started playing with the code.
+
+I ported the rules system from Python to Swift and then began porting the rules over in batches, comparing the results to the ones the Subler system returned on that same 100,000 file database. After a few hours, the system hit 80% correct matches, at which point I stopped because the additional rules were applying to fewer and fewer files. This was also well in advance of the Subler engine, or my own attempts to improve on it (which it didn't) so I stopped adding rules at that point. At some point I'll add the rest, but for now it's more than good enough.
+
+One of the major reasons GuessIt is able to get many more files correct is that it not only looks at the file itself, but the surrounding folders. It's often the case that the files have odd names while the folder has the text you're actually looking for. For instance, that 4k77 release is inside a folder called "Star Wars Trilogy - Project 4K". Now in this case it doesn't help that much, even if it could figure out to strip off the "Project 4K", that leaves "Star Wars Trilogy" on the folder and "4k77" on the file, which leaves us with something a rules-based parser still can't figure out.
+
+But there is something that *can* figure that out...
+### Adding Apple Intelligence
+
+I did some digging online and found that it is almost trivially easy to hand this sort of data to Apple Intelligence. So I gave it the instructions that it was "an expert in determining the name of the movie or tv show episode from the filename and surrounding files", passed in the filename and path, and that was that.
+
+And this works *very well indeed.* It not only looks at the filename and surrounding folders, but it also looks inside any local files like the .nfo that you often find packed in with the media. For instance, in the 4k77 case there was a folder that had two improbably named "05-Star.Wars.4K77.2160p.UHD.No-DNR.35mm.x265-v1.4.nfo" and "Return.of.the.Jedi.4K83.2160p.35mm.x265.10bit.SDR.v2.0-SMPTE.nfo". Based on the content of these files, it was able to figure out that 4k77 was Star Wars and 4k83 was Return of the Jedi. Presto! Only The Empire Strikes Back failed, and that's not AI's fault, they left out that file.
+
+The only downside I found was that there is significant setup overhead. Even on my fast machine it takes about 20 seconds to start it up. After that it's fast, so you can parse a bunch of files in a couple of seconds, but that demands you arrange your code so it can parse the results apart again from the batch result. So in Moover, the AI is only used if none of the other methods returned a "high confidence" match, and even then, only if the user has it turned on in their preferences.
+
+I should point out this is entirely on-machine and uses only local data. It's based on Apple's default library and doesn't go to the web for anything. I suspect the results could be further improved if I allowed it to check on IMDB to see if it's guesses are known there, but for now the success rate is good enough for me. The only oddity I've noticed is that it often has subtle differences run-to-run, for instance sometimes it's "Star Wars" with a date of 2019 (which is the release date for that version) and sometimes it's "Star Wars 4k77" and no date. If there's a pattern here, I haven't found it.
+
+And that's where Moover is today. It calls both the latest Subler ruleset (using Swift's regex parser though, not using Perl) and the GuessIt port, and then ranks the results and picks the best one. If neither returns anything useful, it calls AI, if you let it, and that mostly works.
+## Metadata and artwork
+
+If there is any word that is overused in this area, it's metadata. In this section I'm going to use it to refer specifically to the data like the description, year, movie poster, and so forth.
+
+Subler includes a system that can look up metadata on Apple, iTunes Store, TheMovieDB and TheTVDB. Which one it uses depends on the type of file and what it already includes inside.
+
+First it looks at any metadata already inside the file. This is not common, but it's solid information when it is present. It looks for the name, media type (movie, tv, etc), release date, and season and episode. It first looks at the name, TV type, season and episode. If all of those are present it has to be a TV show, and does a lookup on TheTVDB. If any are missing and the type is TV, it doesn't do the lookup. It then considers if it has the name, movie type and release date, and applies the same logic. Curiously, it looks inside the file for various ID codes, like TVDB, but it doesn't use them for lookups.
+
+If neither of those match, it tries again with the filename parser. In this case it considers it to be a TV show if it contains anything that looks like an episode. This leads to many false identifications, because real-world filenames are filled with things that look like an episode - like the 4k77 which it thinks is episode 77 of Star Wars, and would then try to look on TheTVDB and fail.
+
+In Moover, the addition of the newer filename parsing helps a *lot*. One particular issue in Subler is especially important. For testing, I downloaded a copy of a TV show we bought from iTunes, Colony.S02E01.m4v. The original parser strips extensions in two places, so instead of trying to pars "Colony.S02E01", it got "Colony" because the ".S02E01" was considered to be the extension. It failed to find an episode number in the remaining text, and then failed the lookup on TheMovieDB for obvious reasons. Many minor ID issues like this are fixed in Moover's GuessIt implementation, and if my experience is typical, it finds the correct entries well over 90% of the time.
+
+Moreover, when it does get a hit, it has additional logic that compares what came back from the web site. This often catches issues like when the movie has been re-released or there are several movies with the same name. If the original metadata and filename parsing found a release date or year, and the data coming back is different, it indicates this in the display with a ? asking the user to have a look. If the hit is considered high-confidence, it also pulls any missing data back into the fields. For instance, it adds the episode name to the Name field, which offers a super-easy way to ensure you got what you asked for.
+
+Artwork works in a different fashion. In this case, it asks all four services for a list of artwork, and then sorts the results and presents them in the editor. The first one that matches the user's preferences, if any, is automatically selected. Moover didn't change this logic, it worked perfectly as-as.
+## Subtitles
+
+The original purpose of Subler, and the origin of its name, is its ability to edit subtitles. Moover extends the original system with a more powerful language picker and online lookup.
+
+The subtitle editor now consists of two halves, a preference screen where you select your desired languages, and a similar picker in each file. When a file is added to the queue, the system adds any languages it finds there to the list for that row, and indicates whether or not it is one you have chosen with a check mark. So for instance if you have selected English, and it finds English and French, it will show both languages in the queue entry but English will be checked and French will not.
+
+If any languages are selected in preferences but not found in the file already, it then examines the folder and subfolders for any suitable subtitle files, normally .SRTs but also VobSubs and other formats. If it finds one that is useful, it will add it to the list, check it, and show that it's going to be added with a plus sign.
+
+If a user chosen language preference isn't found in the file or in the sidecars, it then performs a lookup on one of several online services. Due to licensing issues, currently that's limited to OpenSubtitles. Support was added for Wysie, but they require each user to have their own key and that key has to be stored in the Keychain, and at the time of writing, support for that has not been added. In contrast, OpenSubtitles generally suggests a single key per program, and you can distribute that in the program so the user doesn't have to configure it. Support for Wysie and other systems will follow post-1.0.
+
+Now here is the problem with subtitles... Since the text has to line up with the action in the show, even minor changes to the timing of the show can render the subtitles useless. This is rarely a problem for subtitles found inside or beside a file, but it is very often a problem when you find them online. Even minor changes to the container format or encoding can cause problems. So on OpenSubtitles, there are many files for each "release", which is generally tied to the original name of the file it came from. If someone changes the filename, boom, you can't find it any more.
+
+To help deal with these problems, OpenSubtitles added a "hash" to identify files. It's based on the first and last 64kb of the file, so it's quick to calculate even on large files. The hash value is uploaded with new subtitles so it can be found again even if you change the name of the file. Moover has added code to calculate these hashes, so initial lookups always add them, although it appears they rarely work. It also has some code to save these into new metadata atoms, ORIGINAL\_FILENAME and ORIGINAL\_HASH, so if it does work you can use it again even after Moover has re-written the file and changed the name.
+
+
+## Chapters
+
+Subler had features to allow you to make default chapters and give them standard names. Moover extends the system with several new features and online lookup.
+
+When a file is added to the queue, Moover looks for chapter information. If it's there, you can edit it it in the chapter editor. It also can rename the chapters to defaults if you want. These features were available in Subler.
+
+But Moover also looks up chapters online. This is not as useful as it might seem, for two 
+
+Chapters have the same issue as subtitles when it comes to timing. If you find chapters online but its for some other version, you might forward to the next chapter and find yourself in the middle of a scene. But that doesn't mean the online ones are not useful. If Moover finds a chapter listing for the show, it looks to see if there are chapter markers al

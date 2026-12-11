@@ -31,17 +31,19 @@ final class AudioPrefsViewController: NSViewController {
         let dtsOptionsRow = NSStackView()
         dtsOptionsRow.orientation = .horizontal
         dtsOptionsRow.alignment = .centerY
-        dtsOptionsRow.spacing = 10
+        dtsOptionsRow.spacing = 0
+        dtsOptionsRow.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
         let convertLabel = NSTextField(labelWithString: NSLocalizedString("And then:", comment: "Audio conversion label"))
-        convertLabel.widthAnchor.constraint(equalToConstant: 150).isActive = true
         dtsOptionsRow.addArrangedSubview(convertLabel)
         dtsOptionsRow.addArrangedSubview(dtsOptions)
         let ac3Conversion = checkbox("AC-3 audio to AAC", key: "SBAudioConvertAC3")
         let keepAC3 = checkbox("Keep AC-3", key: "SBAudioKeepAC3")
+        let keepAC3Row = NSStackView(views: [keepAC3])
+        keepAC3Row.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
         keepAC3.bind(NSBindingName("enabled"), to: NSUserDefaultsController.shared,
                      withKeyPath: "values.SBAudioConvertAC3", options: nil)
 
-        let downmix = sectionTitle("Downmix")
+        let downmix = sectionTitle("Conversion downmixing")
         let mixdown = labeledPopup("Downmix audio to:", [
             ("Dolby Pro Logic II", 1),
             ("Dolby Pro Logic", 2),
@@ -99,7 +101,7 @@ final class AudioPrefsViewController: NSViewController {
         languageRow.spacing = 8
         languageRow.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
 
-        for view in [conversion, dtsConversion, dtsOptionsRow, ac3Conversion, keepAC3,
+        for view in [conversion, dtsConversion, dtsOptionsRow, ac3Conversion, keepAC3Row,
                      downmix, mixdown, bitrate, drc, trackOrganization, fixAudioFallbacks, prettifyAudioTrackNames,
                      trackLanguages, renameUnknownLanguages, languageRow, enableAudioTrack, audioLanguageRow] {
             content.addArrangedSubview(view)

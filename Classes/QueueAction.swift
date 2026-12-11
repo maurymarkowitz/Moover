@@ -52,14 +52,56 @@ class QueueClearExistingMetadataAction: NSObject, QueueActionProtocol {
 /// An action that set a formatted file name.
 class QueueSetOutputFilenameAction: NSObject, QueueActionProtocol {
 
+    private let movieFormatTokensData: Data
+    private let tvShowFormatTokensData: Data
+    private let formatTokensOverridden: Bool
+
     var type: QueueActionType { return .pre }
     var localizedDescription: String { return NSLocalizedString("Setting Name", comment: "Action localized description.") }
     override var description: String { return NSLocalizedString("Set Name", comment: "Action description.") }
 
-    override init() {}
+    override convenience init() {
+        self.init(movieFormatTokens: MetadataPrefs.movieFormatTokens,
+                  tvShowFormatTokens: MetadataPrefs.tvShowFormatTokens,
+                  formatTokensOverridden: false)
+    }
+
+    init(movieFormatTokens: [Token], tvShowFormatTokens: [Token], formatTokensOverridden: Bool = false) {
+        movieFormatTokensData = (try? JSONEncoder().encode(movieFormatTokens)) ?? Data()
+        tvShowFormatTokensData = (try? JSONEncoder().encode(tvShowFormatTokens)) ?? Data()
+        self.formatTokensOverridden = formatTokensOverridden
+        super.init()
+    }
+
+    private func decodeTokens(from data: Data) -> [Token]? {
+        try? JSONDecoder().decode([Token].self, from: data)
+    }
+
+    var movieFormatTokens: [Token] {
+        decodeTokens(from: movieFormatTokensData) ?? MetadataPrefs.movieFormatTokens
+    }
+
+    var tvShowFormatTokens: [Token] {
+        decodeTokens(from: tvShowFormatTokensData) ?? MetadataPrefs.tvShowFormatTokens
+    }
+
+    var hasFormatTokenOverride: Bool { formatTokensOverridden }
+
+    func matchesFormatTokens(movie: [Token], tvShow: [Token]) -> Bool {
+        movieFormatTokensData == (try? JSONEncoder().encode(movie))
+            && tvShowFormatTokensData == (try? JSONEncoder().encode(tvShow))
+    }
 
     func runAction(_ item: QueueItem) -> Bool {
-        if let formattedName = item.mp4File?.formattedFileName() {
+        let formattedName: String? = {
+            guard let file = item.mp4File else { return nil }
+            guard let movieTokens = decodeTokens(from: movieFormatTokensData),
+                  let tvShowTokens = decodeTokens(from: tvShowFormatTokensData) else {
+                return file.formattedFileName()
+            }
+            return file.formattedFileName(movieFormatTokens: movieTokens, tvShowFormatTokens: tvShowTokens)
+        }()
+        if let formattedName {
             let pathExtension = item.destURL.pathExtension
             let destURL = item.destURL.deletingLastPathComponent()
                 .appendingPathComponent(formattedName)
@@ -70,8 +112,25 @@ class QueueSetOutputFilenameAction: NSObject, QueueActionProtocol {
         return false
     }
 
-    func encode(with aCoder: NSCoder) {}
-    required init?(coder aDecoder: NSCoder) {}
+    func encode(with aCoder: NSCoder) {
+        aCoder.encode(movieFormatTokensData as NSData, forKey: "MooverMovieFormatTokens")
+        aCoder.encode(tvShowFormatTokensData as NSData, forKey: "MooverTVShowFormatTokens")
+        aCoder.encode(formatTokensOverridden, forKey: "MooverOutputFilenameFormatOverride")
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        let movieData = aDecoder.decodeObject(of: NSData.self, forKey: "MooverMovieFormatTokens") as Data?
+            ?? ((try? JSONEncoder().encode(MetadataPrefs.movieFormatTokens)) ?? Data())
+        let tvShowData = aDecoder.decodeObject(of: NSData.self, forKey: "MooverTVShowFormatTokens") as Data?
+            ?? ((try? JSONEncoder().encode(MetadataPrefs.tvShowFormatTokens)) ?? Data())
+        movieFormatTokensData = movieData
+        tvShowFormatTokensData = tvShowData
+        formatTokensOverridden = aDecoder.containsValue(forKey: "MooverOutputFilenameFormatOverride")
+            ? aDecoder.decodeBool(forKey: "MooverOutputFilenameFormatOverride")
+            : false
+        super.init()
+    }
+
     static var supportsSecureCoding: Bool { return true }
 }
 
@@ -186,7 +245,11 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
         print("[Moover Subtitle Debug] Local subtitles for \(item.fileURL.lastPathComponent): \(matches.count) identity matches; \(selected.count) selected tracks.")
         let commit = {
             let before = Set(file.tracks.map(ObjectIdentifier.init))
-            SubtitleFormatPolicy.addSourceTracks(selected, to: file)
+            SubtitleFormatPolicy.addSourceTracks(
+                selected,
+                to: file,
+                convertVobSub: item.subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap
+            )
             if !selected.isEmpty { state.policy = nil }
             state.localTracks += file.tracks.filter { !before.contains(ObjectIdentifier($0)) }
             state.localImporters += subtitlesImporters.filter { importer in
@@ -243,14 +306,14 @@ class QueueSetAction : NSObject, QueueActionProtocol {
 /// An action that fetches metadata online.
 class QueueMetadataAction : NSObject, QueueActionProtocol {
 
-    private let movieLanguage: String
-    private let movieProvider: String
+    let movieLanguage: String
+    let movieProvider: String
 
-    private let tvShowLanguage: String
-    private let tvShowProvider: String
+    let tvShowLanguage: String
+    let tvShowProvider: String
 
-    private let preferredArtwork: ArtworkType
-    private let preferredArtworkSize: ArtworkSize
+    let preferredArtwork: ArtworkType
+    let preferredArtworkSize: ArtworkSize
 
     var type: QueueActionType { return .pre }
     var localizedDescription: String { return NSLocalizedString("Searching metadata", comment: "Action localized description.") }
@@ -300,7 +363,8 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
         return metadata
     }
 
-    private func searchMetadata(terms: MetadataSearchTerms) -> MP42Metadata? {
+    private func searchMetadata(terms: MetadataSearchTerms,
+                                preferences: QueueMetadataPreferencesSnapshot) -> MP42Metadata? {
 
         guard let metadata = searchMetadata(info: terms) else { return nil }
 
@@ -329,8 +393,8 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
             }
         }
 
-        let map = metadata.mediaKind == .movie ? MetadataPrefs.movieResultMap : MetadataPrefs.tvShowResultMap
-        return metadata.mappedMetadata(to: map, keepEmptyKeys: false)
+        let map = metadata.mediaKind == .movie ? preferences.movieResultMap : preferences.tvShowResultMap
+        return metadata.mappedMetadata(to: map, keepEmptyKeys: preferences.keepEmptyAnnotations)
     }
 
     func runAction(_ item: QueueItem) -> Bool {
@@ -343,20 +407,21 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
                 + "\nLanguage: " + language
                 + "\nSearch terms: " + String(describing: searchTerms))
             let cached = item.metadataLookupResultForProcessing
-            let metadata = cached ?? (item.metadataLookupFinished ? nil : searchMetadata(terms: searchTerms))
+            let preferences = item.metadataPreferencesSnapshot ?? .current
+            let metadata = cached ?? (item.metadataLookupFinished ? nil : searchMetadata(terms: searchTerms, preferences: preferences))
             if let metadata {
 
                 for item in metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyHDVideo) {
                     metadata.removeItem(item)
                 }
-                if let type = file.hdType {
+                if let type = file.hdType(include4KVideoMetadata: item.set4KHDVideoMetadataForQueue) {
                     metadata.addItem(MP42MetadataItem(identifier: MP42MetadataKeyHDVideo,
                                                       value: NSNumber(value: type.rawValue),
                                                       dataType: MP42MetadataItemDataType.integer,
                                                       extendedLanguageTag: nil))
                 }
 
-                file.metadata.merge(metadata, overwrite: true)
+                file.metadata.merge(metadata, overwrite: preferences.overwriteExistingAnnotations)
                 return true
             }
         }
@@ -396,24 +461,45 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
 /// An action that organize the item tracks' groups.
 class QueueOrganizeGroupsAction : NSObject, QueueActionProtocol {
 
+    let organizeAlternateGroups: Bool
+    let inferMediaCharacteristics: Bool
+
     var type: QueueActionType { return .pre }
     var localizedDescription: String { return NSLocalizedString("Organizing groups", comment: "Organize Groups action local description") }
     override var description: String { return NSLocalizedString("Organize Groups", comment: "Organize Groups action description") }
 
-    override init() {}
+    init(organizeAlternateGroups: Bool = Prefs.organizeAlternateGroups,
+         inferMediaCharacteristics: Bool = Prefs.inferMediaCharacteristics) {
+        self.organizeAlternateGroups = organizeAlternateGroups
+        self.inferMediaCharacteristics = inferMediaCharacteristics
+        super.init()
+    }
 
     func runAction(_ item: QueueItem) -> Bool {
-        guard Prefs.organizeAlternateGroups, let file = item.mp4File else { return false }
+        guard organizeAlternateGroups, let file = item.mp4File else { return false }
         file.organizeAlternateGroups()
-        if Prefs.inferMediaCharacteristics {
+        if inferMediaCharacteristics {
             file.inferTracksLanguages()
             file.inferMediaCharacteristics()
         }
         return true
     }
 
-    func encode(with aCoder: NSCoder) {}
-    required init?(coder aDecoder: NSCoder) {}
+    func encode(with aCoder: NSCoder) {
+        aCoder.encode(organizeAlternateGroups, forKey: "MooverOrganizeAlternateGroups")
+        aCoder.encode(inferMediaCharacteristics, forKey: "MooverInferMediaCharacteristics")
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        organizeAlternateGroups = aDecoder.containsValue(forKey: "MooverOrganizeAlternateGroups")
+            ? aDecoder.decodeBool(forKey: "MooverOrganizeAlternateGroups")
+            : Prefs.organizeAlternateGroups
+        inferMediaCharacteristics = aDecoder.containsValue(forKey: "MooverInferMediaCharacteristics")
+            ? aDecoder.decodeBool(forKey: "MooverInferMediaCharacteristics")
+            : Prefs.inferMediaCharacteristics
+        super.init()
+    }
+
     static var supportsSecureCoding: Bool { return true }
 
 }
@@ -556,9 +642,9 @@ class QueueRenameChaptersAction : NSObject, QueueActionProtocol {
 
 /// Fetches an online chapter set and updates names without changing local markers.
 class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
-    private let databaseIdentifier: String
-    private let onlyIfCountsMatch: Bool
-    private let namesOnly: Bool
+    let databaseIdentifier: String
+    let onlyIfCountsMatch: Bool
+    let namesOnly: Bool
 
     init(databaseIdentifier: String, namesOnly: Bool = true, onlyIfCountsMatch: Bool) {
         self.databaseIdentifier = databaseIdentifier
@@ -958,7 +1044,7 @@ enum LocalSubtitleMatching {
 
 /// Adds numbered chapter markers only when the source and online lookup have no chapters.
 final class QueueDefaultChaptersAction: NSObject, QueueActionProtocol {
-    private let intervalMinutes: Int
+    let intervalMinutes: Int
 
     init(intervalMinutes: Int) {
         self.intervalMinutes = intervalMinutes

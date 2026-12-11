@@ -28,14 +28,25 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "NO"
       shouldAutocreateTestPlan = "YES">
+      <EnvironmentVariables>
+         <EnvironmentVariable
+            key = "MOOVER_PARSER_REGRESSION"
+            value = "1"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+      </EnvironmentVariables>
       <Testables>
-         <TestableReference skipped = "NO">
-            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "5B3788D1622E49629B41B48A" BuildableName = "MooverTests.xctest" BlueprintName = "MooverTests" ReferencedContainer = "container:Moover.xcodeproj"/>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5B3788D1622E49629B41B48A"
+               BuildableName = "MooverTests.xctest"
+               BlueprintName = "MooverTests"
+               ReferencedContainer = "container:Moover.xcodeproj">
+            </BuildableReference>
          </TestableReference>
       </Testables>
-      <EnvironmentVariables>
-         <EnvironmentVariable key = "MOOVER_PARSER_REGRESSION" value = "1" isEnabled = "YES"/>
-      </EnvironmentVariables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

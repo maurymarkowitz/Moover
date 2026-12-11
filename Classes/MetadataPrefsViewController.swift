@@ -34,19 +34,29 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
     let tableTokenDelegate: TokenDelegate
     private let applySetPopUp = NSPopUpButton()
     private var presetsObserver: NSObjectProtocol?
+    private let savesToPreferences: Bool
 
     override var nibName: NSNib.Name? {
         return "MetadataPrefsViewController"
     }
 
-    init() {
-        self.types = [NSLocalizedString("Movie", comment: ""), NSLocalizedString("TV Show", comment: "")]
+    convenience init() {
+        self.init(
+            movieMap: MetadataPrefs.movieResultMap,
+            tvShowMap: MetadataPrefs.tvShowResultMap,
+            savesToPreferences: true
+        )
+    }
 
-        // Load data from preferences
-        self.movieMap = MetadataPrefs.movieResultMap
-        self.tvShowMap = MetadataPrefs.tvShowResultMap
+    init(movieMap: MetadataResultMap,
+         tvShowMap: MetadataResultMap,
+         savesToPreferences: Bool) {
+        self.types = [NSLocalizedString("Movie", comment: ""), NSLocalizedString("TV Show", comment: "")]
+        self.movieMap = movieMap
+        self.tvShowMap = tvShowMap
         self.map = movieMap
         self.currentTokens = []
+        self.savesToPreferences = savesToPreferences
 
         let context = MP42Metadata.availableMetadata
         self.sort = { (obj1: MetadataResultMapItem ,obj2: MetadataResultMapItem) -> Bool in
@@ -72,7 +82,9 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        addApplySetControl()
+        if savesToPreferences {
+            addApplySetControl()
+        }
 
         tokenDelegate.delegate = self
         tableTokenDelegate.delegate = self
@@ -172,6 +184,7 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
     }
 
     private func save() {
+        guard savesToPreferences else { return }
         MetadataPrefs.movieResultMap = movieMap
         MetadataPrefs.tvShowResultMap = tvShowMap
     }

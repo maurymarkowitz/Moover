@@ -12,6 +12,7 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
 
     var onChapterContentChanged: (() -> Void)?
     var onInsertDefaultChapters: (() -> Void)?
+    var onSettingsRequested: (() -> Void)?
 
     var track: MP42ChapterTrack {
         didSet {
@@ -47,6 +48,22 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
 
         if #available(macOS 26, *) {
             actions.menu?.items.first?.image = NSImage.init(systemSymbolName: "ellipsis", accessibilityDescription: nil)
+        }
+
+        if onSettingsRequested != nil {
+            let settingsButton = NSButton(
+                title: NSLocalizedString("Settings…", comment: "Queue chapter editor settings button"),
+                target: self,
+                action: #selector(openQueueSettings(_:))
+            )
+            settingsButton.bezelStyle = .rounded
+            settingsButton.controlSize = .small
+            settingsButton.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(settingsButton)
+            NSLayoutConstraint.activate([
+                settingsButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -17),
+                settingsButton.centerYAnchor.constraint(equalTo: removeChapter.centerYAnchor)
+            ])
         }
     }
 
@@ -127,6 +144,10 @@ final class ChapterViewController : PropertyView, NSTableViewDataSource, NSTable
 
     @IBAction func removeChapter(_ sender: Any) {
         deleteSelection(in: tableView)
+    }
+
+    @objc private func openQueueSettings(_ sender: NSButton) {
+        onSettingsRequested?()
     }
 
     @IBAction func addChapter(_ sender: Any) {

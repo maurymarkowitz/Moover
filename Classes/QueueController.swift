@@ -18,6 +18,14 @@ private final class WeakReference<Value: AnyObject> {
 }
 
 final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDelegate, ItemViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ExpandedTableViewDelegate, UNUserNotificationCenterDelegate, NSUserInterfaceValidations, ArtworkSelectorControllerDelegate {
+    private enum QueueItemSettingsSection {
+        case output
+        case video
+        case audio
+        case metadata
+        case subtitles
+        case chapters
+    }
 
     private enum MetadataLookupStatus {
         case waiting
@@ -35,6 +43,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var outputPreferenceObservations: [NSKeyValueObservation] = []
     private var defaultsChangeObserver: NSObjectProtocol?
     private var itemPopover: NSPopover?
+    private var rowSettingsWindow: NSWindow?
     private let toolbarDelegate = QueueToolbarDelegate()
     private var pendingFilenameIdentificationItems: [QueueItem] = []
     private var filenameIdentificationTask: Task<Void, Never>?
@@ -60,6 +69,27 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var chapterEditorItem: QueueItem?
     private var chapterEditorOriginalStatus: QueueItem.Status?
     private var chapterEditorOriginalValues: [(Double, String)] = []
+    private weak var rowOutputPathField: NSTextField?
+    private var rowOutputPathDefaultURL: URL?
+    private weak var rowOutputFormatPopup: NSPopUpButton?
+    private var rowMetadataMaps: (movie: MetadataResultMap, tvShow: MetadataResultMap)?
+    private weak var rowAudioDefaultsCheckbox: NSButton?
+    private weak var rowMetadataDefaultsCheckbox: NSButton?
+    private weak var rowSubtitleDefaultsCheckbox: NSButton?
+    private weak var rowVideoCompatibilityCheckbox: NSButton?
+    private weak var row4KMetadataCheckbox: NSButton?
+    private weak var rowChapterNamesOnlyCheckbox: NSButton?
+    private weak var rowChapterMatchingCountsCheckbox: NSButton?
+    private var rowChapterPreferenceControls: [Int: (checkbox: NSButton, appDefault: Bool, status: NSTextField)] = [:]
+    private var rowForceHvc1ResetToDefault = false
+    private var row4KMetadataResetToDefault = false
+    private var rowAudioOverrideControls: [NSControl] = []
+    private var rowMetadataOverrideControls: [NSControl] = []
+    private var rowSubtitleOverrideControls: [NSControl] = []
+    private var rowResettableValueFields: [Int: (field: NSTextField, appDefault: String, status: NSTextField)] = [:]
+    private var rowFilenameTokens: (movie: [Token], tvShow: [Token])?
+    private var rowFilenameTokensAtOpen: (movie: [Token], tvShow: [Token])?
+    private var rowFilenameFormatResetToDefaults = false
 
     private lazy var docImg: NSImage = {
         // Load a generic movie icon to display in the table view
@@ -156,18 +186,29 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         toolbar.insertItem(withItemIdentifier: .queueStartStop, at: startIndex)
 
+        if !toolbar.items.contains(where: { $0.itemIdentifier == .queueItemSettings }),
+           let startStopIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueStartStop }) {
+            toolbar.insertItem(withItemIdentifier: .queueItemSettings, at: startStopIndex)
+            if toolbar.items.indices.contains(startStopIndex + 1),
+               toolbar.items[startStopIndex + 1].itemIdentifier != .space,
+               toolbar.items[startStopIndex + 1].itemIdentifier != .flexibleSpace {
+                toolbar.insertItem(withItemIdentifier: .space, at: startStopIndex + 1)
+            }
+        }
+        updateQueueItemSettingsToolbarState()
+
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
         table.target = self
         table.doubleAction = #selector(handleQueueDoubleClick(_:))
         let headerTooltips = [
             "nameColumn": "Source filename.",
-            "containerColumn": "Container format readiness.",
-            "videoColumn": "Video format readiness.",
-            "audioColumn": "Audio format readiness.",
-            "textColumn": "Subtitle format and online lookup. Double click for results and settings.",
-            "detailsReadinessColumn": "Metadata details readiness.",
-            "artworkReadinessColumn": "Artwork readiness.",
-            "chapterLookupStatusColumn": "Online chapter names were found for this file.",
+            "containerColumn": "Container format readiness. Double click to edit this item's output settings.",
+            "videoColumn": "Video format readiness. Double click to edit this item's video settings.",
+            "audioColumn": "Audio format readiness. Double click to edit this item's audio settings.",
+            "textColumn": "Subtitle format and online lookup. Double click for subtitle choices and row settings.",
+            "detailsReadinessColumn": "Metadata details readiness. Double click to edit this item's metadata settings.",
+            "artworkReadinessColumn": "Artwork readiness. Double click to edit this item's metadata settings.",
+            "chapterLookupStatusColumn": "Online chapter names were found for this file. Double click to edit this item's chapter settings.",
             "formatColumn": "Media type: TV, Movie, or Video.",
             "mediaNameColumn": "TV show or movie name.",
             "yearColumn": "Release year from the filename identification results.",
@@ -317,6 +358,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     func windowWillClose(_ notification: Notification) {
         guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === rowSettingsWindow {
+            NSApp.stopModal(withCode: .cancel)
+            return
+        }
         if closedWindow === chapterEditorWindow {
             let item = chapterEditorItem
             let originalStatus = chapterEditorOriginalStatus
@@ -404,6 +449,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     let item = queue.item(at: index)
                     return (item.status == .ready || item.status == .editing) && item.lookupPreparationPending
                 })
+        case #selector(openSelectedItemSettings(_:)):
+            guard let row = table?.selectedRow, row >= 0, row < queue.count else { return false }
+            return queue.item(at: row).status == .ready
         case #selector(start(_:)):
             return queue.status == .working || (queue.readyCount > 0 && !(0..<queue.count).contains { index in
                 let item = queue.item(at: index)
@@ -480,6 +528,1307 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         guard !changedRows.isEmpty else { return }
         updateUI(indexes: changedRows)
         try? queue.saveToDisk()
+    }
+
+    @MainActor
+    internal func editSettings(item: QueueItem) {
+        editSettings(item: item, focusedSection: .output)
+    }
+
+    private func editSettings(item: QueueItem, focusedSection: QueueItemSettingsSection) {
+        guard item.status == .ready
+                || (item.status == .editing && chapterEditorItem === item)
+                || (item.status == .editing && metadataEditorItem === item) else { return }
+
+        struct ActionOption {
+            let title: String
+            let rank: Int
+            let matches: (QueueActionProtocol) -> Bool
+            let make: () -> QueueActionProtocol
+            let available: Bool
+        }
+
+        let options: [ActionOption] = [
+            ActionOption(title: "Clear existing metadata", rank: 0,
+                         matches: { $0 is QueueClearExistingMetadataAction },
+                         make: { QueueClearExistingMetadataAction() }, available: true),
+            ActionOption(title: "Search online metadata", rank: 1,
+                         matches: { $0 is QueueMetadataAction },
+                         make: {
+                            QueueMetadataAction(
+                                movieLanguage: self.prefs.movieProviderLanguage,
+                                tvShowLanguage: self.prefs.tvShowProviderLanguage,
+                                movieProvider: self.prefs.movieProvider,
+                                tvShowProvider: self.prefs.tvShowProvider,
+                                preferredArtwork: self.prefs.providerArtwork,
+                                preferredArtworkSize: self.prefs.providerArtworkSize
+                            )
+                         }, available: true),
+            ActionOption(title: "Set output filename", rank: 2,
+                         matches: { $0 is QueueSetOutputFilenameAction },
+                         make: { QueueSetOutputFilenameAction() }, available: true),
+            ActionOption(title: "Fix audio fallbacks", rank: 6,
+                         matches: { $0 is QueueFixFallbacksAction },
+                         make: { QueueFixFallbacksAction() }, available: true),
+            ActionOption(title: "Clear track names", rank: 7,
+                         matches: { $0 is QueueClearTrackNameAction },
+                         make: { QueueClearTrackNameAction() }, available: true),
+            ActionOption(title: "Prettify audio track names", rank: 8,
+                         matches: { $0 is QueuePrettifyAudioTrackNameAction },
+                         make: { QueuePrettifyAudioTrackNameAction() }, available: true),
+            ActionOption(title: "Rename chapters", rank: 9,
+                         matches: { $0 is QueueRenameChaptersAction },
+                         make: { QueueRenameChaptersAction() }, available: true),
+            ActionOption(title: "Look up online chapter names", rank: 10,
+                         matches: { $0 is QueueOnlineChapterNamesAction },
+                         make: {
+                            QueueOnlineChapterNamesAction(
+                                databaseIdentifier: self.prefs.chapterDatabase,
+                                namesOnly: self.prefs.overrideChapterNames,
+                                onlyIfCountsMatch: self.prefs.chapterNamesOnlyIfMatch
+                            )
+                         }, available: true),
+            ActionOption(title: "Add default chapters", rank: 11,
+                         matches: { $0 is QueueDefaultChaptersAction },
+                         make: { QueueDefaultChaptersAction(intervalMinutes: self.prefs.defaultChapterInterval) },
+                         available: true),
+            ActionOption(title: "Rename unknown track languages", rank: 12,
+                         matches: { $0 is QueueSetLanguageAction },
+                         make: { QueueSetLanguageAction(language: self.prefs.fixTrackLanguageValue) },
+                         available: true),
+            ActionOption(title: "Apply color space", rank: 13,
+                         matches: { $0 is QueueColorSpaceAction },
+                         make: {
+                            QueueColorSpaceAction(tag: QueueColorSpaceActionTag(rawValue: UInt16(self.prefs.applyColorSpaceValue))!)
+                         }, available: prefs.applyColorSpace
+                            && QueueColorSpaceActionTag(rawValue: UInt16(prefs.applyColorSpaceValue)) != nil),
+            ActionOption(title: "Apply metadata set", rank: 14,
+                         matches: { $0 is QueueSetAction },
+                         make: { QueueSetAction(preset: self.prefs.metadataSet!) },
+                         available: prefs.metadataSet != nil),
+            ActionOption(title: "Optimize", rank: 15,
+                         matches: { $0 is QueueOptimizeAction },
+                         make: { QueueOptimizeAction() }, available: true),
+            ActionOption(title: "Send completed file to Apple TV", rank: 16,
+                         matches: { $0 is QueueSendToiTunesAction },
+                         make: { QueueSendToiTunesAction() }, available: true),
+            ActionOption(title: "Change audio language", rank: 17,
+                         matches: { $0 is QueueChangeAudioLanguageAction },
+                         make: { QueueChangeAudioLanguageAction(language: self.prefs.changeAudioLanguageValue) },
+                         available: true),
+            ActionOption(title: "Change subtitle language", rank: 18,
+                         matches: { $0 is QueueChangeSubtitleLanguageAction },
+                         make: { QueueChangeSubtitleLanguageAction(language: self.prefs.changeSubtitleLanguageValue) },
+                         available: true)
+        ].filter { option in
+            option.available || item.actions.contains(where: option.matches)
+        }.sorted { left, right in
+            let leftSection = actionSectionOrder(left.title)
+            let rightSection = actionSectionOrder(right.title)
+            return leftSection == rightSection ? left.rank < right.rank : leftSection < rightSection
+        }
+
+        func actionSectionOrder(_ title: String) -> Int {
+            switch title {
+            case "Clear existing metadata", "Search online metadata", "Apply metadata set":
+                return 0
+            case "Set output filename", "Optimize", "Send completed file to Apple TV":
+                return 1
+            case "Fix audio fallbacks", "Prettify audio track names", "Change audio language":
+                return 2
+            case "Clear track names", "Rename unknown track languages", "Apply color space":
+                return 3
+            case "Rename chapters", "Look up online chapter names", "Add default chapters":
+                return 4
+            case "Change subtitle language":
+                return 5
+            default:
+                return 6
+            }
+        }
+
+        func actionSectionTitle(_ order: Int) -> String {
+            switch order {
+            case 0: return NSLocalizedString("Metadata", comment: "Per-item action section")
+            case 1: return NSLocalizedString("Output", comment: "Per-item action section")
+            case 2: return NSLocalizedString("Audio", comment: "Per-item action section")
+            case 3: return NSLocalizedString("Track and video", comment: "Per-item action section")
+            case 4: return NSLocalizedString("Chapters", comment: "Per-item action section")
+            case 5: return NSLocalizedString("Subtitles", comment: "Per-item action section")
+            default: return NSLocalizedString("Other actions", comment: "Per-item action section")
+            }
+        }
+
+        let originalActions = item.actions
+        let existingFilenameAction = originalActions.compactMap { $0 as? QueueSetOutputFilenameAction }.first
+        rowFilenameTokens = (
+            movie: existingFilenameAction?.movieFormatTokens ?? MetadataPrefs.movieFormatTokens,
+            tvShow: existingFilenameAction?.tvShowFormatTokens ?? MetadataPrefs.tvShowFormatTokens
+        )
+        rowFilenameTokensAtOpen = rowFilenameTokens
+        rowFilenameFormatResetToDefaults = false
+        let subtitlePolicy = item.subtitleSavePolicy ?? QueueSubtitleSettings.load().savePolicy
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.setContentCompressionResistancePriority(.required, for: .vertical)
+
+        let outputPathRow = NSStackView()
+        outputPathRow.orientation = .horizontal
+        outputPathRow.alignment = .centerY
+        outputPathRow.spacing = 8
+        let outputPathLabel = NSTextField(labelWithString: NSLocalizedString("Output path", comment: "Per-item output path"))
+        outputPathLabel.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        let outputPathField = NSTextField(string: item.destURL.path)
+        outputPathField.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        outputPathField.lineBreakMode = .byTruncatingMiddle
+        rowOutputPathDefaultURL = destination(for: item.fileURL)
+        let chooseOutputFolderButton = NSButton(
+            title: NSLocalizedString("Choose…", comment: "Choose a per-item output folder"),
+            target: self,
+            action: #selector(chooseRowOutputFolder(_:))
+        )
+        chooseOutputFolderButton.bezelStyle = .rounded
+        chooseOutputFolderButton.controlSize = .small
+        let resetOutputPathButton = NSButton(
+            title: NSLocalizedString("Use app default", comment: "Reset per-item output location"),
+            target: self,
+            action: #selector(resetRowOutputPath(_:))
+        )
+        resetOutputPathButton.bezelStyle = .rounded
+        resetOutputPathButton.controlSize = .small
+        outputPathRow.addArrangedSubview(outputPathLabel)
+        outputPathRow.addArrangedSubview(outputPathField)
+        outputPathRow.addArrangedSubview(chooseOutputFolderButton)
+        outputPathRow.addArrangedSubview(resetOutputPathButton)
+        stack.addArrangedSubview(outputPathRow)
+        let originalOutputExtension = item.destURL.pathExtension.lowercased()
+        let outputFormatRow = NSStackView()
+        outputFormatRow.orientation = .horizontal
+        outputFormatRow.alignment = .centerY
+        outputFormatRow.spacing = 8
+        let outputFormatLabel = NSTextField(labelWithString: NSLocalizedString("Output format", comment: "Per-item output format"))
+        outputFormatLabel.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        let outputFormatPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        outputFormatPopup.addItems(withTitles: ["mp4", "m4v"])
+        outputFormatPopup.selectItem(withTitle: originalOutputExtension == "m4v" ? "m4v" : "mp4")
+        rowOutputFormatPopup = outputFormatPopup
+        outputFormatRow.addArrangedSubview(outputFormatLabel)
+        outputFormatRow.addArrangedSubview(outputFormatPopup)
+        stack.addArrangedSubview(outputFormatRow)
+        let outputPathSourceLabel = NSTextField(labelWithString: NSLocalizedString(
+            item.hasOutputPathOverride ? "Item override" : "App default",
+            comment: "Per-item preference source indicator"
+        ))
+        outputPathSourceLabel.textColor = .secondaryLabelColor
+        outputPathSourceLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        stack.addArrangedSubview(outputPathSourceLabel)
+
+        var checkboxes: [NSButton] = []
+        var currentActionSection: Int?
+        for option in options {
+            let sectionOrder = actionSectionOrder(option.title)
+            if sectionOrder != currentActionSection {
+                let title = NSTextField(labelWithString: actionSectionTitle(sectionOrder))
+                title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+                stack.addArrangedSubview(title)
+                currentActionSection = sectionOrder
+            }
+            let checkbox = NSButton(checkboxWithTitle: NSLocalizedString(option.title, comment: "Per-item queue action"),
+                                    target: nil,
+                                    action: nil)
+            checkbox.state = originalActions.contains(where: option.matches) ? .on : .off
+            checkbox.isEnabled = option.available || originalActions.contains(where: option.matches)
+            if option.title == "Set output filename" {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = 8
+                let status = NSTextField(labelWithString: NSLocalizedString(
+                    (item.hasOutputFilenameActionOverride || existingFilenameAction?.hasFormatTokenOverride == true)
+                        ? "Item override" : "App default",
+                    comment: "Per-item preference source indicator"
+                ))
+                status.textColor = .secondaryLabelColor
+                status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+                let editFormatButton = NSButton(
+                    title: NSLocalizedString("Edit filename format…", comment: "Per-item output filename setting"),
+                    target: self,
+                    action: #selector(editRowOutputFilenameFormat(_:))
+                )
+                editFormatButton.bezelStyle = .rounded
+                editFormatButton.controlSize = .small
+                row.addArrangedSubview(checkbox)
+                let resetFormatButton = NSButton(
+                    title: NSLocalizedString("Use app default", comment: "Reset per-item output filename format"),
+                    target: self,
+                    action: #selector(resetRowOutputFilenameFormat(_:))
+                )
+                resetFormatButton.bezelStyle = .rounded
+                resetFormatButton.controlSize = .small
+                row.addArrangedSubview(editFormatButton)
+                row.addArrangedSubview(resetFormatButton)
+                row.addArrangedSubview(status)
+                stack.addArrangedSubview(row)
+            } else {
+                stack.addArrangedSubview(checkbox)
+            }
+            checkboxes.append(checkbox)
+        }
+
+        let trackOrganizationTitle = NSTextField(labelWithString: NSLocalizedString("Track organization", comment: "Per-item settings section"))
+        trackOrganizationTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(trackOrganizationTitle)
+        let existingOrganization = originalActions.compactMap { $0 as? QueueOrganizeGroupsAction }.first
+        let organizeAlternateGroupsCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Organize alternate track groups", comment: "Per-item track organization setting"),
+            target: nil,
+            action: nil
+        )
+        organizeAlternateGroupsCheckbox.state = (existingOrganization?.organizeAlternateGroups ?? Prefs.organizeAlternateGroups) ? .on : .off
+        stack.addArrangedSubview(organizeAlternateGroupsCheckbox)
+        let inferMediaCharacteristicsCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Infer track languages and media characteristics", comment: "Per-item track organization setting"),
+            target: nil,
+            action: nil
+        )
+        inferMediaCharacteristicsCheckbox.state = (existingOrganization?.inferMediaCharacteristics ?? Prefs.inferMediaCharacteristics) ? .on : .off
+        stack.addArrangedSubview(inferMediaCharacteristicsCheckbox)
+
+        let metadataPreferences = item.metadataPreferencesSnapshot ?? .current
+        rowMetadataMaps = (
+            movie: copyMetadataMap(metadataPreferences.movieResultMap),
+            tvShow: copyMetadataMap(metadataPreferences.tvShowResultMap)
+        )
+        rowMetadataOverrideControls = []
+        let metadataHandlingTitle = NSTextField(labelWithString: NSLocalizedString("Metadata handling", comment: "Per-item settings section"))
+        metadataHandlingTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(metadataHandlingTitle)
+        let customizeMetadataCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Customize metadata for this item", comment: "Per-item preference override"),
+            target: self,
+            action: #selector(rowPreferenceScopeChanged(_:))
+        )
+        customizeMetadataCheckbox.state = item.hasMetadataPreferencesOverride ? .on : .off
+        stack.addArrangedSubview(customizeMetadataCheckbox)
+        rowMetadataDefaultsCheckbox = customizeMetadataCheckbox
+        func metadataCheckbox(_ title: String, isOn: Bool) -> NSButton {
+            let checkbox = NSButton(checkboxWithTitle: NSLocalizedString(title, comment: "Per-item metadata setting"),
+                                    target: nil,
+                                    action: nil)
+            checkbox.state = isOn ? .on : .off
+            stack.addArrangedSubview(checkbox)
+            rowMetadataOverrideControls.append(checkbox)
+            return checkbox
+        }
+        let keepEmptyAnnotationsCheckbox = metadataCheckbox(
+            "Keep empty metadata fields",
+            isOn: metadataPreferences.keepEmptyAnnotations
+        )
+        let overwriteAnnotationsCheckbox = metadataCheckbox(
+            "Overwrite existing annotations",
+            isOn: metadataPreferences.overwriteExistingAnnotations
+        )
+        let addOriginalHashCheckbox = metadataCheckbox(
+            "Add original file hash",
+            isOn: metadataPreferences.addOriginalHash
+        )
+        let addOriginalFilenameCheckbox = metadataCheckbox(
+            "Add original filename",
+            isOn: metadataPreferences.addOriginalFilename
+        )
+        let editMetadataMappingsButton = NSButton(
+            title: NSLocalizedString("Edit metadata field mappings…", comment: "Per-item metadata settings"),
+            target: self,
+            action: #selector(editRowMetadataMappings(_:))
+        )
+        editMetadataMappingsButton.bezelStyle = .rounded
+        editMetadataMappingsButton.controlSize = .small
+        stack.addArrangedSubview(editMetadataMappingsButton)
+        rowMetadataOverrideControls.append(editMetadataMappingsButton)
+
+        let videoSettingsTitle = NSTextField(labelWithString: NSLocalizedString("Video", comment: "Per-item settings section"))
+        videoSettingsTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(videoSettingsTitle)
+        func addPreferenceStatusCheckbox(_ title: String, isOn: Bool, isOverridden: Bool, resetTag: Int) -> NSButton {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+            let checkbox = NSButton(
+                checkboxWithTitle: NSLocalizedString(title, comment: "Per-item video setting"),
+                target: nil,
+                action: nil
+            )
+            checkbox.state = isOn ? .on : .off
+            let status = NSTextField(labelWithString: NSLocalizedString(
+                isOverridden ? "Item override" : "App default",
+                comment: "Per-item preference source indicator"
+            ))
+            status.textColor = .secondaryLabelColor
+            status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            let resetButton = NSButton(
+                title: NSLocalizedString("Use app default", comment: "Reset per-item video preference"),
+                target: self,
+                action: #selector(resetRowVideoPreference(_:))
+            )
+            resetButton.tag = resetTag
+            resetButton.bezelStyle = .rounded
+            resetButton.controlSize = .small
+            row.addArrangedSubview(checkbox)
+            row.addArrangedSubview(status)
+            row.addArrangedSubview(resetButton)
+            stack.addArrangedSubview(row)
+            return checkbox
+        }
+        let videoCompatibilityCheckbox = addPreferenceStatusCheckbox(
+            "Force HEVC video to use hvc1",
+            isOn: item.forceHvc1ForQueue,
+            isOverridden: item.hasForceHvc1Override,
+            resetTag: 0
+        )
+        rowVideoCompatibilityCheckbox = videoCompatibilityCheckbox
+        let set4KMetadataCheckbox = addPreferenceStatusCheckbox(
+            "Add 4K HD metadata",
+            isOn: item.set4KHDVideoMetadataForQueue,
+            isOverridden: item.has4KHDVideoMetadataOverride,
+            resetTag: 1
+        )
+        row4KMetadataCheckbox = set4KMetadataCheckbox
+
+        let subtitleSettingsTitle = NSTextField(labelWithString: NSLocalizedString("Subtitle conversion", comment: "Per-item settings section"))
+        subtitleSettingsTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(subtitleSettingsTitle)
+        let customizeSubtitlesCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Customize subtitles for this item", comment: "Per-item preference override"),
+            target: self,
+            action: #selector(rowPreferenceScopeChanged(_:))
+        )
+        customizeSubtitlesCheckbox.state = item.hasSubtitlePreferencesOverride ? .on : .off
+        stack.addArrangedSubview(customizeSubtitlesCheckbox)
+        rowSubtitleDefaultsCheckbox = customizeSubtitlesCheckbox
+        rowForceHvc1ResetToDefault = false
+        row4KMetadataResetToDefault = false
+        rowSubtitleOverrideControls = []
+        let convertBitmapSubtitlesCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Convert VobSub subtitles to text", comment: "Per-item subtitle conversion setting"),
+            target: nil,
+            action: nil
+        )
+        convertBitmapSubtitlesCheckbox.state = subtitlePolicy.useVobSub ? .on : .off
+        stack.addArrangedSubview(convertBitmapSubtitlesCheckbox)
+        rowSubtitleOverrideControls.append(convertBitmapSubtitlesCheckbox)
+        let keepVobSubCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Keep original VobSub subtitles", comment: "Per-item subtitle retention setting"),
+            target: nil,
+            action: nil
+        )
+        keepVobSubCheckbox.state = subtitlePolicy.keepVobSub ? .on : .off
+        stack.addArrangedSubview(keepVobSubCheckbox)
+        rowSubtitleOverrideControls.append(keepVobSubCheckbox)
+        let removeAllVobSubCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Remove all original VobSub subtitles", comment: "Per-item subtitle retention setting"),
+            target: nil,
+            action: nil
+        )
+        removeAllVobSubCheckbox.state = subtitlePolicy.removeAllVobSub ? .on : .off
+        stack.addArrangedSubview(removeAllVobSubCheckbox)
+        rowSubtitleOverrideControls.append(removeAllVobSubCheckbox)
+
+        let audioPreferences = item.audioPreferencesSnapshot ?? .current
+        rowAudioOverrideControls = []
+        let audioConversionTitle = NSTextField(labelWithString: NSLocalizedString("Audio conversion", comment: "Per-item settings section"))
+        audioConversionTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(audioConversionTitle)
+        let customizeAudioCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Customize audio for this item", comment: "Per-item preference override"),
+            target: self,
+            action: #selector(rowPreferenceScopeChanged(_:))
+        )
+        customizeAudioCheckbox.state = item.hasAudioPreferencesOverride ? .on : .off
+        stack.addArrangedSubview(customizeAudioCheckbox)
+        rowAudioDefaultsCheckbox = customizeAudioCheckbox
+        let convertAC3Checkbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Convert AC-3 to AAC", comment: "Per-item audio setting"),
+            target: nil,
+            action: nil
+        )
+        convertAC3Checkbox.state = audioPreferences.convertAC3 ? .on : .off
+        stack.addArrangedSubview(convertAC3Checkbox)
+        rowAudioOverrideControls.append(convertAC3Checkbox)
+        let keepAC3Checkbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Keep the original AC-3 track", comment: "Per-item audio setting"),
+            target: nil,
+            action: nil
+        )
+        keepAC3Checkbox.state = audioPreferences.keepAC3 ? .on : .off
+        stack.addArrangedSubview(keepAC3Checkbox)
+        rowAudioOverrideControls.append(keepAC3Checkbox)
+        let convertDTSCheckbox = NSButton(
+            checkboxWithTitle: NSLocalizedString("Convert DTS audio", comment: "Per-item audio setting"),
+            target: nil,
+            action: nil
+        )
+        convertDTSCheckbox.state = audioPreferences.convertDts ? .on : .off
+        stack.addArrangedSubview(convertDTSCheckbox)
+        rowAudioOverrideControls.append(convertDTSCheckbox)
+
+        func addAudioChoiceRow(_ title: String, choices: [(String, Int)], selectedValue: Int) -> NSPopUpButton {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+            let label = NSTextField(labelWithString: NSLocalizedString(title, comment: "Per-item audio setting"))
+            label.widthAnchor.constraint(equalToConstant: 190).isActive = true
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            for (choiceTitle, tag) in choices {
+                popup.addItem(withTitle: NSLocalizedString(choiceTitle, comment: "Per-item audio setting option"))
+                popup.lastItem?.tag = tag
+            }
+            popup.selectItem(withTag: selectedValue)
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(popup)
+            stack.addArrangedSubview(row)
+            rowAudioOverrideControls.append(popup)
+            return popup
+        }
+
+        let dtsOptionsPopup = addAudioChoiceRow("When converting DTS:",
+            choices: [("Discard the DTS", 0), ("Convert it to AC-3", 1), ("Keep the DTS", 2)],
+            selectedValue: Int(audioPreferences.dtsOptions))
+        let mixdownPopup = addAudioChoiceRow("Downmix audio to:",
+            choices: [("Dolby Pro Logic II", 1), ("Dolby Pro Logic", 2), ("Stereo", 3), ("Mono", 4), ("Multi-Channel", 5)],
+            selectedValue: Int(audioPreferences.mixdown))
+        let bitratePopup = addAudioChoiceRow("Bitrate per channel:",
+            choices: [("64 kbps", 64), ("80 kbps", 80), ("96 kbps", 96), ("112 kbps", 112),
+                      ("128 kbps", 128), ("144 kbps", 144), ("160 kbps", 160), ("192 kbps", 192),
+                      ("224 kbps", 224), ("256 kbps", 256), ("288 kbps", 288), ("320 kbps", 320)],
+            selectedValue: Int(audioPreferences.bitrate))
+        let drcPopup = addAudioChoiceRow("Dynamic range compression:",
+            choices: [("Off", 0), ("1", 1), ("2", 2), ("3", 3), ("4", 4)],
+            selectedValue: Int(audioPreferences.drc))
+
+        rowResettableValueFields = [:]
+        func rowDefaultButton(tag: Int) -> NSButton {
+            let button = NSButton(
+                title: NSLocalizedString("Use app default", comment: "Reset per-item queue setting"),
+                target: self,
+                action: #selector(resetRowChapterPreference(_:))
+            )
+            button.tag = tag
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            return button
+        }
+        func addValueRow(_ title: String, value: String, appDefaultValue: String) -> NSTextField {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+            let label = NSTextField(labelWithString: NSLocalizedString(title, comment: "Per-item action value"))
+            label.widthAnchor.constraint(equalToConstant: 160).isActive = true
+            let field = NSTextField(string: value)
+            field.widthAnchor.constraint(equalToConstant: 110).isActive = true
+            field.delegate = self
+            let resetButton = NSButton(
+                title: NSLocalizedString("Use app default", comment: "Reset per-item queue action value"),
+                target: self,
+                action: #selector(resetRowValueField(_:))
+            )
+            resetButton.tag = rowResettableValueFields.count
+            resetButton.bezelStyle = .rounded
+            resetButton.controlSize = .small
+            let status = NSTextField(labelWithString: "")
+            status.textColor = .secondaryLabelColor
+            status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            rowResettableValueFields[resetButton.tag] = (field, appDefaultValue, status)
+            updateRowResettableValueStatus(resetButton.tag)
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(field)
+            row.addArrangedSubview(resetButton)
+            row.addArrangedSubview(status)
+            stack.addArrangedSubview(row)
+            return field
+        }
+
+        let existingMetadataAction = originalActions.compactMap { $0 as? QueueMetadataAction }.first
+        let isTVShow = item.format == .tv
+        let movieProviderField: NSTextField?
+        let movieLanguageField: NSTextField?
+        let tvProviderField: NSTextField?
+        let tvLanguageField: NSTextField?
+        if isTVShow {
+            movieProviderField = nil
+            movieLanguageField = nil
+            tvProviderField = addValueRow(
+                "TV metadata provider",
+                value: existingMetadataAction?.tvShowProvider ?? prefs.tvShowProvider,
+                appDefaultValue: prefs.tvShowProvider
+            )
+            tvLanguageField = addValueRow(
+                "TV metadata language",
+                value: existingMetadataAction?.tvShowLanguage ?? prefs.tvShowProviderLanguage,
+                appDefaultValue: prefs.tvShowProviderLanguage
+            )
+        } else {
+            movieProviderField = addValueRow(
+                "Movie metadata provider",
+                value: existingMetadataAction?.movieProvider ?? prefs.movieProvider,
+                appDefaultValue: prefs.movieProvider
+            )
+            movieLanguageField = addValueRow(
+                "Movie metadata language",
+                value: existingMetadataAction?.movieLanguage ?? prefs.movieProviderLanguage,
+                appDefaultValue: prefs.movieProviderLanguage
+            )
+            tvProviderField = nil
+            tvLanguageField = nil
+        }
+
+        let existingChapterAction = originalActions.compactMap { $0 as? QueueOnlineChapterNamesAction }.first
+        let chapterDatabaseField = addValueRow(
+            "Online chapter database",
+            value: existingChapterAction?.databaseIdentifier ?? prefs.chapterDatabase,
+            appDefaultValue: prefs.chapterDatabase
+        )
+        func addChapterPreferenceRow(_ title: String, value: Bool, appDefault: Bool, tag: Int) -> NSButton {
+            let checkbox = NSButton(
+                checkboxWithTitle: NSLocalizedString(title, comment: "Per-item online chapter setting"),
+                target: self,
+                action: #selector(rowChapterPreferenceChanged(_:))
+            )
+            checkbox.tag = tag
+            checkbox.state = value ? .on : .off
+            let status = NSTextField(labelWithString: "")
+            status.textColor = .secondaryLabelColor
+            status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            let row = NSStackView(views: [
+                checkbox,
+                status,
+                rowDefaultButton(tag: tag)
+            ])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+            stack.addArrangedSubview(row)
+            rowChapterPreferenceControls[tag] = (checkbox, appDefault, status)
+            updateRowChapterPreferenceStatus(tag)
+            return checkbox
+        }
+        rowChapterPreferenceControls = [:]
+        let namesOnlyCheckbox = addChapterPreferenceRow(
+            "Update names only",
+            value: existingChapterAction?.namesOnly ?? prefs.overrideChapterNames,
+            appDefault: prefs.overrideChapterNames,
+            tag: 0
+        )
+        rowChapterNamesOnlyCheckbox = namesOnlyCheckbox
+        let matchingCountsCheckbox = addChapterPreferenceRow(
+            "Require matching chapter counts",
+            value: existingChapterAction?.onlyIfCountsMatch ?? prefs.chapterNamesOnlyIfMatch,
+            appDefault: prefs.chapterNamesOnlyIfMatch,
+            tag: 1
+        )
+        rowChapterMatchingCountsCheckbox = matchingCountsCheckbox
+
+        let chapterIntervalField = addValueRow(
+            "Default chapter interval (minutes)",
+            value: "\(originalActions.compactMap { ($0 as? QueueDefaultChaptersAction)?.intervalMinutes }.first ?? prefs.defaultChapterInterval)",
+            appDefaultValue: "\(prefs.defaultChapterInterval)"
+        )
+        let unknownLanguageField = addValueRow(
+            "Language for unknown tracks",
+            value: originalActions.compactMap { ($0 as? QueueSetLanguageAction)?.language }.first ?? prefs.fixTrackLanguageValue,
+            appDefaultValue: prefs.fixTrackLanguageValue
+        )
+        let audioLanguageField = addValueRow(
+            "Preferred audio language",
+            value: originalActions.compactMap { ($0 as? QueueChangeAudioLanguageAction)?.language }.first ?? prefs.changeAudioLanguageValue,
+            appDefaultValue: prefs.changeAudioLanguageValue
+        )
+        let subtitleLanguageField = addValueRow(
+            "Preferred subtitle language",
+            value: originalActions.compactMap { ($0 as? QueueChangeSubtitleLanguageAction)?.language }.first ?? prefs.changeSubtitleLanguageValue,
+            appDefaultValue: prefs.changeSubtitleLanguageValue
+        )
+
+        rowPreferenceScopeChanged(customizeMetadataCheckbox)
+        rowPreferenceScopeChanged(customizeAudioCheckbox)
+        rowPreferenceScopeChanged(customizeSubtitlesCheckbox)
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = stack
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: scrollView.contentView.centerXAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor, constant: 8),
+            stack.widthAnchor.constraint(equalToConstant: 640)
+        ])
+
+        let selectedSectionIndex: Int
+        switch focusedSection {
+        case .output: selectedSectionIndex = 0
+        case .video: selectedSectionIndex = 1
+        case .audio: selectedSectionIndex = 2
+        case .metadata: selectedSectionIndex = 3
+        case .subtitles: selectedSectionIndex = 4
+        case .chapters: selectedSectionIndex = 5
+        }
+        func labels(in view: NSView) -> [String] {
+            let ownLabel = (view as? NSTextField).map { [$0.stringValue] } ?? []
+            return ownLabel + view.subviews.flatMap(labels(in:))
+        }
+        let localizedSectionHeaders: [String: Int] = [
+            actionSectionTitle(0): 3,
+            actionSectionTitle(1): 0,
+            actionSectionTitle(2): 2,
+            actionSectionTitle(3): 1,
+            actionSectionTitle(4): 5,
+            actionSectionTitle(5): 4,
+            NSLocalizedString("Track organization", comment: "Per-item settings section"): 1,
+            NSLocalizedString("Metadata handling", comment: "Per-item settings section"): 3,
+            NSLocalizedString("Video", comment: "Per-item settings section"): 1,
+            NSLocalizedString("Subtitle conversion", comment: "Per-item settings section"): 4,
+            NSLocalizedString("Audio conversion", comment: "Per-item settings section"): 2
+        ]
+        func category(for view: NSView, fallback: Int) -> Int {
+            let viewLabels = labels(in: view)
+            if view === outputPathRow || view === outputFormatRow || view === outputPathSourceLabel {
+                return 0
+            }
+            if let heading = view as? NSTextField,
+               let section = localizedSectionHeaders[heading.stringValue] {
+                return section
+            }
+            let combined = viewLabels.joined(separator: " ").lowercased()
+            if combined.contains("metadata") || combined.contains("artwork") { return 3 }
+            if combined.contains("subtitle") || combined.contains("vobsub") { return 4 }
+            if combined.contains("chapter") { return 5 }
+            if combined.contains("audio") || combined.contains("dts") || combined.contains("ac-3")
+                || combined.contains("bitrate") || combined.contains("mixdown")
+                || combined.contains("dynamic range") { return 2 }
+            if combined.contains("video") || combined.contains("track organization")
+                || combined.contains("hvc1") || combined.contains("4k")
+                || combined.contains("language for unknown tracks")
+                || combined.contains("track names") || combined.contains("color space") { return 1 }
+            return fallback
+        }
+        var rowSettingsSections: [Int: [NSView]] = [:]
+        var currentCategory = 0
+        for arrangedView in stack.arrangedSubviews {
+            if let heading = arrangedView as? NSTextField,
+               let section = localizedSectionHeaders[heading.stringValue] {
+                currentCategory = section
+            } else {
+                currentCategory = category(for: arrangedView, fallback: currentCategory)
+            }
+            rowSettingsSections[currentCategory, default: []].append(arrangedView)
+        }
+        for (section, sectionViews) in rowSettingsSections {
+            sectionViews.forEach { $0.isHidden = section != selectedSectionIndex }
+        }
+
+        let sectionTitle: String
+        switch focusedSection {
+        case .output: sectionTitle = NSLocalizedString("Output Settings", comment: "Per-item settings window title")
+        case .video: sectionTitle = NSLocalizedString("Video Settings", comment: "Per-item settings window title")
+        case .audio: sectionTitle = NSLocalizedString("Audio Settings", comment: "Per-item settings window title")
+        case .metadata: sectionTitle = NSLocalizedString("Metadata Settings", comment: "Per-item settings window title")
+        case .subtitles: sectionTitle = NSLocalizedString("Subtitle Settings", comment: "Per-item settings window title")
+        case .chapters: sectionTitle = NSLocalizedString("Chapter Settings", comment: "Per-item settings window title")
+        }
+
+        let visibleScreenHeight = NSScreen.main?.visibleFrame.height ?? 900
+        let preferredWindowHeight = max(240, stack.fittingSize.height + 150)
+        let settingsWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: min(preferredWindowHeight, visibleScreenHeight - 60)),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        settingsWindow.title = sectionTitle
+        settingsWindow.delegate = self
+        settingsWindow.isReleasedWhenClosed = false
+        rowSettingsWindow = settingsWindow
+
+        let contentView = NSView()
+        let displayName = item.mediaName.isEmpty ? item.fileURL.lastPathComponent : item.mediaName
+        let conversionHeader = NSTextField(
+            labelWithString: String.localizedStringWithFormat(
+                NSLocalizedString("Conversion settings for %@", comment: "Per-item conversion settings heading"),
+                displayName
+            )
+        )
+        conversionHeader.font = .boldSystemFont(ofSize: 14)
+        conversionHeader.lineBreakMode = .byTruncatingMiddle
+        conversionHeader.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(conversionHeader)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(scrollView)
+
+        let buttonRow = NSStackView()
+        buttonRow.orientation = .horizontal
+        buttonRow.alignment = .centerY
+        buttonRow.spacing = 8
+        buttonRow.translatesAutoresizingMaskIntoConstraints = false
+        let cancelButton = NSButton(
+            title: NSLocalizedString("Cancel", comment: ""),
+            target: self,
+            action: #selector(finishRowSettingsModal(_:))
+        )
+        cancelButton.tag = 0
+        cancelButton.bezelStyle = .rounded
+        cancelButton.keyEquivalent = "\u{1b}"
+        let saveButton = NSButton(
+            title: NSLocalizedString("Save", comment: ""),
+            target: self,
+            action: #selector(finishRowSettingsModal(_:))
+        )
+        saveButton.tag = 1
+        saveButton.bezelStyle = .rounded
+        saveButton.keyEquivalent = "\r"
+        buttonRow.addArrangedSubview(cancelButton)
+        buttonRow.addArrangedSubview(saveButton)
+        contentView.addSubview(buttonRow)
+        settingsWindow.contentView = contentView
+
+        NSLayoutConstraint.activate([
+            conversionHeader.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
+            conversionHeader.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
+            conversionHeader.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
+            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            scrollView.topAnchor.constraint(equalTo: conversionHeader.bottomAnchor, constant: 14),
+            scrollView.bottomAnchor.constraint(equalTo: buttonRow.topAnchor, constant: -12),
+            stack.widthAnchor.constraint(equalToConstant: 640),
+            stack.centerXAnchor.constraint(equalTo: scrollView.contentView.centerXAnchor),
+            buttonRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
+            buttonRow.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16)
+        ])
+        rowOutputPathField = outputPathField
+        settingsWindow.center()
+        settingsWindow.makeKeyAndOrderFront(self)
+        NSApp.activate(ignoringOtherApps: true)
+        let modalResponse = NSApp.runModal(for: settingsWindow)
+        rowSettingsWindow = nil
+        settingsWindow.delegate = nil
+        settingsWindow.close()
+        rowOutputPathField = nil
+        rowResettableValueFields = [:]
+        rowOutputPathDefaultURL = nil
+        rowOutputFormatPopup = nil
+        rowAudioDefaultsCheckbox = nil
+        rowMetadataDefaultsCheckbox = nil
+        rowSubtitleDefaultsCheckbox = nil
+        rowVideoCompatibilityCheckbox = nil
+        row4KMetadataCheckbox = nil
+        rowChapterNamesOnlyCheckbox = nil
+        rowChapterMatchingCountsCheckbox = nil
+        rowChapterPreferenceControls = [:]
+        rowAudioOverrideControls = []
+        rowMetadataOverrideControls = []
+        rowSubtitleOverrideControls = []
+        guard modalResponse == .OK else {
+            rowFilenameTokens = nil
+            rowFilenameTokensAtOpen = nil
+            rowFilenameFormatResetToDefaults = false
+            rowMetadataMaps = nil
+            return
+        }
+
+        var selectedActions: [(rank: Int, action: QueueActionProtocol)] = []
+        for (index, option) in options.enumerated() where checkboxes[index].state == .on {
+            let existing = originalActions.first(where: option.matches)
+            let action: QueueActionProtocol
+            switch option.title {
+            case "Search online metadata":
+                let movieProvider = movieProviderField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? existingMetadataAction?.movieProvider ?? prefs.movieProvider
+                let movieLanguage = movieLanguageField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? existingMetadataAction?.movieLanguage ?? prefs.movieProviderLanguage
+                let tvProvider = tvProviderField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? existingMetadataAction?.tvShowProvider ?? prefs.tvShowProvider
+                let tvLanguage = tvLanguageField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? existingMetadataAction?.tvShowLanguage ?? prefs.tvShowProviderLanguage
+                let preferredArtwork = existingMetadataAction?.preferredArtwork.rawValue ?? prefs.providerArtwork
+                let preferredArtworkSize = existingMetadataAction?.preferredArtworkSize.rawValue ?? prefs.providerArtworkSize
+                if let existing = existing as? QueueMetadataAction,
+                   existing.movieProvider == movieProvider,
+                   existing.movieLanguage == movieLanguage,
+                   existing.tvShowProvider == tvProvider,
+                   existing.tvShowLanguage == tvLanguage {
+                    action = existing
+                } else {
+                    action = QueueMetadataAction(
+                        movieLanguage: movieLanguage.isEmpty ? prefs.movieProviderLanguage : movieLanguage,
+                        tvShowLanguage: tvLanguage.isEmpty ? prefs.tvShowProviderLanguage : tvLanguage,
+                        movieProvider: movieProvider.isEmpty ? prefs.movieProvider : movieProvider,
+                        tvShowProvider: tvProvider.isEmpty ? prefs.tvShowProvider : tvProvider,
+                        preferredArtwork: preferredArtwork,
+                        preferredArtworkSize: preferredArtworkSize
+                    )
+                }
+            case "Look up online chapter names":
+                let database = ChapterDatabase(rawValue: chapterDatabaseField.stringValue)
+                    ?? ChapterDatabase(rawValue: prefs.chapterDatabase)
+                    ?? .chaptersDBCom
+                let namesOnly = namesOnlyCheckbox.state == .on
+                let onlyIfCountsMatch = matchingCountsCheckbox.state == .on
+                if let existing = existing as? QueueOnlineChapterNamesAction,
+                   existing.databaseIdentifier == database.rawValue,
+                   existing.namesOnly == namesOnly,
+                   existing.onlyIfCountsMatch == onlyIfCountsMatch {
+                    action = existing
+                } else {
+                    action = QueueOnlineChapterNamesAction(
+                        databaseIdentifier: database.rawValue,
+                        namesOnly: namesOnly,
+                        onlyIfCountsMatch: onlyIfCountsMatch
+                    )
+                }
+            case "Add default chapters":
+                let interval = max(1, Int(chapterIntervalField.stringValue) ?? prefs.defaultChapterInterval)
+                if let existing = existing as? QueueDefaultChaptersAction, existing.intervalMinutes == interval {
+                    action = existing
+                } else {
+                    action = QueueDefaultChaptersAction(intervalMinutes: interval)
+                }
+            case "Rename unknown track languages":
+                let language = unknownLanguageField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let existing = existing as? QueueSetLanguageAction, existing.language == language {
+                    action = existing
+                } else {
+                    action = QueueSetLanguageAction(language: language.isEmpty ? prefs.fixTrackLanguageValue : language)
+                }
+            case "Change audio language":
+                let language = audioLanguageField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let existing = existing as? QueueChangeAudioLanguageAction, existing.language == language {
+                    action = existing
+                } else {
+                    action = QueueChangeAudioLanguageAction(language: language.isEmpty ? prefs.changeAudioLanguageValue : language)
+                }
+            case "Change subtitle language":
+                let language = subtitleLanguageField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let existing = existing as? QueueChangeSubtitleLanguageAction, existing.language == language {
+                    action = existing
+                } else {
+                    action = QueueChangeSubtitleLanguageAction(language: language.isEmpty ? prefs.changeSubtitleLanguageValue : language)
+                }
+            case "Set output filename":
+                let tokens = rowFilenameTokens ?? (MetadataPrefs.movieFormatTokens, MetadataPrefs.tvShowFormatTokens)
+                let initialTokens = rowFilenameTokensAtOpen ?? tokens
+                let tokensChangedForItem = !Self.filenameTokensMatch(
+                    movie: tokens.movie,
+                    tvShow: tokens.tvShow,
+                    otherMovie: initialTokens.movie,
+                    otherTVShow: initialTokens.tvShow
+                )
+                let hasFormatOverride = !rowFilenameFormatResetToDefaults
+                    && ((existing as? QueueSetOutputFilenameAction)?.hasFormatTokenOverride == true
+                        || tokensChangedForItem)
+                if let existing = existing as? QueueSetOutputFilenameAction,
+                   existing.matchesFormatTokens(movie: tokens.movie, tvShow: tokens.tvShow),
+                   existing.hasFormatTokenOverride == hasFormatOverride {
+                    action = existing
+                } else {
+                    action = QueueSetOutputFilenameAction(
+                        movieFormatTokens: tokens.movie,
+                        tvShowFormatTokens: tokens.tvShow,
+                        formatTokensOverridden: hasFormatOverride
+                    )
+                }
+            default:
+                action = existing ?? option.make()
+            }
+            selectedActions.append((option.rank, action))
+        }
+        rowFilenameTokens = nil
+        rowFilenameTokensAtOpen = nil
+        rowFilenameFormatResetToDefaults = false
+
+        let preservedActions = originalActions.enumerated().filter { _, action in
+            !options.contains(where: { $0.matches(action) })
+        }
+        var rankedActions = selectedActions
+        for (index, action) in preservedActions {
+            let rank: Int
+            if action is QueueMetadataAction { rank = 1 }
+            else if action is QueueSubtitlesAction { rank = 3 }
+            else if let organization = action as? QueueOrganizeGroupsAction {
+                rank = 4
+                let organizeGroups = organizeAlternateGroupsCheckbox.state == .on
+                let inferCharacteristics = inferMediaCharacteristicsCheckbox.state == .on
+                if organization.organizeAlternateGroups == organizeGroups
+                    && organization.inferMediaCharacteristics == inferCharacteristics {
+                    rankedActions.append((rank, organization))
+                } else {
+                    rankedActions.append((rank, QueueOrganizeGroupsAction(
+                        organizeAlternateGroups: organizeGroups,
+                        inferMediaCharacteristics: inferCharacteristics
+                    )))
+                }
+                continue
+            }
+            else if action is QueueOnlineChapterNamesAction { rank = 10 }
+            else { rank = 100 + index }
+            rankedActions.append((rank, action))
+        }
+        let updatedActions = rankedActions.sorted { $0.rank < $1.rank }.map(\.action)
+        let updatedAudioPreferences = QueueAudioPreferencesSnapshot(
+            mixdown: UInt(mixdownPopup.selectedItem?.tag ?? Int(audioPreferences.mixdown)),
+            bitrate: UInt32(bitratePopup.selectedItem?.tag ?? Int(audioPreferences.bitrate)),
+            drc: Float(drcPopup.selectedItem?.tag ?? Int(audioPreferences.drc)),
+            convertAC3: convertAC3Checkbox.state == .on,
+            keepAC3: keepAC3Checkbox.state == .on,
+            convertDts: convertDTSCheckbox.state == .on,
+            dtsOptions: UInt(dtsOptionsPopup.selectedItem?.tag ?? Int(audioPreferences.dtsOptions))
+        )
+        let customizeAudioForItem = customizeAudioCheckbox.state == .on
+        let audioSettingsChanged = item.hasAudioPreferencesOverride != customizeAudioForItem
+            || (customizeAudioForItem && item.audioPreferencesSnapshot != updatedAudioPreferences)
+        let forceHvc1Value = videoCompatibilityCheckbox.state == .on
+        let set4KMetadataValue = set4KMetadataCheckbox.state == .on
+        let shouldResetForceHvc1 = rowForceHvc1ResetToDefault && forceHvc1Value == Prefs.forceHvc1
+        let shouldReset4KMetadata = row4KMetadataResetToDefault && set4KMetadataValue == Prefs.set4KHDVideoMetadata
+        let videoSettingsChanged = item.forceHvc1ForQueue != forceHvc1Value
+            || (shouldResetForceHvc1 && item.hasForceHvc1Override)
+        let fourKMetadataSettingChanged = item.set4KHDVideoMetadataForQueue != set4KMetadataValue
+            || (shouldReset4KMetadata && item.has4KHDVideoMetadataOverride)
+        rowForceHvc1ResetToDefault = false
+        row4KMetadataResetToDefault = false
+        let customizeSubtitlesForItem = customizeSubtitlesCheckbox.state == .on
+        var updatedSubtitlePolicy = subtitlePolicy
+        updatedSubtitlePolicy.useVobSub = convertBitmapSubtitlesCheckbox.state == .on
+        updatedSubtitlePolicy.keepVobSub = keepVobSubCheckbox.state == .on
+        updatedSubtitlePolicy.removeAllVobSub = removeAllVobSubCheckbox.state == .on
+        if !customizeSubtitlesForItem {
+            updatedSubtitlePolicy = QueueSubtitleSettings.load().savePolicy
+        }
+        let subtitleSettingsChanged = item.hasSubtitlePreferencesOverride != customizeSubtitlesForItem
+            || updatedSubtitlePolicy != subtitlePolicy
+        let customizeMetadataForItem = customizeMetadataCheckbox.state == .on
+        let editedMaps = rowMetadataMaps ?? (
+            movie: metadataPreferences.movieResultMap,
+            tvShow: metadataPreferences.tvShowResultMap
+        )
+        let updatedMetadataPreferences = QueueMetadataPreferencesSnapshot(
+            movieResultMap: editedMaps.movie,
+            tvShowResultMap: editedMaps.tvShow,
+            keepEmptyAnnotations: keepEmptyAnnotationsCheckbox.state == .on,
+            overwriteExistingAnnotations: overwriteAnnotationsCheckbox.state == .on,
+            addOriginalHash: addOriginalHashCheckbox.state == .on,
+            addOriginalFilename: addOriginalFilenameCheckbox.state == .on
+        )
+        let metadataValuesChanged = !metadataMapsAreEqual(metadataPreferences.movieResultMap, editedMaps.movie)
+            || !metadataMapsAreEqual(metadataPreferences.tvShowResultMap, editedMaps.tvShow)
+            || metadataPreferences.keepEmptyAnnotations != updatedMetadataPreferences.keepEmptyAnnotations
+            || metadataPreferences.overwriteExistingAnnotations != updatedMetadataPreferences.overwriteExistingAnnotations
+            || metadataPreferences.addOriginalHash != updatedMetadataPreferences.addOriginalHash
+            || metadataPreferences.addOriginalFilename != updatedMetadataPreferences.addOriginalFilename
+        let metadataSettingsChanged = item.hasMetadataPreferencesOverride != customizeMetadataForItem
+            || (customizeMetadataForItem && metadataValuesChanged)
+        rowMetadataMaps = nil
+        let outputPath = (outputPathField.stringValue as NSString).expandingTildeInPath
+        var updatedOutputURL = outputPath.isEmpty ? item.destURL : URL(fileURLWithPath: outputPath).standardizedFileURL
+        let selectedOutputExtension = outputFormatPopup.titleOfSelectedItem?.lowercased() ?? originalOutputExtension
+        if selectedOutputExtension != originalOutputExtension {
+            updatedOutputURL.deletePathExtension()
+            updatedOutputURL.appendPathExtension(selectedOutputExtension)
+        }
+        let outputPathChanged = updatedOutputURL.standardizedFileURL != item.destURL.standardizedFileURL
+        let outputMatchesAppDefault = rowOutputPathDefaultURL?.standardizedFileURL == updatedOutputURL.standardizedFileURL
+        let outputPathOverrideValue = outputMatchesAppDefault
+            ? false
+            : (item.hasOutputPathOverride || outputPathChanged)
+        let outputPathOverrideChanged = item.hasOutputPathOverride != outputPathOverrideValue
+        guard updatedActions.count != originalActions.count
+                || zip(updatedActions, originalActions).contains(where: { $0.0 !== $0.1 })
+                || outputPathChanged
+                || outputPathOverrideChanged
+                || audioSettingsChanged
+                || videoSettingsChanged
+                || fourKMetadataSettingChanged
+                || subtitleSettingsChanged
+                || metadataSettingsChanged else { return }
+
+        if outputPathChanged {
+            item.destURL = updatedOutputURL
+            _ = item.retryAfterOutputSettingsChangeIfNeeded()
+        }
+        if outputPathOverrideChanged {
+            item.setOutputPathOverridden(outputPathOverrideValue)
+        }
+        if audioSettingsChanged {
+            item.setAudioPreferencesSnapshot(customizeAudioForItem ? updatedAudioPreferences : .current)
+            item.setAudioPreferencesOverridden(customizeAudioForItem)
+        }
+        if videoSettingsChanged {
+            if shouldResetForceHvc1 {
+                item.resetForceHvc1ToAppDefault()
+            } else {
+                item.setForceHvc1ForQueue(forceHvc1Value)
+            }
+        }
+        if fourKMetadataSettingChanged {
+            if shouldReset4KMetadata {
+                item.reset4KHDVideoMetadataToAppDefault()
+            } else {
+                item.set4KHDVideoMetadataForQueue(set4KMetadataValue)
+            }
+        }
+        if subtitleSettingsChanged {
+            item.configureSubtitleSavePolicy(updatedSubtitlePolicy)
+            item.setSubtitlePreferencesOverridden(customizeSubtitlesForItem)
+        }
+        if metadataSettingsChanged {
+            item.setMetadataPreferencesSnapshot(customizeMetadataForItem ? updatedMetadataPreferences : .current)
+            item.setMetadataPreferencesOverridden(customizeMetadataForItem)
+        }
+
+        if originalActions.contains(where: { $0 is QueueSetOutputFilenameAction })
+            != updatedActions.contains(where: { $0 is QueueSetOutputFilenameAction }) {
+            item.markOutputFilenameActionOverridden()
+        }
+        let previousMetadataAction = originalActions.compactMap { $0 as? QueueMetadataAction }.first
+        let updatedMetadataAction = updatedActions.compactMap { $0 as? QueueMetadataAction }.first
+        let metadataLookupConfigChanged: Bool = {
+            guard let previousMetadataAction, let updatedMetadataAction else {
+                return (previousMetadataAction != nil) != (updatedMetadataAction != nil)
+            }
+            return previousMetadataAction !== updatedMetadataAction
+        }()
+        item.replaceActions(updatedActions)
+
+        if metadataLookupConfigChanged {
+            refreshMetadataLookupAfterActionChange(for: item)
+        }
+
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        try? saveToDisk()
+    }
+
+    @objc private func rowPreferenceScopeChanged(_ sender: NSButton) {
+        let controls: [NSControl]
+        if sender === rowAudioDefaultsCheckbox {
+            controls = rowAudioOverrideControls
+        } else if sender === rowMetadataDefaultsCheckbox {
+            controls = rowMetadataOverrideControls
+        } else if sender === rowSubtitleDefaultsCheckbox {
+            controls = rowSubtitleOverrideControls
+        } else {
+            return
+        }
+        let isCustomized = sender.state == .on
+        controls.forEach { $0.isEnabled = isCustomized }
+    }
+
+    private static func filenameTokensMatch(
+        movie: [Token],
+        tvShow: [Token],
+        otherMovie: [Token],
+        otherTVShow: [Token]
+    ) -> Bool {
+        guard let movieData = try? JSONEncoder().encode(movie),
+              let otherMovieData = try? JSONEncoder().encode(otherMovie),
+              let tvShowData = try? JSONEncoder().encode(tvShow),
+              let otherTVShowData = try? JSONEncoder().encode(otherTVShow) else {
+            return false
+        }
+        return movieData == otherMovieData && tvShowData == otherTVShowData
+    }
+
+    private func copyMetadataMap(_ map: MetadataResultMap) -> MetadataResultMap {
+        let items = map.items.map { MetadataResultMapItem(key: $0.key, value: $0.value) }
+        return MetadataResultMap(items: items, type: map.type)
+    }
+
+    private func metadataMapsAreEqual(_ lhs: MetadataResultMap, _ rhs: MetadataResultMap) -> Bool {
+        guard let lhsData = try? JSONEncoder().encode(lhs),
+              let rhsData = try? JSONEncoder().encode(rhs) else {
+            return false
+        }
+        return lhsData == rhsData
+    }
+
+    @objc private func resetRowOutputFilenameFormat(_ sender: Any) {
+        rowFilenameTokens = (
+            movie: MetadataPrefs.movieFormatTokens,
+            tvShow: MetadataPrefs.tvShowFormatTokens
+        )
+        rowFilenameTokensAtOpen = rowFilenameTokens
+        rowFilenameFormatResetToDefaults = true
+    }
+
+    @objc private func editRowOutputFilenameFormat(_ sender: Any) {
+        guard let tokens = rowFilenameTokens else { return }
+        let editor = OutputPrefsViewController(
+            rowMovieTokens: tokens.movie,
+            rowTVShowTokens: tokens.tvShow
+        )
+        let alert = NSAlert()
+        alert.messageText = NSLocalizedString("Output filename format", comment: "Per-item output filename settings")
+        alert.informativeText = NSLocalizedString("These formats apply only to this queue item.", comment: "Per-item output filename settings")
+        alert.accessoryView = editor.view
+        NSLayoutConstraint.activate([
+            editor.view.widthAnchor.constraint(equalToConstant: 520),
+            editor.view.heightAnchor.constraint(equalToConstant: 350)
+        ])
+        alert.addButton(withTitle: NSLocalizedString("Save", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        if alert.runModal() == .alertFirstButtonReturn {
+            rowFilenameTokens = (movie: editor.editedMovieTokens, tvShow: editor.editedTVShowTokens)
+            rowFilenameFormatResetToDefaults = Self.filenameTokensMatch(
+                movie: editor.editedMovieTokens,
+                tvShow: editor.editedTVShowTokens,
+                otherMovie: MetadataPrefs.movieFormatTokens,
+                otherTVShow: MetadataPrefs.tvShowFormatTokens
+            )
+        }
+    }
+
+    @objc private func editRowMetadataMappings(_ sender: Any) {
+        guard let maps = rowMetadataMaps else { return }
+        let editor = MetadataPrefsViewController(
+            movieMap: copyMetadataMap(maps.movie),
+            tvShowMap: copyMetadataMap(maps.tvShow),
+            savesToPreferences: false
+        )
+        let alert = NSAlert()
+        alert.messageText = NSLocalizedString("Metadata field mappings", comment: "Per-item metadata settings")
+        alert.informativeText = NSLocalizedString("These mappings apply only to this queue item.", comment: "Per-item metadata settings")
+        alert.accessoryView = editor.view
+        NSLayoutConstraint.activate([
+            editor.view.widthAnchor.constraint(equalToConstant: 550),
+            editor.view.heightAnchor.constraint(equalToConstant: 330)
+        ])
+        alert.addButton(withTitle: NSLocalizedString("Save", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        if alert.runModal() == .alertFirstButtonReturn {
+            rowMetadataMaps = (
+                movie: copyMetadataMap(editor.movieMap),
+                tvShow: copyMetadataMap(editor.tvShowMap)
+            )
+        }
+    }
+
+    @objc private func finishRowSettingsModal(_ sender: NSButton) {
+        NSApp.stopModal(withCode: sender.tag == 1 ? .OK : .cancel)
+    }
+
+    @objc private func resetRowVideoPreference(_ sender: NSButton) {
+        switch sender.tag {
+        case 0:
+            rowVideoCompatibilityCheckbox?.state = Prefs.forceHvc1 ? .on : .off
+            rowForceHvc1ResetToDefault = true
+        case 1:
+            row4KMetadataCheckbox?.state = Prefs.set4KHDVideoMetadata ? .on : .off
+            row4KMetadataResetToDefault = true
+        default:
+            break
+        }
+    }
+
+    @objc private func rowChapterPreferenceChanged(_ sender: NSButton) {
+        updateRowChapterPreferenceStatus(sender.tag)
+    }
+
+    private func updateRowChapterPreferenceStatus(_ tag: Int) {
+        guard let entry = rowChapterPreferenceControls[tag] else { return }
+        let isDefault = (entry.checkbox.state == .on) == entry.appDefault
+        entry.status.stringValue = NSLocalizedString(
+            isDefault ? "App default" : "Item override",
+            comment: "Per-item chapter preference source indicator"
+        )
+    }
+
+    @objc private func resetRowChapterPreference(_ sender: NSButton) {
+        switch sender.tag {
+        case 0:
+            rowChapterNamesOnlyCheckbox?.state = prefs.overrideChapterNames ? .on : .off
+        case 1:
+            rowChapterMatchingCountsCheckbox?.state = prefs.chapterNamesOnlyIfMatch ? .on : .off
+        default:
+            break
+        }
+        updateRowChapterPreferenceStatus(sender.tag)
+    }
+
+    @objc private func resetRowValueField(_ sender: NSButton) {
+        guard let entry = rowResettableValueFields[sender.tag] else { return }
+        entry.field.stringValue = entry.appDefault
+        updateRowResettableValueStatus(sender.tag)
+    }
+
+    private func updateRowResettableValueStatus(_ tag: Int) {
+        guard let entry = rowResettableValueFields[tag] else { return }
+        let isDefault = entry.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == entry.appDefault
+        entry.status.stringValue = NSLocalizedString(
+            isDefault ? "App default" : "Item override",
+            comment: "Per-item action value source indicator"
+        )
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        for (tag, entry) in rowResettableValueFields where entry.field === field {
+            updateRowResettableValueStatus(tag)
+        }
+    }
+
+    @objc private func resetRowOutputPath(_ sender: Any) {
+        guard let outputPathField = rowOutputPathField,
+              let defaultURL = rowOutputPathDefaultURL else { return }
+        outputPathField.stringValue = defaultURL.path
+        rowOutputFormatPopup?.selectItem(withTitle: defaultURL.pathExtension.lowercased() == "m4v" ? "m4v" : "mp4")
+    }
+
+    @objc private func chooseRowOutputFolder(_ sender: Any) {
+        guard let outputPathField = rowOutputPathField else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = NSLocalizedString("Choose Folder", comment: "Choose a per-item output folder")
+        panel.directoryURL = URL(fileURLWithPath: outputPathField.stringValue).deletingLastPathComponent()
+        guard panel.runModal() == .OK, let folderURL = panel.url else { return }
+        let filename = URL(fileURLWithPath: outputPathField.stringValue).lastPathComponent
+        outputPathField.stringValue = folderURL.appendingPathComponent(filename).path
+    }
+
+    private func refreshMetadataLookupAfterActionChange(for item: QueueItem) {
+        let identity = ObjectIdentifier(item)
+        metadataLookupGenerations[identity] = UUID()
+
+        let subtitleSettings = QueueSubtitleSettings.load()
+            .applying(item.subtitleSavePolicy ?? QueueSubtitleSettings.load().savePolicy)
+        let needsMetadataForSubtitles = subtitleSettings.needsMetadataIdentifiers
+        guard item.actions.contains(where: { $0 is QueueMetadataAction }) || needsMetadataForSubtitles else {
+            item.metadataLookupFinished = true
+            item.clearRemoteMetadataValidation()
+            metadataLookupStatuses[identity] = .complete
+            scheduleSubtitleLookup(for: item)
+            return
+        }
+
+        let candidates = item.defaultMetadataLookupCandidates()
+
+        guard !candidates.isEmpty else {
+            item.metadataLookupFinished = true
+            item.clearRemoteMetadataValidation()
+            metadataLookupStatuses[identity] = .complete
+            scheduleSubtitleLookup(for: item)
+            return
+        }
+
+        item.metadataLookupFinished = false
+        metadataLookupStatuses[identity] = .searching
+        lookupMetadataCandidates(for: item, candidates: candidates, isManualLookup: false)
     }
 
     internal func edit(item: QueueItem) {
@@ -586,6 +1935,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let destURL = destination(for: url)
         let item = QueueItem(fileURL: url, destination: destURL)
+        item.configureSubtitleSavePolicyIfAbsent(QueueSubtitleSettings.load().savePolicy)
+        item.configureMetadataPreferencesSnapshotIfAbsent(.current)
+        item.configureAudioPreferencesSnapshotIfAbsent(.current)
         item.beginReadinessIndicatorCheck()
         item.setParsedMetadataResults(SublerRegexParser.parse(from: url))
         scheduleFilenameIdentification(for: item)
@@ -602,8 +1954,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         // The global subtitle source preferences govern this action, including
         // changes made after the item has already entered the queue.
         item.addAction(QueueSubtitlesAction())
-        // Track grouping and characteristic inference use the Video tab preferences.
-        item.addAction(QueueOrganizeGroupsAction())
+        // Capture track organization defaults on this row instead of reading them later.
+        item.addAction(QueueOrganizeGroupsAction(
+            organizeAlternateGroups: Prefs.organizeAlternateGroups,
+            inferMediaCharacteristics: Prefs.inferMediaCharacteristics
+        ))
         if prefs.fixFallbacks {
             item.addAction(QueueFixFallbacksAction())
         }
@@ -675,7 +2030,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             while !pendingFilenameIdentificationItems.isEmpty {
                 let itemsToIdentify = pendingFilenameIdentificationItems
                 let subtitlePolicy = QueueSubtitleSettings.load().savePolicy
-                for item in itemsToIdentify { item.configureSubtitleSavePolicy(subtitlePolicy) }
+                for item in itemsToIdentify { item.configureSubtitleSavePolicyIfAbsent(subtitlePolicy) }
                 pendingFilenameIdentificationItems.removeAll()
 
                 let identifiedItems = await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
@@ -747,7 +2102,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
 
                     let shouldSearchMetadata = item.actions.contains { $0 is QueueMetadataAction }
-                        || QueueSubtitleSettings.load().needsMetadataIdentifiers
+                        || QueueSubtitleSettings.load().applying(item.subtitleSavePolicy ?? QueueSubtitleSettings.load().savePolicy).needsMetadataIdentifiers
                     if !shouldSearchMetadata { lookupCandidates = [] }
                     if lookupCandidates.isEmpty {
                         item.metadataLookupFinished = true
@@ -838,10 +2193,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
         }
 
-        let movieProvider = prefs.movieProvider
-        let movieLanguage = prefs.movieProviderLanguage
-        let tvProvider = prefs.tvShowProvider
-        let tvLanguage = prefs.tvShowProviderLanguage
+        let metadataAction = item.actions.compactMap { $0 as? QueueMetadataAction }.first
+        let movieProvider = metadataAction?.movieProvider ?? prefs.movieProvider
+        let movieLanguage = metadataAction?.movieLanguage ?? prefs.movieProviderLanguage
+        let tvProvider = metadataAction?.tvShowProvider ?? prefs.tvShowProvider
+        let tvLanguage = metadataAction?.tvShowLanguage ?? prefs.tvShowProviderLanguage
 
         DispatchQueue.global(qos: .utility).async { [weak self, weak item] in
             guard let self, let item else { return }
@@ -909,12 +2265,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
                 if candidate == item.selectedParsedMetadataResult {
+                    let preferences = item.metadataPreferencesSnapshot ?? .current
                     let map = loadedResult.mediaKind == .movie
-                        ? MetadataPrefs.movieResultMap
-                        : MetadataPrefs.tvShowResultMap
+                        ? preferences.movieResultMap
+                        : preferences.tvShowResultMap
                     selectedFetchedMetadata = (
                         candidate: candidate,
-                        metadata: loadedResult.mappedMetadata(to: map, keepEmptyKeys: MetadataPrefs.keepEmptyAnnotations),
+                        metadata: loadedResult.mappedMetadata(to: map, keepEmptyKeys: preferences.keepEmptyAnnotations),
                         imdbID: loadedResult.imdbID,
                         tmdbID: loadedResult.tmdbID,
                         tvdbID: loadedResult.tvdbID,
@@ -1025,7 +2382,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                        let file = item.mp4File,
                        let editor = self.metadataEditorWindow?.contentViewController as? MovieViewController,
                        let fetchedMetadata = item.takeFetchedMetadataForEditor() {
-                        file.metadata.merge(fetchedMetadata, overwrite: MetadataPrefs.overwriteExistingAnnotations)
+                        file.metadata.merge(fetchedMetadata, overwrite: item.metadataPreferencesSnapshot?.overwriteExistingAnnotations ?? MetadataPrefs.overwriteExistingAnnotations)
                         editor.metadata = file.metadata
                     }
                 }
@@ -1053,8 +2410,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         }
         defer { updateState() }
-        let settings = QueueSubtitleSettings.load()
-        item.configureSubtitleSavePolicy(settings.savePolicy)
+        var settings = QueueSubtitleSettings.load()
+        let policy = item.subtitleSavePolicy ?? settings.savePolicy
+        settings = settings.applying(policy)
+        item.configureSubtitleSavePolicyIfAbsent(policy)
         print("[Moover Subtitle Debug] \(item.fileURL.lastPathComponent): enabled=\(settings.enabled), provider=\(settings.provider.title), language=\(settings.language), OpenSubtitles key configured=\(!settings.openSubtitlesKey.isEmpty), Wyzie key configured=\(!settings.wyzieKey.isEmpty), SubDL key configured=\(!settings.subDLKey.isEmpty), SubSource key configured=\(!settings.subSourceKey.isEmpty)")
         guard settings.enabled else {
             print("[Moover Subtitle Debug] Skipped: online subtitle lookup is disabled.")
@@ -1165,8 +2524,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private func showSubtitleLookup(for item: QueueItem) {
         guard item.status != .working, item.status != .editing else { return }
-        let settings = QueueSubtitleSettings.load()
-        let policy = item.subtitleSavePolicy ?? settings.savePolicy
+        let policy = item.subtitleSavePolicy ?? QueueSubtitleSettings.load().savePolicy
+        let settings = QueueSubtitleSettings.load().applying(policy)
         let editor = SubtitleEditorView(model: SubtitleEditorModel(
             results: item.subtitleLookup.results, fileName: item.fileURL.lastPathComponent,
             settings: settings, existingLanguages: item.existingSubtitleLanguages,
@@ -1178,12 +2537,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             updatedPolicy.removeUnselected = editor.model.removeUnselected
             updatedPolicy.keepOverrides = editor.model.retentionOverrides
             let selected = editor.model.selectedResults
-            updatedPolicy.languages = Array(Set(settings.selectedLanguages + selected.map(\.language)))
+            updatedPolicy.languages = (settings.selectedLanguages + selected.map(\.language)).reduce(into: [String]()) { languages, language in
+                if !languages.contains(where: { SubtitleSavePolicy.normalized($0) == SubtitleSavePolicy.normalized(language) }) {
+                    languages.append(language)
+                }
+            }
             let reusable = item.pendingSubtitles.filter { pending in
                 selected.contains { SubtitleEditorModel.matches(pending, result: $0) }
             }
             item.setPendingSubtitle(nil)
             item.configureSubtitleSavePolicy(updatedPolicy)
+            item.setSubtitlePreferencesOverridden(true)
             for pending in reusable { item.addPendingSubtitle(pending) }
             let downloads = selected.filter { result in
                 !reusable.contains { SubtitleEditorModel.matches($0, result: result) }
@@ -1198,13 +2562,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let row = queue.index(of: item)
             if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
         } else if response == .alertThirdButtonReturn {
-            showSubtitleLookupSettings()
+            showSubtitleLookupSettings(for: item)
         } else if response.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
             subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
             item.subtitleLookup.reset()
-            if item.status != .working && item.status != .editing {
-                item.configureSubtitleSavePolicy(settings.savePolicy)
-            }
             let status = metadataLookupStatuses[ObjectIdentifier(item)]
             if status == .complete || status == .needsReview {
                 scheduleSubtitleLookup(for: item)
@@ -1310,8 +2671,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
-    private func showSubtitleLookupSettings() {
-        (NSApp.delegate as? AppDelegate)?.showSubtitlePreferences()
+    private func showSubtitleLookupSettings(for item: QueueItem) {
+        editSettings(item: item, focusedSection: .subtitles)
     }
 
     private func scheduleSubtitleSettingsRefresh() {
@@ -1320,12 +2681,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.subtitleSettingsRefreshScheduled = false
-            let settings = QueueSubtitleSettings.load()
-            guard settings != self.lastSubtitleSettings else { return }
-            self.lastSubtitleSettings = settings
+            let defaults = QueueSubtitleSettings.load()
+            guard defaults != self.lastSubtitleSettings else { return }
+            self.lastSubtitleSettings = defaults
             for index in 0..<self.queue.count {
                 let item = self.queue.item(at: index)
                 guard item.status != .working, item.status != .completed else { continue }
+                let policy = item.subtitleSavePolicy ?? defaults.savePolicy
+                item.configureSubtitleSavePolicyIfAbsent(policy)
+                let settings = defaults.applying(policy)
                 let identity = ObjectIdentifier(item)
                 item.lookupPreparationPending = true
                 self.pendingSubtitleSettings[identity] = settings
@@ -1790,6 +3154,26 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         updateState()
     }
 
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateQueueItemSettingsToolbarState()
+    }
+
+    private func updateQueueItemSettingsToolbarState() {
+        let canEditSelection: Bool
+        if let row = table?.selectedRow, row >= 0, row < queue.count {
+            canEditSelection = queue.item(at: row).status == .ready
+        } else {
+            canEditSelection = false
+        }
+        window?.toolbar?.items.first(where: { $0.itemIdentifier == .queueItemSettings })?.isEnabled = canEditSelection
+    }
+
+    @objc func openSelectedItemSettings(_ sender: Any?) {
+        let row = table.selectedRow
+        guard row >= 0, row < queue.count else { return }
+        editSettings(item: queue.item(at: row), focusedSection: .output)
+    }
+
     private func refreshLookupReadiness() -> Bool {
         var pending = false
         for index in 0..<queue.count {
@@ -1888,7 +3272,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = queue.item(at: index)
             if item.status == .ready, item.subtitleLookup.status == .cancelled {
                 item.subtitleLookup.reset()
-                pendingSubtitleSettings[ObjectIdentifier(item)] = QueueSubtitleSettings.load()
+                let defaults = QueueSubtitleSettings.load()
+                let policy = item.subtitleSavePolicy ?? defaults.savePolicy
+                item.configureSubtitleSavePolicyIfAbsent(policy)
+                pendingSubtitleSettings[ObjectIdentifier(item)] = defaults.applying(policy)
                 item.lookupPreparationPending = true
             }
         }
@@ -2763,6 +4150,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         switch table.tableColumns[column].identifier {
         case mediaNameColumn:
             beginEditingMediaName(for: row)
+        case containerColumn:
+            editSettings(item: item, focusedSection: .output)
+        case videoColumn:
+            editSettings(item: item, focusedSection: .video)
+        case audioColumn:
+            editSettings(item: item, focusedSection: .audio)
         case detailsReadinessColumn:
             showMetadataPane(for: item)
         case textColumn:
@@ -2888,6 +4281,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }()
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
                     let controller = ChapterViewController(track: track)
+                    controller.onSettingsRequested = { [weak self, weak item] in
+                        guard let self, let item else { return }
+                        self.editSettings(item: item, focusedSection: .chapters)
+                    }
                     let queueControllerReference = WeakReference(self)
                     let itemReference = WeakReference(item)
                     let controllerReference = WeakReference(controller)
@@ -2970,9 +4367,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                           let file = item.mp4File,
                           let editorWindow = self.metadataEditorWindow else { return }
                     if let fetchedMetadata = item.takeFetchedMetadataForEditor() {
-                        file.metadata.merge(fetchedMetadata, overwrite: MetadataPrefs.overwriteExistingAnnotations)
+                        file.metadata.merge(fetchedMetadata, overwrite: item.metadataPreferencesSnapshot?.overwriteExistingAnnotations ?? MetadataPrefs.overwriteExistingAnnotations)
                     }
                     let metadataController = MovieViewController(mp4: file, metadata: file.metadata, metadataOnly: true)
+                    let queueControllerReference = WeakReference(self)
+                    let itemReference = WeakReference(item)
+                    metadataController.onSettingsRequested = {
+                        guard let queueController = queueControllerReference.value,
+                              let item = itemReference.value else { return }
+                        queueController.editSettings(item: item, focusedSection: .metadata)
+                    }
                     editorWindow.contentViewController = metadataController
                     // Assigning a content view controller sizes the window to the nib's original 769×184 view.
                     editorWindow.setContentSize(NSSize(width: 825, height: 675))

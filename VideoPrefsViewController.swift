@@ -29,7 +29,7 @@ final class VideoPrefsViewController: NSViewController {
 
         let compatibility = NSTextField(labelWithString: NSLocalizedString("Compatibility", comment: "Video preferences section"))
         compatibility.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        let forceQuickTimeCompatibility = checkbox("Force QuickTime Compatibility", key: "SBForceHvc1")
+        let forceQuickTimeCompatibility = checkbox("Force HEVC video to use hvc1", key: "SBForceHvc1")
 
         let colorSpaceHeading = NSTextField(labelWithString: NSLocalizedString("Color Space", comment: "Video preferences section"))
         colorSpaceHeading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)

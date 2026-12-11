@@ -5,7 +5,6 @@ Moover helps prepare video files for the Apple TV app by identifying the content
 Moover is based on [Subler](https://subler.org), which is aimed at more technical edits like adding and removing soundtracks, adding subtitles (thus the name), and similar tasks. Moover has these features as well, but presents these in a way that streamlines the most common tasks. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file. Done!
 
 This manual is in three parts. The first is a brief overview of the user interface and the next describes common situations and actions. The third part is a much deeper dive into how the system works internally. But first...
-
 ## Some jargon
 
 Media files, short for "multimedia", contain many different sorts of data - video, soundtracks, text for subtitles, and so forth. In the lingo, what you might call "the file" is known as a "container" because it contains all of these different bits and pieces inside. Those bits and pieces are known as "atoms", and contain both the data and a flag to tell programs what sort of data it is. For instance, video data is stored in a `moov` atom, which is where Moover gets its name.
@@ -13,7 +12,6 @@ Media files, short for "multimedia", contain many different sorts of data - vide
 Among the various bits is a collection of "metadata", data that is not holding media, but a description of the container as a whole. For instance, one useful bit of metadata is the movie poster artwork, which is placed in a `covr` atom (named for album covers from the early iTunes days). Other useful metadata includes the season and episode number for TV shows, which the TV app uses to sort the display and determine the next-up when you're watching a series. Other atoms include things like the year it was released, the actors, director, and so on.
 
 Adding or removing atoms from a container, or changing their format, is sometimes known as "remuxing".
-
 ## The basic UI
 
 Moover's user interface is based around a batch-processing screen known as the "queue". It shows a list of files you want to update and any data it needs or is missing. When you hit Go, the files will be saved out in turn and then marked off as completed. 
@@ -21,7 +19,6 @@ Moover's user interface is based around a batch-processing screen known as the "
 ![A typical Moover display ](User_manual_images/Main_screen.png)
 
 The queue display has three basic parts - some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom. In this example, the queue contains two files, a movie and a TV show. In the upper left we see the buttons are lit up for "Go" (the triangle), conversion settings, and the add file button. The remove file button is greyed out because there is no file selected in the queue.
-
 ### File information
 
 On the left of the queue list are the columns about the file and the type of data inside:
@@ -78,7 +75,6 @@ If Moover can't figure out what's inside, you'll have to add it. Click on the na
 Once Moover has enough info, it begins examining the rest of the data. If you open a file that has metadata inside it already, the status icons should turn blue immediately. But the reason you downloaded Moover was to add the missing items, and in most cases these icons will briefly turn into "busy spinners" as it goes out to various web sites for more details. When the lookup completes, most times the icon will turn green to tell you it found the information online, and changes the icon to a plus sign to tell you its going to add it. There are also cases where there is *some* information in the file, but not everything you asked for, and in that case the icon will be a blue plus sign.
 
 There is an exception to this rule right now, chapters. At the time of writing, there are no working public databases of chapter information. The icon in that case is an open circle, indicating there's no local information and nothing online. Why even have this column then? Because all of these metadata icons can be double-clicked for manual editing. In this case you can double-click the icon to manually edit the chapters, or insert default chapters.
-
 ## A typical workflow
 
 Getting started in Moover is as simple as dropping the files on the Moover icon. If you want a more classic approach, open Moover first and then use the **Add Item** button in the toolbar, or drag the files into the queue window. You can also add or drag in folders, in which case Moover will look through all of the contents and adds  anything it can read.
@@ -90,26 +86,23 @@ Once it has identified as many of the files that it can, it begins looking at th
 And once that is complete, its back to you. Scan the results and see if there's anything you want to change. Want to add default chapters? Now is the time. You should also check the Edit column to see what Moover is planning on doing to each file - maybe you don't want subtitles in one of them, or you want to strip out unused audio tracks. A click on the info button shows you everything you need to know.
 
 When you're happy with the results, press the Go button and off it goes. This can take a while, converting a two hour movie from MKV to mp4 can take a couple of minutes, for instance.
-
 ## Inner workings
 
-Moover is an extension of Subler, which concentrates on more heavily automating the conversion process. You don't need to click buttons to get show info or select which audio tracks you want, all of that is figured out internally. This section describes these systems in more detail, and the data they work on.
-
+Moover is an extension of Subler, which concentrates on more heavily automating the conversion process than the more manual flow in Subler. You don't need to click buttons to get show info or select which audio tracks you want, all of that is figured out internally. This section describes these systems in more detail, and the data they work on.
 ### Container formats
 
-Apple's ecosystem is based on the MP4 file format, which is largely an adapted version of their long-used QuickTime MOV file format with additional input from a number of other companies. The format has the disadvantage that it contains patented bits, which means it raises all sorts of issues for people writing certain types of open software. For this reason, the OS people created Matroska, better known on the Mac as MKV, which is completely open.
+Apple's ecosystem is based on the MP4 file format, which is largely a modified version of their long-used QuickTime MOV file format with additional input from a number of other companies. The format has the disadvantage that it contains patented bits, which means it raises all sorts of issues for people writing certain types of open software. For this reason, the open source people created Matroska, better known on the 'net as MKV, which is completely open.
 
-Ultimately the difference between MP4 and MKV is minimal. Both ultimately do the same thing and contain the same sorts of information. For the types of files Moover is designed to handle, there's no features that one has the other doesn't, and there's no real difference in the resulting file performance or size. If Apple added MKV support to QuickTime, which would be very easy, then there would be one less reason to need Moover. Yet here you are.
+The difference between MP4 and MKV is minimal. Both ultimately do the same thing and contain the same sorts of information. For the types of files Moover is designed to handle, there's no features that one has the other doesn't, and there's no real difference in the resulting file performance or size. If Apple added MKV support to QuickTime, which would be very easy, then there would be one less reason to need Moover. Yet here you are.
 
 Converting a file from MKV to MP4 is a straightforward process, and is lossless, the resulting MP4 contains all of the data found in the original MKV. It does need to re-write the entire file though, and that can take a couple of minutes. It's worth pointing out that Moover can also convert the older MOV format as well, although those are not widely seen these days.
 
 In the past, other common container formats included AVI and WMV, but Moover does not currently support these. You can almost always convert these types of files using Handbrake, and then drop the resulting MP4 on to Moover to add the rest of the data.
-
 ### Video formats
 
-Moover is aimed at converting media files to a format useful in the Apple ecosystem - and everything else, MP4 is universal. For this to work, the video data, or "track", inside the file has to be in a format QT understands. 
+Moover is aimed at converting media files to a format useful in the Apple ecosystem - and everything else too as MP4 support is universal. For this to work, the video data, or "track", inside the file has to be in a format QT understands. 
 
-| Subler Support (`MP42Foundation`) | QuickTime Player Support | Notes |
+|  Moover Support | QuickTime Support | Notes |
 | :--- | :--- | :--- |
 | **H.264 / AVC** (`avc1`, `avc3`, Dolby Vision) | **Yes** (Universal) | Plays natively across all Macs without conversion, including Dolby Vision profiles. |
 | **H.265 / HEVC** (`hvc1`, `hev1`, HDR10/DV) | **Yes** (Modern Macs) | Requires macOS High Sierra or later. QuickTime requires the `hvc1` tag (Subler automatically converts `hev1` to `hvc1` on save). |
@@ -120,12 +113,8 @@ Moover is aimed at converting media files to a format useful in the Apple ecosys
 | **MPEG-2 Video** | **No** | Subler can mux MPEG-2 into an MP4, but QuickTime Player will force an automatic transcode to H.264 before playing. |
 | **VP8 / VP9** *(Not supported)* | **No** | Neither Subler nor QuickTime Player supports VP8/VP9 video tracks inside MP4 containers. |
 | **Apple ProRes / DNxHD** *(Not supported)* | **Yes** (in `.mov`) | QuickTime plays ProRes natively inside `.mov` containers, but Subler cannot mux them into `.mp4`. |
-
-
-In most cases the video inside the file will be in H.264 format and can simply be copied to the new container without any modification. Any recent Mac also supports H.265, which is increasingly common on other platforms as well. The issue in this case is that QT only plays the hvc1 format, not the hev1. What's the difference? In hvc1, details about the resolution, playback speed and so on are stored once at the beginning of the file. hev1 spreads this out repeatedly through the file, which is intended to be used on streaming systems where you might start playing from the middle. But the good news is that Moover will convert hev1 to hvc1 for you, which is why you will sometimes see green checkmarks in the video column.
-
+In most cases the video inside the file will be in H.264 format and can be directly copied to the new container without any modification. Any recent Mac also supports H.265, which is increasingly common on other platforms as well. The issue in this case is that QT only plays the hvc1 format, not the hev1. What's the difference? In hvc1, details about the resolution, playback speed and so on are stored once at the beginning of the file. hev1 spreads this out repeatedly through the file, which is intended to be used on streaming systems where you might start playing from the middle. But the good news is that Moover will convert hev1 to hvc1 for you, which is why you will sometimes see green checkmarks in the video column instead of blue.
 ### Audio formats
-
 
 | Subler Support (`MP42Foundation`) | QuickTime Player Support | Notes |
 | :--- | :--- | :--- |

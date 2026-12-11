@@ -31,10 +31,8 @@ enum VideoFormatPolicy {
         }
     }
 
-    static func applySaveOption(to options: inout [String: Any]) {
-        if Prefs.forceHvc1 {
-            options[MP42ForceHvc1] = true
-        }
+    static func applySaveOption(to options: inout [String: Any], forceHvc1: Bool = Prefs.forceHvc1) {
+        options[MP42ForceHvc1] = forceHvc1
     }
 
     static func displayName(for format: UInt32, fallback: String) -> String {
@@ -56,7 +54,7 @@ enum AudioFormatPolicy {
         let tooltip: String
     }
 
-    static func plan(for track: MP42AudioTrack) -> TrackPlan {
+    static func plan(for track: MP42AudioTrack, settings: QueueAudioPreferencesSnapshot = .current) -> TrackPlan {
         let inputFormat = track.formatSummary
         let isSupported = isTrackMuxable(track.format) || trackNeedConversion(track.format)
         var outputFormats = [inputFormat]
@@ -65,8 +63,8 @@ enum AudioFormatPolicy {
 
         if track.format == kMP42AudioCodecType_AC3 ||
             track.format == kMP42AudioCodecType_EnhancedAC3 {
-            if Prefs.audioConvertAC3 {
-                if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
+            if settings.convertAC3 {
+                if settings.keepAC3 && track.fallbackTrack == nil {
                     outputFormats = [inputFormat, "AAC"]
                     keepsOriginal = true
                 } else {
@@ -74,8 +72,8 @@ enum AudioFormatPolicy {
                 }
                 requiresConversion = true
             }
-        } else if track.format == kMP42AudioCodecType_DTS, Prefs.audioConvertDts {
-            switch Prefs.audioDtsOptions {
+        } else if track.format == kMP42AudioCodecType_DTS, settings.convertDts {
+            switch settings.dtsOptions {
             case 1:
                 outputFormats = ["AC-3", "AAC"]
                 requiresConversion = true
@@ -112,16 +110,16 @@ enum AudioFormatPolicy {
         )
     }
 
-    static func configure(track: MP42AudioTrack, in mp4: MP42File) {
+    static func configure(track: MP42AudioTrack, in mp4: MP42File, settings: QueueAudioPreferencesSnapshot = .current) {
         var conversionNeeded = false
-        let bitrate = Prefs.audioBitrate
-        let drc = Prefs.audioDRC
-        let mixdown = MP42AudioMixdown(Prefs.audioMixdown)
+        let bitrate = settings.bitrate
+        let drc = settings.drc
+        let mixdown = MP42AudioMixdown(settings.mixdown)
 
         if track.format == kMP42AudioCodecType_AC3 ||
             track.format == kMP42AudioCodecType_EnhancedAC3 {
-            if Prefs.audioConvertAC3 {
-                if Prefs.audioKeepAC3 && track.fallbackTrack == nil {
+            if settings.convertAC3 {
+                if settings.keepAC3 && track.fallbackTrack == nil {
                     let copy = track.copy() as! MP42AudioTrack
                     let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
                     copy.conversionSettings = settings
@@ -132,8 +130,8 @@ enum AudioFormatPolicy {
                     conversionNeeded = true
                 }
             }
-        } else if track.format == kMP42AudioCodecType_DTS, Prefs.audioConvertDts {
-            switch Prefs.audioDtsOptions {
+        } else if track.format == kMP42AudioCodecType_DTS, settings.convertDts {
+            switch settings.dtsOptions {
             case 1:
                 let copy = track.copy() as! MP42AudioTrack
                 let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
@@ -172,8 +170,8 @@ enum SubtitleFormatPolicy {
         let isSupported: Bool
     }
 
-    static func plan(for track: MP42SubtitleTrack) -> TrackPlan {
-        let requiresConversion = (track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap) ||
+    static func plan(for track: MP42SubtitleTrack, convertVobSub: Bool = Prefs.subtitleConvertBitmap) -> TrackPlan {
+        let requiresConversion = (track.format == kMP42SubtitleCodecType_VobSub && convertVobSub) ||
             trackNeedConversion(track.format)
         return TrackPlan(
             outputFormat: requiresConversion ? "Tx3g" : track.formatSummary,
@@ -183,20 +181,22 @@ enum SubtitleFormatPolicy {
     }
 
     /// Stage originals first; OCR is reconciled after text/local/online selections.
-    static func addSourceTracks(_ sources: [MP42SubtitleTrack], to file: MP42File, sourcesAlreadyAdded: Bool = false) {
+    static func addSourceTracks(_ sources: [MP42SubtitleTrack], to file: MP42File, sourcesAlreadyAdded: Bool = false,
+                                convertVobSub: Bool = Prefs.subtitleConvertBitmap) {
         for track in sources {
             if track.format == kMP42SubtitleCodecType_VobSub {
                 track.conversionSettings = nil
             } else {
-                configure(track: track)
+                configure(track: track, convertVobSub: convertVobSub)
             }
             if !sourcesAlreadyAdded { file.addTrack(track) }
         }
     }
 
-    static func configure(track: MP42SubtitleTrack) {
-        if (track.format == kMP42SubtitleCodecType_VobSub && Prefs.subtitleConvertBitmap) ||
-            trackNeedConversion(track.format) {
+    static func configure(track: MP42SubtitleTrack, convertVobSub: Bool = Prefs.subtitleConvertBitmap) {
+        if track.format == kMP42SubtitleCodecType_VobSub {
+            track.conversionSettings = convertVobSub ? MP42ConversionSettings.subtitlesConversion() : nil
+        } else if trackNeedConversion(track.format) {
             track.conversionSettings = MP42ConversionSettings.subtitlesConversion()
         }
     }
@@ -272,9 +272,13 @@ extension MP42File {
     }
 
     var hdType: TrackHDType? {
+        hdType(include4KVideoMetadata: Prefs.set4KHDVideoMetadata)
+    }
+
+    func hdType(include4KVideoMetadata: Bool) -> TrackHDType? {
         for track in tracks(withMediaType: kMP42MediaType_Video) as! [MP42VideoTrack] {
             if (track.width > 1920 && track.height > 1088) {
-                return Prefs.set4KHDVideoMetadata ? .hd4k : nil
+                return include4KVideoMetadata ? .hd4k : nil
             } else if (track.width > 1280 || track.height > 720) && track.width <= 1920 && track.height <= 1088 {
                 return .hd1080p
             } else if track.width >= 960 && track.height >= 720 || track.width >= 1280 {
@@ -344,11 +348,16 @@ extension MP42File {
     }
 
     func formattedFileName() -> String? {
+        formattedFileName(movieFormatTokens: MetadataPrefs.movieFormatTokens,
+                          tvShowFormatTokens: MetadataPrefs.tvShowFormatTokens)
+    }
+
+    func formattedFileName(movieFormatTokens: [Token], tvShowFormatTokens: [Token]) -> String? {
         guard let mediaKindValue = metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyMediaKind).first?.numberValue?.intValue,
               let mediaKind = MediaKind(rawValue: mediaKindValue)
             else { return nil }
 
-        let format = outputNameFormat(mediaKind: mediaKind)
+        let format = mediaKind == .tvShow ? tvShowFormatTokens : movieFormatTokens
         let separators = CharacterSet(charactersIn: "{}")
         var name = ""
 
@@ -476,7 +485,11 @@ extension MP42File {
         // Validate every new source before changing the model.
         var imported: [UUID: QueueSubtitleImportResource] = [:]
         for subtitle in selections where state.resources[subtitle.id] == nil {
-            imported[subtitle.id] = try subtitle.makeImportResource()
+            let resource = try subtitle.makeImportResource()
+            for track in resource.tracks {
+                SubtitleFormatPolicy.configure(track: track, convertVobSub: policy?.useVobSub ?? Prefs.subtitleConvertBitmap)
+            }
+            imported[subtitle.id] = resource
         }
         queueSubtitleWorkingState = state
         removeTracks(state.vobSubGenerated.filter { generated in tracks.contains { $0 === generated } })

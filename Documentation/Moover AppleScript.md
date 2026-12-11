@@ -1,4 +1,4 @@
-# AppleScript automation
+# Moover AppleScript automation
 
 Use Moover's queue commands for unattended batches. Configure the output location, metadata, subtitle, chapter, and TV handoff preferences in Moover before running a script. Scripts use those preferences and operate on the whole queue, including any files already queued.
 

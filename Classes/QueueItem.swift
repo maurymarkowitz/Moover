@@ -8,6 +8,128 @@
 import Cocoa
 import MP42Foundation
 
+struct QueueAudioPreferencesSnapshot: Codable, Equatable {
+    let mixdown: UInt
+    let bitrate: UInt32
+    let drc: Float
+    let convertAC3: Bool
+    let keepAC3: Bool
+    let convertDts: Bool
+    let dtsOptions: UInt
+
+    static var current: Self {
+        Self(
+            mixdown: Prefs.audioMixdown,
+            bitrate: Prefs.audioBitrate,
+            drc: Prefs.audioDRC,
+            convertAC3: Prefs.audioConvertAC3,
+            keepAC3: Prefs.audioKeepAC3,
+            convertDts: Prefs.audioConvertDts,
+            dtsOptions: Prefs.audioDtsOptions
+        )
+    }
+}
+
+struct QueueMetadataPreferencesSnapshot: Codable {
+    let movieResultMap: MetadataResultMap
+    let tvShowResultMap: MetadataResultMap
+    let keepEmptyAnnotations: Bool
+    let overwriteExistingAnnotations: Bool
+    let addOriginalHash: Bool
+    let addOriginalFilename: Bool
+
+    static var current: Self {
+        Self(
+            movieResultMap: MetadataResultMap(
+                items: MetadataPrefs.movieResultMap.items.map { MetadataResultMapItem(key: $0.key, value: $0.value) },
+                type: MetadataPrefs.movieResultMap.type
+            ),
+            tvShowResultMap: MetadataResultMap(
+                items: MetadataPrefs.tvShowResultMap.items.map { MetadataResultMapItem(key: $0.key, value: $0.value) },
+                type: MetadataPrefs.tvShowResultMap.type
+            ),
+            keepEmptyAnnotations: MetadataPrefs.keepEmptyAnnotations,
+            overwriteExistingAnnotations: MetadataPrefs.overwriteExistingAnnotations,
+            addOriginalHash: Prefs.addOriginalHash,
+            addOriginalFilename: Prefs.addOriginalFilename
+        )
+    }
+}
+
+/// Versioned, item-owned settings snapshots. Legacy queue archives are migrated
+/// from their existing per-setting archive keys when this value is absent.
+struct QueueItemSettings: Codable {
+    static let currentSchemaVersion = 1
+
+    var schemaVersion: Int
+    var audio: QueueAudioPreferencesSnapshot?
+    var metadata: QueueMetadataPreferencesSnapshot?
+    var subtitles: SubtitleSavePolicy?
+    var audioIsOverridden: Bool
+    var metadataIsOverridden: Bool
+    var subtitlesAreOverridden: Bool
+    var forceHvc1: Bool
+    var forceHvc1IsOverridden: Bool
+    var set4KHDMetadata: Bool
+    var set4KHDMetadataIsOverridden: Bool
+    var outputPathIsOverridden: Bool
+    var outputFilenameActionIsOverridden: Bool
+
+    init(
+        schemaVersion: Int = Self.currentSchemaVersion,
+        audio: QueueAudioPreferencesSnapshot? = nil,
+        metadata: QueueMetadataPreferencesSnapshot? = nil,
+        subtitles: SubtitleSavePolicy? = nil,
+        audioIsOverridden: Bool = false,
+        metadataIsOverridden: Bool = false,
+        subtitlesAreOverridden: Bool = false,
+        forceHvc1: Bool = Prefs.forceHvc1,
+        forceHvc1IsOverridden: Bool = false,
+        set4KHDMetadata: Bool = Prefs.set4KHDVideoMetadata,
+        set4KHDMetadataIsOverridden: Bool = false,
+        outputPathIsOverridden: Bool = false,
+        outputFilenameActionIsOverridden: Bool = false
+    ) {
+        self.schemaVersion = schemaVersion
+        self.audio = audio
+        self.metadata = metadata
+        self.subtitles = subtitles
+        self.audioIsOverridden = audioIsOverridden
+        self.metadataIsOverridden = metadataIsOverridden
+        self.subtitlesAreOverridden = subtitlesAreOverridden
+        self.forceHvc1 = forceHvc1
+        self.forceHvc1IsOverridden = forceHvc1IsOverridden
+        self.set4KHDMetadata = set4KHDMetadata
+        self.set4KHDMetadataIsOverridden = set4KHDMetadataIsOverridden
+        self.outputPathIsOverridden = outputPathIsOverridden
+        self.outputFilenameActionIsOverridden = outputFilenameActionIsOverridden
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, audio, metadata, subtitles, audioIsOverridden, metadataIsOverridden, subtitlesAreOverridden
+        case forceHvc1, forceHvc1IsOverridden, set4KHDMetadata, set4KHDMetadataIsOverridden
+        case outputPathIsOverridden, outputFilenameActionIsOverridden
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
+        audio = try values.decodeIfPresent(QueueAudioPreferencesSnapshot.self, forKey: .audio)
+        metadata = try values.decodeIfPresent(QueueMetadataPreferencesSnapshot.self, forKey: .metadata)
+        subtitles = try values.decodeIfPresent(SubtitleSavePolicy.self, forKey: .subtitles)
+        audioIsOverridden = try values.decodeIfPresent(Bool.self, forKey: .audioIsOverridden) ?? false
+        metadataIsOverridden = try values.decodeIfPresent(Bool.self, forKey: .metadataIsOverridden) ?? false
+        subtitlesAreOverridden = try values.decodeIfPresent(Bool.self, forKey: .subtitlesAreOverridden) ?? false
+        forceHvc1 = try values.decodeIfPresent(Bool.self, forKey: .forceHvc1) ?? Prefs.forceHvc1
+        forceHvc1IsOverridden = try values.decodeIfPresent(Bool.self, forKey: .forceHvc1IsOverridden) ?? false
+        set4KHDMetadata = try values.decodeIfPresent(Bool.self, forKey: .set4KHDMetadata) ?? Prefs.set4KHDVideoMetadata
+        set4KHDMetadataIsOverridden = try values.decodeIfPresent(Bool.self, forKey: .set4KHDMetadataIsOverridden) ?? false
+        outputPathIsOverridden = try values.decodeIfPresent(Bool.self, forKey: .outputPathIsOverridden) ?? false
+        outputFilenameActionIsOverridden = try values.decodeIfPresent(Bool.self, forKey: .outputFilenameActionIsOverridden) ?? false
+        schemaVersion = Self.currentSchemaVersion
+    }
+}
+
 enum ChapterNameQuality: String {
     case none
     case medium
@@ -290,6 +412,7 @@ enum ChapterLookupOutcome: String {
     @objc private let uniqueID: String
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
+    private var settingsInternal = QueueItemSettings()
     private var completedPreActionIDs = Set<ObjectIdentifier>()
     // Source-file identity survives changes to the selected metadata candidate.
     private var originalSubtitleHashValues: [MP42FreeformValue]?
@@ -361,9 +484,9 @@ enum ChapterLookupOutcome: String {
 
     /// Addition switches never replace a value already present, including empty/binary values.
     /// Captured source values can be restored after an explicit metadata-clear action.
-    func stageOriginalFileIdentity(addHash: Bool = Prefs.addOriginalHash,
-                                   addFilename: Bool = Prefs.addOriginalFilename) {
+    func stageOriginalFileIdentity() {
         guard let metadata = mp4File?.metadata else { return }
+        let preferences = metadataPreferencesSnapshot ?? .current
         func recordProvenance(_ key: String, source: String) {
             let existing = metadata.freeformItems(forNamespace: "com.moover", name: "RELEASE_PROVENANCE")
             let decoded = metadata.freeformStrings(name: "RELEASE_PROVENANCE").first
@@ -379,7 +502,7 @@ enum ChapterLookupOutcome: String {
         if metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_FILENAME").isEmpty {
             if let originalSubtitleFilenameValues {
                 metadata.setFreeformValues(originalSubtitleFilenameValues, forNamespace: "com.moover", name: "ORIGINAL_FILENAME")
-            } else if addFilename {
+            } else if preferences.addOriginalFilename {
                 let name = cachedOriginalSubtitleFilename ?? fileURL.lastPathComponent
                 metadata.setFreeformString(name, name: "ORIGINAL_FILENAME")
                 originalSubtitleFilenameValues = [MP42FreeformValue(string: name)]
@@ -389,7 +512,7 @@ enum ChapterLookupOutcome: String {
         guard metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").isEmpty else { return }
         if let originalSubtitleHashValues {
             metadata.setFreeformValues(originalSubtitleHashValues, forNamespace: "com.moover", name: "ORIGINAL_HASH")
-        } else if addHash, let hash = subtitleFileHash {
+        } else if preferences.addOriginalHash, let hash = subtitleFileHash {
             metadata.setFreeformString(hash, name: "ORIGINAL_HASH")
             originalSubtitleHashValues = [MP42FreeformValue(string: hash)]
             recordProvenance("ORIGINAL_HASH", source: "sourceFile:opensubtitlesHash")
@@ -537,13 +660,18 @@ enum ChapterLookupOutcome: String {
     }
 
     private var pendingSubtitlesInternal: [PendingQueueSubtitle] = []
-    private var subtitleSavePolicyInternal: SubtitleSavePolicy?
 
     var pendingSubtitles: [PendingQueueSubtitle] { queue.sync { pendingSubtitlesInternal } }
-    var subtitleSavePolicy: SubtitleSavePolicy? { queue.sync { subtitleSavePolicyInternal } }
+    var subtitleSavePolicy: SubtitleSavePolicy? { queue.sync { settingsInternal.subtitles } }
 
     func configureSubtitleSavePolicy(_ policy: SubtitleSavePolicy) {
-        queue.sync { subtitleSavePolicyInternal = policy }
+        queue.sync { settingsInternal.subtitles = policy }
+    }
+
+    func configureSubtitleSavePolicyIfAbsent(_ policy: SubtitleSavePolicy) {
+        queue.sync {
+            if settingsInternal.subtitles == nil { settingsInternal.subtitles = policy }
+        }
     }
 
     func addPendingSubtitle(_ subtitle: PendingQueueSubtitle) {
@@ -642,7 +770,8 @@ enum ChapterLookupOutcome: String {
             attributes[MP42ChaptersPreviewPosition] = Prefs.chaptersPreviewPosition
         }
 
-        VideoFormatPolicy.applySaveOption(to: &attributes)
+        VideoFormatPolicy.applySaveOption(to: &attributes, forceHvc1: Prefs.forceHvc1)
+        attributes["MooverQueueItemSet4KHDVideoMetadata"] = Prefs.set4KHDVideoMetadata
     }
 
     convenience init(mp4: MP42File) {
@@ -775,6 +904,20 @@ enum ChapterLookupOutcome: String {
     var selectedParsedMetadataResult: ParsedMediaMetadata? {
         guard let selectedMetadataResultIndex else { return nil }
         return parsedMetadataResult(at: selectedMetadataResultIndex)
+    }
+
+    func defaultMetadataLookupCandidates() -> [ParsedMediaMetadata] {
+        let highConfidenceAIResults = parsedMetadataResults.filter {
+            $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
+        }
+        if !highConfidenceAIResults.isEmpty {
+            return highConfidenceAIResults
+        }
+        if let selectedCandidate = selectedParsedMetadataResult,
+           selectedCandidate.isConfidentIdentification {
+            return [selectedCandidate]
+        }
+        return []
     }
 
     /// Enrich a still-selected TV identification without replacing existing or edited coordinates.
@@ -1203,7 +1346,7 @@ enum ChapterLookupOutcome: String {
             if !result.contains(format) { result.append(format) }
         }
         let outputFormats = videoTracks.map { track in
-            let preferredFormat = VideoFormatPolicy.preferredFormat(for: track.format)
+            let preferredFormat = VideoFormatPolicy.preferredFormat(for: track.format, forceHvc1: forceHvc1ForQueue)
             return VideoFormatPolicy.displayName(for: preferredFormat, fallback: track.formatSummary)
         }.reduce(into: [String]()) { result, format in
             if !result.contains(format) { result.append(format) }
@@ -1216,7 +1359,7 @@ enum ChapterLookupOutcome: String {
         }
 
         let requiresPreferredFormatChange = videoTracks.contains {
-            VideoFormatPolicy.preferredFormat(for: $0.format) != $0.format
+            VideoFormatPolicy.preferredFormat(for: $0.format, forceHvc1: forceHvc1ForQueue) != $0.format
         }
         guard requiresPreferredFormatChange else {
             return VideoFormatAnalysis(readiness: .unchanged, tooltip: "\(inputDescription) video is ready; no conversion is needed.")
@@ -1276,7 +1419,8 @@ enum ChapterLookupOutcome: String {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: "No audio track was found.")
         }
 
-        let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0) }
+        let audioSettings = audioPreferencesSnapshot ?? .current
+        let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0, settings: audioSettings) }
         func unique(_ values: [String]) -> [String] {
             values.reduce(into: [String]()) { result, value in
                 if !result.contains(value) {
@@ -1446,7 +1590,8 @@ enum ChapterLookupOutcome: String {
             return SubtitleFormatAnalysis(readiness: .notApplicable, tooltip: "No subtitle tracks are present.")
         }
 
-        let plans = subtitleTracks.map { SubtitleFormatPolicy.plan(for: $0) }
+        let convertVobSub = subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap
+        let plans = subtitleTracks.map { SubtitleFormatPolicy.plan(for: $0, convertVobSub: convertVobSub) }
         func unique(_ values: [String]) -> [String] {
             values.reduce(into: [String]()) { result, value in
                 if !result.contains(value) {
@@ -1791,9 +1936,145 @@ enum ChapterLookupOutcome: String {
         }
     }
 
+    var metadataPreferencesSnapshot: QueueMetadataPreferencesSnapshot? {
+        queue.sync { settingsInternal.metadata }
+    }
+
+    func configureMetadataPreferencesSnapshotIfAbsent(_ snapshot: QueueMetadataPreferencesSnapshot) {
+        queue.sync {
+            if settingsInternal.metadata == nil {
+                settingsInternal.metadata = snapshot
+            }
+        }
+    }
+
+    func setMetadataPreferencesSnapshot(_ snapshot: QueueMetadataPreferencesSnapshot?) {
+        queue.sync { settingsInternal.metadata = snapshot }
+    }
+
+    var hasMetadataPreferencesOverride: Bool {
+        queue.sync { settingsInternal.metadataIsOverridden }
+    }
+
+    func setMetadataPreferencesOverridden(_ overridden: Bool) {
+        queue.sync { settingsInternal.metadataIsOverridden = overridden }
+    }
+
+    var audioPreferencesSnapshot: QueueAudioPreferencesSnapshot? {
+        queue.sync { settingsInternal.audio }
+    }
+
+    func configureAudioPreferencesSnapshotIfAbsent(_ snapshot: QueueAudioPreferencesSnapshot) {
+        queue.sync {
+            if settingsInternal.audio == nil {
+                settingsInternal.audio = snapshot
+            }
+        }
+    }
+
+    func setAudioPreferencesSnapshot(_ snapshot: QueueAudioPreferencesSnapshot?) {
+        queue.sync { settingsInternal.audio = snapshot }
+    }
+
+    var hasAudioPreferencesOverride: Bool {
+        queue.sync { settingsInternal.audioIsOverridden }
+    }
+
+    func setAudioPreferencesOverridden(_ overridden: Bool) {
+        queue.sync { settingsInternal.audioIsOverridden = overridden }
+    }
+
+    var hasSubtitlePreferencesOverride: Bool {
+        queue.sync { settingsInternal.subtitlesAreOverridden }
+    }
+
+    func setSubtitlePreferencesOverridden(_ overridden: Bool) {
+        queue.sync { settingsInternal.subtitlesAreOverridden = overridden }
+    }
+
     func addAction(_ action: QueueActionProtocol) {
         willChangeValue(for: \.actions)
         queue.sync { actionsInternal.append(action) }
+        didChangeValue(for: \.actions)
+    }
+
+    var set4KHDVideoMetadataForQueue: Bool {
+        queue.sync { settingsInternal.set4KHDMetadata }
+    }
+
+    var has4KHDVideoMetadataOverride: Bool {
+        queue.sync { settingsInternal.set4KHDMetadataIsOverridden }
+    }
+
+    func set4KHDVideoMetadataForQueue(_ enabled: Bool) {
+        queue.sync {
+            settingsInternal.set4KHDMetadata = enabled
+            settingsInternal.set4KHDMetadataIsOverridden = true
+            attributes["MooverQueueItemSet4KHDVideoMetadata"] = enabled
+        }
+    }
+
+    func reset4KHDVideoMetadataToAppDefault() {
+        queue.sync {
+            settingsInternal.set4KHDMetadata = Prefs.set4KHDVideoMetadata
+            settingsInternal.set4KHDMetadataIsOverridden = false
+            attributes["MooverQueueItemSet4KHDVideoMetadata"] = Prefs.set4KHDVideoMetadata
+        }
+    }
+
+    var forceHvc1ForQueue: Bool {
+        queue.sync { settingsInternal.forceHvc1 }
+    }
+
+    var hasForceHvc1Override: Bool {
+        queue.sync { settingsInternal.forceHvc1IsOverridden }
+    }
+
+    func setForceHvc1ForQueue(_ enabled: Bool) {
+        queue.sync {
+            settingsInternal.forceHvc1 = enabled
+            settingsInternal.forceHvc1IsOverridden = true
+            attributes[MP42ForceHvc1] = enabled
+        }
+        videoFormatAnalysisLock.lock()
+        cachedVideoFormatAnalysis = nil
+        videoFormatAnalysisLock.unlock()
+    }
+
+    func resetForceHvc1ToAppDefault() {
+        queue.sync {
+            settingsInternal.forceHvc1 = Prefs.forceHvc1
+            settingsInternal.forceHvc1IsOverridden = false
+            attributes[MP42ForceHvc1] = Prefs.forceHvc1
+        }
+        videoFormatAnalysisLock.lock()
+        cachedVideoFormatAnalysis = nil
+        videoFormatAnalysisLock.unlock()
+    }
+
+    var hasOutputFilenameActionOverride: Bool {
+        queue.sync { settingsInternal.outputFilenameActionIsOverridden }
+    }
+
+    func markOutputFilenameActionOverridden() {
+        queue.sync { settingsInternal.outputFilenameActionIsOverridden = true }
+    }
+
+    var hasOutputPathOverride: Bool {
+        queue.sync { settingsInternal.outputPathIsOverridden }
+    }
+
+    func markOutputPathOverridden() {
+        setOutputPathOverridden(true)
+    }
+
+    func setOutputPathOverridden(_ overridden: Bool) {
+        queue.sync { settingsInternal.outputPathIsOverridden = overridden }
+    }
+
+    func replaceActions(_ actions: [QueueActionProtocol]) {
+        willChangeValue(for: \.actions)
+        queue.sync { actionsInternal = actions }
         didChangeValue(for: \.actions)
     }
 
@@ -1803,17 +2084,19 @@ enum ChapterLookupOutcome: String {
     @discardableResult
     func updateOutputSettings(destination: URL, setOutputFilename: Bool) -> Bool {
         let previousDestination = destURL
+        let desiredDestination = hasOutputPathOverride ? previousDestination : destination
         let hadFilenameAction = actions.contains { $0 is QueueSetOutputFilenameAction }
-        let changed = previousDestination.standardizedFileURL != destination.standardizedFileURL
-            || hadFilenameAction != setOutputFilename
+        let desiredFilenameAction = hasOutputFilenameActionOverride ? hadFilenameAction : setOutputFilename
+        let changed = previousDestination.standardizedFileURL != desiredDestination.standardizedFileURL
+            || hadFilenameAction != desiredFilenameAction
 
-        if previousDestination.standardizedFileURL != destination.standardizedFileURL {
-            destURL = destination
+        if previousDestination.standardizedFileURL != desiredDestination.standardizedFileURL {
+            destURL = desiredDestination
         }
 
-        if setOutputFilename && !hadFilenameAction {
+        if desiredFilenameAction && !hadFilenameAction {
             addAction(QueueSetOutputFilenameAction())
-        } else if !setOutputFilename && hadFilenameAction {
+        } else if !desiredFilenameAction && hadFilenameAction {
             for index in actions.indices.reversed() where actions[index] is QueueSetOutputFilenameAction {
                 removeAction(at: index)
             }
@@ -1924,11 +2207,11 @@ enum ChapterLookupOutcome: String {
     }
 
     private func configureAudio(track: MP42AudioTrack, mp4: MP42File) {
-        AudioFormatPolicy.configure(track: track, in: mp4)
+        AudioFormatPolicy.configure(track: track, in: mp4, settings: audioPreferencesSnapshot ?? .current)
     }
 
     private func configureSubtitles(track: MP42SubtitleTrack, mp4: MP42File) {
-        SubtitleFormatPolicy.configure(track: track)
+        SubtitleFormatPolicy.configure(track: track, convertVobSub: subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap)
     }
 
     private func makeMP42File(from importer: MP42FileImporter) -> MP42File {
@@ -1944,7 +2227,11 @@ enum ChapterLookupOutcome: String {
             if let audio = track as? MP42AudioTrack { configureAudio(track: audio, mp4: mp4) }
             mp4.addTrack(track)
         }
-        SubtitleFormatPolicy.addSourceTracks(activeTracks.compactMap { $0 as? MP42SubtitleTrack }, to: mp4)
+        SubtitleFormatPolicy.addSourceTracks(
+            activeTracks.compactMap { $0 as? MP42SubtitleTrack },
+            to: mp4,
+            convertVobSub: subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap
+        )
         return mp4
     }
 
@@ -1976,7 +2263,12 @@ enum ChapterLookupOutcome: String {
                     mp4File = existingFile
                     let bitmaps = existingFile.tracks.compactMap { $0 as? MP42SubtitleTrack }
                         .filter { $0.format == kMP42SubtitleCodecType_VobSub }
-                    SubtitleFormatPolicy.addSourceTracks(bitmaps, to: existingFile, sourcesAlreadyAdded: true)
+                    SubtitleFormatPolicy.addSourceTracks(
+                        bitmaps,
+                        to: existingFile,
+                        sourcesAlreadyAdded: true,
+                        convertVobSub: subtitleSavePolicy?.useVobSub ?? Prefs.subtitleConvertBitmap
+                    )
                 } else {
                     // MP42's atom parser rejects some playable MP4s. The importer
                     // factory falls through to its AVFoundation reader in that case.
@@ -2011,7 +2303,7 @@ enum ChapterLookupOutcome: String {
         }
         if shouldSeedReleaseMetadata, let file = mp4File {
             stageOriginalFileIdentity()
-            MooverReleaseMetadata.apply(to: file.metadata, sourceURL: fileURL, addOriginalFilename: Prefs.addOriginalFilename)
+            MooverReleaseMetadata.apply(to: file.metadata, sourceURL: fileURL, addOriginalFilename: (metadataPreferencesSnapshot ?? .current).addOriginalFilename)
             releaseMetadataFile = file
         }
         stageOriginalFileIdentity()
@@ -2209,6 +2501,18 @@ enum ChapterLookupOutcome: String {
         if let policy = subtitleSavePolicy, let data = try? JSONEncoder().encode(policy) {
             aCoder.encode(data, forKey: "MooverSubtitleSavePolicy")
         }
+        if let data = try? JSONEncoder().encode(queue.sync(execute: { settingsInternal })) {
+            aCoder.encode(data, forKey: "MooverQueueItemSettings")
+        }
+        // Keep the legacy snapshot keys readable by older queue archives.
+        if let snapshot = metadataPreferencesSnapshot,
+           let data = try? JSONEncoder().encode(snapshot) {
+            aCoder.encode(data, forKey: "MooverQueueMetadataPreferences")
+        }
+        if let snapshot = audioPreferencesSnapshot,
+           let data = try? JSONEncoder().encode(snapshot) {
+            aCoder.encode(data, forKey: "MooverQueueAudioPreferences")
+        }
         aCoder.encode(uniqueID, forKey: "SBQueueItemID")
         aCoder.encode(mp4File, forKey: "SBQueueItemMp4File")
         aCoder.encode(mp4File?.queueSubtitleWorkingState, forKey: "MooverSubtitleWorkingState")
@@ -2253,9 +2557,27 @@ enum ChapterLookupOutcome: String {
             pendingSubtitlesInternal = (try? JSONDecoder().decode(PendingQueueSubtitle.self, from: data)).map { [$0] } ?? []
         }
 
-        if aDecoder.containsValue(forKey: "MooverSubtitleSavePolicy"),
+        var didDecodeQueueItemSettings = false
+        if aDecoder.containsValue(forKey: "MooverQueueItemSettings"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverQueueItemSettings"),
+           let decodedSettings = try? JSONDecoder().decode(QueueItemSettings.self, from: data as Data) {
+            settingsInternal = decodedSettings
+            didDecodeQueueItemSettings = true
+        }
+        if settingsInternal.subtitles == nil,
+           aDecoder.containsValue(forKey: "MooverSubtitleSavePolicy"),
            let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverSubtitleSavePolicy") as Data? {
-            subtitleSavePolicyInternal = try? JSONDecoder().decode(SubtitleSavePolicy.self, from: data)
+            settingsInternal.subtitles = try? JSONDecoder().decode(SubtitleSavePolicy.self, from: data)
+        }
+        if settingsInternal.metadata == nil,
+           aDecoder.containsValue(forKey: "MooverQueueMetadataPreferences"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverQueueMetadataPreferences") as Data? {
+            settingsInternal.metadata = try? JSONDecoder().decode(QueueMetadataPreferencesSnapshot.self, from: data)
+        }
+        if settingsInternal.audio == nil,
+           aDecoder.containsValue(forKey: "MooverQueueAudioPreferences"),
+           let data = aDecoder.decodeObject(of: NSData.self, forKey: "MooverQueueAudioPreferences") as Data? {
+            settingsInternal.audio = try? JSONDecoder().decode(QueueAudioPreferencesSnapshot.self, from: data)
         }
         if aDecoder.containsValue(forKey: "MooverOriginalSubtitleFilenameValues") {
             originalSubtitleFilenameValues = aDecoder.decodeObject(of: [NSArray.self, MP42FreeformValue.self], forKey: "MooverOriginalSubtitleFilenameValues") as? [MP42FreeformValue]
@@ -2287,6 +2609,17 @@ enum ChapterLookupOutcome: String {
         }
         uniqueID = aDecoder.decodeObject(of: [NSString.classForCoder()], forKey: "SBQueueItemID") as? String ?? UUID().uuidString
         attributes = aDecoder.decodeObject(of: [NSDictionary.classForCoder(), NSString.classForCoder(), NSNumber.classForCoder()], forKey: "SBQueueItemAttributes") as? [String : Any] ?? [:]
+        if !didDecodeQueueItemSettings {
+            settingsInternal.metadataIsOverridden = attributes["MooverQueueItemMetadataPreferencesOverride"] as? Bool ?? false
+            settingsInternal.audioIsOverridden = attributes["MooverQueueItemAudioPreferencesOverride"] as? Bool ?? false
+            settingsInternal.subtitlesAreOverridden = attributes["MooverQueueItemSubtitlePreferencesOverride"] as? Bool ?? false
+            settingsInternal.forceHvc1 = attributes[MP42ForceHvc1] as? Bool ?? Prefs.forceHvc1
+            settingsInternal.forceHvc1IsOverridden = attributes[MP42ForceHvc1] != nil
+            settingsInternal.set4KHDMetadata = attributes["MooverQueueItemSet4KHDVideoMetadata"] as? Bool ?? Prefs.set4KHDVideoMetadata
+            settingsInternal.set4KHDMetadataIsOverridden = attributes["MooverQueueItemSet4KHDVideoMetadata"] != nil
+            settingsInternal.outputPathIsOverridden = attributes["MooverQueueItemOutputPathOverride"] as? Bool ?? false
+            settingsInternal.outputFilenameActionIsOverridden = attributes["MooverQueueItemOutputFilenameActionOverride"] as? Bool ?? false
+        }
 
         #if SB_SANDBOX
         if var bookmark = aDecoder.decodeObject(of: [NSData.classForCoder()], forKey: "SBQueueItemFileURLBookmark") as? Data {

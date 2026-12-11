@@ -32,6 +32,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private var file: MP42File?
     private let metadataOnly: Bool
     private(set) var hasMetadataChanges = false
+    var onSettingsRequested: (() -> Void)?
 
     // Metadata tab
     private var tags: [MP42MetadataItem]
@@ -116,6 +117,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
         if metadataOnly {
             moveMetadataEditorToRoot()
+            addQueueSettingsButton()
         }
 
         updateSetsMenu(self)
@@ -162,6 +164,27 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         artworksView.setDraggingSourceOperationMask([.copy, .delete], forLocal: false)
 
         reloadData()
+    }
+
+    private func addQueueSettingsButton() {
+        let settingsButton = NSButton(
+            title: NSLocalizedString("Settings…", comment: "Queue metadata editor settings button"),
+            target: self,
+            action: #selector(requestQueueSettings(_:))
+        )
+        settingsButton.bezelStyle = .rounded
+        settingsButton.controlSize = .small
+        settingsButton.translatesAutoresizingMaskIntoConstraints = false
+        settingsButton.setAccessibilityLabel(NSLocalizedString("Queue item settings", comment: "Queue metadata editor settings button"))
+        view.addSubview(settingsButton)
+        NSLayoutConstraint.activate([
+            settingsButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -17),
+            settingsButton.centerYAnchor.constraint(equalTo: tagsPopUp.centerYAnchor)
+        ])
+    }
+
+    @objc private func requestQueueSettings(_ sender: Any?) {
+        onSettingsRequested?()
     }
 
     private func moveMetadataEditorToRoot() {

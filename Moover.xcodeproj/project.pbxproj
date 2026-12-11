@@ -28,6 +28,7 @@
 		55DF5A6930C88E3700E97DDB /* Standard Metadata Coverage Audit.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */; };
 		55DF5A6B30C88E3700E97DDB /* Representative Media Validation.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */; };
 		55DF5A6D30C88E3800E97DDB /* Track Metadata Preservation Audit.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */; };
+		55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */; };
 		55E9956130B8B221006E048F /* MetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955C30B8B221006E048F /* MetadataParser.swift */; };
 		55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955D30B8B221006E048F /* RegexFilenameParser.swift */; };
 		55E9956330B8B221006E048F /* RulesBasedFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955E30B8B221006E048F /* RulesBasedFilenameParser.swift */; };
@@ -259,6 +260,7 @@
 		55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Standard Metadata Coverage Audit.md"; sourceTree = "<group>"; };
 		55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Representative Media Validation.md"; sourceTree = "<group>"; };
 		55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Track Metadata Preservation Audit.md"; sourceTree = "<group>"; };
+		55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Per-Queue-Item Preference Overrides Plan.md"; sourceTree = "<group>"; };
 		55E9955B30B8B221006E048F /* AppleIntelligenceParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleIntelligenceParser.swift; sourceTree = "<group>"; };
 		55E9955C30B8B221006E048F /* MetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataParser.swift; sourceTree = "<group>"; };
 		55E9955D30B8B221006E048F /* RegexFilenameParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexFilenameParser.swift; sourceTree = "<group>"; };
@@ -635,7 +637,6 @@
 		2A37F4AAFDCFA73011CA2CEA /* MP4Sub */ = {
 			isa = PBXGroup;
 			children = (
-				FF17D6DFFA6142BBBFE5F9F5 /* Tests */,
 				558295D530B712E500305248 /* README.md */,
 				4AFFB6D12DF751110099E229 /* Moover.sdef */,
 				A9B4EE4E1643EBF3009AF6BC /* Moover.entitlements */,
@@ -643,6 +644,7 @@
 				2A37F4AFFDCFA73011CA2CEA /* Other Sources */,
 				2A37F4B8FDCFA73011CA2CEA /* Resources */,
 				2A37F4C3FDCFA73011CA2CEA /* Frameworks */,
+				FF17D6DFFA6142BBBFE5F9F5 /* Tests */,
 				19C28FB0FE9D524F11CA2CBB /* Products */,
 				558295E230B88AA400305248 /* Documentation */,
 				55E9956A30B8C126006E048F /* Plans */,
@@ -741,6 +743,7 @@
 				55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */,
 				55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */,
 				55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */,
+				55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */,
 			);
 			path = Plans;
 			sourceTree = "<group>";
@@ -1078,6 +1081,7 @@
 				A98542DD20D1A7E500EB9803 /* ArtworkSelectorViewItem.xib in Resources */,
 				A9D8CA822E798CBD007C7B59 /* AppIcon.icon in Resources */,
 				8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */,
+				55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */,
 				A9ECA05A2029A10F00D5F30C /* TracksViewController.xib in Resources */,
 				A9AB486717F0AEFD000AA72E /* SoundView.xib in Resources */,
 				558295D630B712E500305248 /* README.md in Resources */,

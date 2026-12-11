@@ -174,6 +174,18 @@ struct QueueSubtitleSettings: Equatable {
             searchLocalFiles: searchLocalFiles, useVobSub: useVobSub, keepVobSub: keepVobSub, removeAllVobSub: removeAllVobSub)
     }
 
+    func applying(_ policy: SubtitleSavePolicy) -> Self {
+        var settings = self
+        settings.language = policy.mainLanguage
+        settings.additionalLanguages = policy.languages.filter { $0 != policy.mainLanguage }
+        settings.removeUnselectedLanguages = policy.removeUnselected
+        settings.searchLocalFiles = policy.searchLocalFiles
+        settings.useVobSub = policy.useVobSub
+        settings.keepVobSub = policy.keepVobSub
+        settings.removeAllVobSub = policy.removeAllVobSub
+        return settings
+    }
+
     private static let credentials = SubtitleCredentialPreferences(defaults: .standard)
 
     /// Reading a language preference must never trigger credential access.

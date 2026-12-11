@@ -37,6 +37,6 @@
 /* Class = "NSTableView"; ibExternalAccessibilityDescription = "Metadata map"; ObjectID = "Tid-Rc-Ljr"; */
 "Tid-Rc-Ljr.ibExternalAccessibilityDescription" = "Mappa metadata";
 
-/* Class = "NSButtonCell"; title = "Autodetect 4K HD Video Metadata"; ObjectID = "vyR-ib-B9Q"; */
-"vyR-ib-B9Q.title" = "Rileva metadata 4K Video HD";
+/* Class = "NSButtonCell"; title = "Add 4K HD metadata"; ObjectID = "vyR-ib-B9Q"; */
+"vyR-ib-B9Q.title" = "Aggiungi metadati HD 4K";
 

@@ -219,7 +219,8 @@ enum AppleIntelligenceParser {
         let response = try await session.respond(
             to: context.prompt,
             generating: ModelOutput.self,
-            options: GenerationOptions(maximumResponseTokens: 200)
+            // Temperature zero makes the model favor its top-ranked match.
+            options: GenerationOptions(temperature: 0, maximumResponseTokens: 200)
         )
         let output = response.content
         let identification = makeIdentification(
