@@ -29,6 +29,8 @@
 		55DF5A6B30C88E3700E97DDB /* Representative Media Validation.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */; };
 		55DF5A6D30C88E3800E97DDB /* Track Metadata Preservation Audit.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */; };
 		55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */; };
+		55DF5A7430CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */; };
+		55DF5A7630CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */; };
 		55E9956130B8B221006E048F /* MetadataParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955C30B8B221006E048F /* MetadataParser.swift */; };
 		55E9956230B8B221006E048F /* RegexFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955D30B8B221006E048F /* RegexFilenameParser.swift */; };
 		55E9956330B8B221006E048F /* RulesBasedFilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9955E30B8B221006E048F /* RulesBasedFilenameParser.swift */; };
@@ -261,6 +263,8 @@
 		55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Representative Media Validation.md"; sourceTree = "<group>"; };
 		55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Track Metadata Preservation Audit.md"; sourceTree = "<group>"; };
 		55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Per-Queue-Item Preference Overrides Plan.md"; sourceTree = "<group>"; };
+		55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Editor and Queue Action Lifecycles.md"; sourceTree = "<group>"; };
+		55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */ = {isa = PBXFileReference; path = "Queue Working-Document Workflow Experiment Plan.md"; sourceTree = "<group>"; };
 		55E9955B30B8B221006E048F /* AppleIntelligenceParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleIntelligenceParser.swift; sourceTree = "<group>"; };
 		55E9955C30B8B221006E048F /* MetadataParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataParser.swift; sourceTree = "<group>"; };
 		55E9955D30B8B221006E048F /* RegexFilenameParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexFilenameParser.swift; sourceTree = "<group>"; };
@@ -744,6 +748,8 @@
 				55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */,
 				55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */,
 				55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */,
+				55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */,
+				55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */,
 			);
 			path = Plans;
 			sourceTree = "<group>";
@@ -1077,7 +1083,9 @@
 				A9EEA5F818D654B9008B54B4 /* QueueOptions.xib in Resources */,
 				A9AB486617F0AEFD000AA72E /* MovieView.xib in Resources */,
 				A9C31E5D2029A79000CEF474 /* GeneralPrefsViewController.xib in Resources */,
+				55DF5A7430CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md in Resources */,
 				55DF5A6030C88B8A00E97DDB /* Project Assets Inventory.md in Resources */,
+				55DF5A7630CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md in Resources */,
 				A98542DD20D1A7E500EB9803 /* ArtworkSelectorViewItem.xib in Resources */,
 				A9D8CA822E798CBD007C7B59 /* AppIcon.icon in Resources */,
 				8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */,
