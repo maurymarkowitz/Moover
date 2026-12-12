@@ -70,7 +70,7 @@ final class VideoPrefsViewController: NSViewController {
         root.addSubview(content)
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(greaterThanOrEqualToConstant: 660),
-            content.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            content.topAnchor.constraint(equalTo: root.topAnchor),
             content.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             content.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 20),
             root.trailingAnchor.constraint(greaterThanOrEqualTo: content.trailingAnchor, constant: 20),

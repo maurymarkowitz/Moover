@@ -251,7 +251,7 @@
                                                         </button>
                                                     </subviews>
                                                     <constraints>
-                                                        <constraint firstAttribute="trailing" secondItem="o98-wM-YAQ" secondAttribute="trailing" constant="7" id="info-trailing"/>
+                                                        <constraint firstItem="o98-wM-YAQ" firstAttribute="centerX" secondItem="info-cell" secondAttribute="centerX" id="info-centerX"/>
                                                         <constraint firstItem="o98-wM-YAQ" firstAttribute="centerY" secondItem="info-cell" secondAttribute="centerY" id="USV-VJ-xKf"/>
                                                     </constraints>
                                                 </tableCellView>

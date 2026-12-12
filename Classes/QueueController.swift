@@ -45,6 +45,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var itemPopover: NSPopover?
     private var rowSettingsWindow: NSWindow?
     private let toolbarDelegate = QueueToolbarDelegate()
+    private let queueStatusHeaders = [
+        "containerColumn": "File", "videoColumn": "Video", "audioColumn": "Audio",
+        "detailsReadinessColumn": "Info", "artworkReadinessColumn": "Art",
+        "textColumn": "Subs", "chapterLookupStatusColumn": "Chap"
+    ]
     private var pendingFilenameIdentificationItems: [QueueItem] = []
     private var filenameIdentificationTask: Task<Void, Never>?
     private var metadataLookupStatuses: [ObjectIdentifier: MetadataLookupStatus] = [:]
@@ -186,15 +191,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         toolbar.insertItem(withItemIdentifier: .queueStartStop, at: startIndex)
 
-        if !toolbar.items.contains(where: { $0.itemIdentifier == .queueItemSettings }),
-           let startStopIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueStartStop }) {
-            toolbar.insertItem(withItemIdentifier: .queueItemSettings, at: startStopIndex)
-            if toolbar.items.indices.contains(startStopIndex + 1),
-               toolbar.items[startStopIndex + 1].itemIdentifier != .space,
-               toolbar.items[startStopIndex + 1].itemIdentifier != .flexibleSpace {
-                toolbar.insertItem(withItemIdentifier: .space, at: startStopIndex + 1)
-            }
+        // Put row settings first in the action group, even when an older toolbar layout saved it after Go.
+        for index in toolbar.items.indices.reversed() where toolbar.items[index].itemIdentifier == .queueItemSettings {
+            toolbar.removeItem(at: index)
         }
+        let firstActionIndex = toolbar.items.firstIndex(where: {
+            [.queueAdd, .queueRemove, .queueStartStop].contains($0.itemIdentifier)
+        }) ?? toolbar.items.count
+        toolbar.insertItem(withItemIdentifier: .queueItemSettings, at: firstActionIndex)
         updateQueueItemSettingsToolbarState()
 
         table.registerForDraggedTypes([NSPasteboard.PasteboardType.fileURL, .tableViewIndex])
@@ -216,25 +220,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             "episodeColumn": "Episode number. Editable for TV shows.",
             "infoColumn": "Show item details and editing options."
         ]
-        let statusHeaders = [
-            "containerColumn": "Con", "videoColumn": "Vid", "audioColumn": "Aud",
-            "detailsReadinessColumn": "Info", "artworkReadinessColumn": "Art",
-            "textColumn": "Sub", "chapterLookupStatusColumn": "Cha"
-        ]
-        let statusWidth = table.tableColumns.compactMap { column -> CGFloat? in
-            guard let title = statusHeaders[column.identifier.rawValue] else { return nil }
-            let font = column.headerCell.font ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            return ceil((title as NSString).size(withAttributes: [.font: font]).width) + 12
-        }.max().map { max(34, $0) } ?? 34
         for column in table.tableColumns {
             column.headerToolTip = headerTooltips[column.identifier.rawValue]
-            if let title = statusHeaders[column.identifier.rawValue] {
+            if let title = queueStatusHeaders[column.identifier.rawValue] {
                 column.title = title
-                column.maxWidth = statusWidth
-                column.minWidth = statusWidth
-                column.width = statusWidth
             }
         }
+        applyQueueStatusColumnWidths()
         progressBar.isHidden = true
 
         if #available(macOS 11, *) {
@@ -354,6 +346,67 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         updateUI()
         removeCompletedItems(self)
+
+    }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        if let window {
+            // Force AppKit to rebuild NSTableView's cached header geometry after showing.
+            let originalFrame = window.frame
+            var layoutFrame = originalFrame
+            layoutFrame.size.width += 1
+            window.setFrame(layoutFrame, display: false, animate: false)
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.setFrame(originalFrame, display: true, animate: false)
+        }
+        scheduleQueueStatusColumnWidthUpdate()
+    }
+
+    private func applyQueueStatusColumnWidths() {
+        let statusWidth = table.tableColumns.compactMap { column -> CGFloat? in
+            guard let title = queueStatusHeaders[column.identifier.rawValue] else { return nil }
+            let font = column.headerCell.font ?? NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            return ceil(((title as NSString).size(withAttributes: [.font: font]).width + 12) * 1.0)
+        }.max().map { max(34, $0) } ?? 34
+
+        for column in table.tableColumns where queueStatusHeaders[column.identifier.rawValue] != nil {
+            column.maxWidth = statusWidth
+            column.minWidth = statusWidth
+            column.width = statusWidth
+        }
+        table.tile()
+        table.layoutSubtreeIfNeeded()
+
+        if let headerView = table.headerView {
+            headerView.layoutSubtreeIfNeeded()
+            headerView.setNeedsDisplay(headerView.bounds)
+            headerView.displayIfNeeded()
+        }
+        table.setNeedsDisplay(table.bounds)
+        table.displayIfNeeded()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let queueWindow = notification.object as? NSWindow,
+              queueWindow === window else { return }
+        scheduleQueueStatusColumnWidthUpdate()
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let queueWindow = notification.object as? NSWindow,
+              queueWindow === window else { return }
+        scheduleQueueStatusColumnWidthUpdate()
+    }
+
+    private func scheduleQueueStatusColumnWidthUpdate() {
+        // The saved window frame may trigger another table layout after it becomes key.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.contentView?.layoutSubtreeIfNeeded()
+            self.table.layoutSubtreeIfNeeded()
+            self.applyQueueStatusColumnWidths()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -82,7 +82,7 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     @MainActor func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        return [.flexibleSpace, .queueAdd, .queueRemove, .space, .queueItemSettings, .space, .queueStartStop]
+        return [.flexibleSpace, .queueItemSettings, .queueAdd, .queueRemove, .space, .queueStartStop]
     }
 
     @MainActor func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
