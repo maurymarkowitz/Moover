@@ -73,7 +73,11 @@ final class Logger : NSObject, MP42Logging {
     }
 
     func writeError(toLog error: Error) {
-        write(toLog: error.localizedDescription)
+        let nsError = error as NSError
+        var details = [nsError.localizedDescription]
+        if let reason = nsError.localizedFailureReason { details.append(reason) }
+        if let suggestion = nsError.localizedRecoverySuggestion { details.append(suggestion) }
+        write(toLog: details.joined(separator: " — "))
     }
 
     func clear() {

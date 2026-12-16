@@ -735,8 +735,9 @@ enum MetadataParser {
         var results = await collectFilenameParsers(from: url, onAppleIntelligenceStart: onAppleIntelligenceStart)
         results.append(contentsOf: embeddedCollection.candidates)
         let filename = url.deletingPathExtension().lastPathComponent
+        let ranked = rankCandidates(results, filename: filename)
         return ParsedMediaCollection(
-            candidates: rankCandidates(results, filename: filename),
+            candidates: ranked,
             technicalProperties: embeddedCollection.technicalProperties
         )
     }

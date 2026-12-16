@@ -102,9 +102,6 @@ enum SubtitleServiceHTTP {
             request.setValue(value, forHTTPHeaderField: name)
         }
 
-        let debugID = UUID().uuidString
-        let debugSecrets = SubtitleServiceDebug.secrets(in: request)
-        SubtitleServiceDebug.logRequest(request, id: debugID)
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
         var response: URLResponse?
@@ -119,7 +116,6 @@ enum SubtitleServiceHTTP {
         defer { if let handler { cancellation?.removeHandler(handler) } }
         task.resume()
         semaphore.wait()
-        SubtitleServiceDebug.logResponse(data: data, response: response, error: requestError, id: debugID, secrets: debugSecrets)
 
         if let requestError {
             return .failure(.requestFailed(requestError.localizedDescription))
@@ -162,42 +158,7 @@ enum SubtitleServiceDebug {
         }
     }
 
-    static func logRequest(_ request: URLRequest, id: String) {
-        var components = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
-        let queryItems = components?.queryItems?.map {
-            URLQueryItem(name: $0.name, value: credentialNames.contains($0.name.lowercased()) ? "<redacted>" : $0.value)
-        }
-        components?.queryItems = queryItems
-        let headers = (request.allHTTPHeaderFields ?? [:]).map { name, value in
-            "\(name): \(credentialNames.contains(name.lowercased()) ? "<redacted>" : value)"
-        }.sorted().joined(separator: "\n")
-        let message = """
-        [Moover Subtitle Debug] Request \(id)
-        \(request.httpMethod ?? "GET") \(components?.string ?? "<invalid URL>")
-        \(headers)
-        """
-        print(redacted(message, secrets: secrets(in: request)))
-    }
 
-    static func logResponse(data: Data?, response: URLResponse?, error: Error?, id: String, secrets: [String]) {
-        let body: String
-        if let data,
-           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-           let prettyData = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]),
-           let json = String(data: prettyData, encoding: .utf8) {
-            body = json
-        } else {
-            body = data.flatMap { String(data: $0, encoding: .utf8) } ?? "<no readable response body>"
-        }
-        let status = (response as? HTTPURLResponse).map { String($0.statusCode) } ?? "<no HTTP response>"
-        print(redacted("""
-        [Moover Subtitle Debug] Response \(id)
-        HTTP status: \(status)
-        Error: \(error?.localizedDescription ?? "none")
-        Returned collection/body:
-        \(body)
-        """, secrets: secrets))
-    }
 }
 
 public struct SubtitleLookupQuery: Sendable {

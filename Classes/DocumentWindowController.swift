@@ -181,6 +181,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Trac
                     soundViewController.track = track
                 } else {
                     soundViewController = SoundViewController(mp4: mp4, track: track)
+                    soundViewController?.onConversionChanged = { [weak self] in
+                        guard let self else { return }
+                        self.tracksViewController.reloadData()
+                        if let track = self.soundViewController?.track,
+                           self.mp4.tracks.contains(where: { $0 === track }) {
+                            self.tracksViewController.selectTracks([track])
+                        }
+                    }
                 }
                 return soundViewController!
 

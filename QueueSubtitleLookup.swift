@@ -494,15 +494,18 @@ struct SubtitleEditorModel {
     let preferredLanguages: [String]
     let existingLanguages: Set<String>
     private let pending: [PendingQueueSubtitle]
+    private let availablePendingIDs: Set<UUID>
     private let pendingResults: [SubtitlesResult]
     private let sourceSubtitles: [SubtitleSourceSummary]
     private var sourcePolicy: SubtitleSavePolicy
+    private var resultSelections: [String: Bool] = [:]
     var removeUnselected: Bool
     private(set) var selectedIndex = 0
     private(set) var rows: [LanguageRow] = []
 
-    init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], sources: [SubtitleSourceSummary] = [], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy) {
+    init(results: [SubtitlesResult], fileName: String, settings: QueueSubtitleSettings, existingLanguages: [String], sources: [SubtitleSourceSummary] = [], pending: [PendingQueueSubtitle], policy: SubtitleSavePolicy, availablePending: [PendingQueueSubtitle]? = nil) {
         self.pending = pending
+        self.availablePendingIDs = Set((availablePending ?? pending).map(\.id))
         self.sourceSubtitles = sources.isEmpty
             ? existingLanguages.map { SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: $0) }
             : sources
@@ -585,12 +588,22 @@ struct SubtitleEditorModel {
             let result = results.first { SubtitleSavePolicy.normalized($0.language) == code }
                 ?? pendingResults.first { SubtitleSavePolicy.normalized($0.language) == code }
             let downloaded = result.map { result in pending.contains { Self.matches($0, result: result) } } ?? false
+            let deletedDownload = result.map { result in
+                pending.contains { Self.matches($0, result: result) && !availablePendingIDs.contains($0.id) }
+            } ?? false
             let matchingSources = sourceSubtitles.filter { SubtitleSourceSummary.matches($0.language, code) }
             let exists = matchingSources.contains { !$0.isLocal }
             let local = matchingSources.contains { $0.isLocal }
-            let checked = matchingSources.isEmpty
-                ? (downloaded || (preferredLanguages.contains(code) && result != nil))
-                : matchingSources.allSatisfy { $0.isRetained(by: sourcePolicy) }
+            let presentSources = matchingSources.filter { !$0.isAvailableOnly }
+            let checked: Bool
+            if matchingSources.isEmpty {
+                let selected = result.flatMap { resultSelections[Self.selectionID($0)] }
+                checked = selected ?? (!deletedDownload && (downloaded || (preferredLanguages.contains(code) && result != nil)))
+            } else if presentSources.isEmpty {
+                checked = preferredLanguages.contains(code) && sourcePolicy.retainsLocal(language: code)
+            } else {
+                checked = presentSources.allSatisfy { $0.isRetained(by: sourcePolicy) }
+            }
             return LanguageRow(code: code, result: result, exists: exists, local: local,
                 downloaded: downloaded, checked: checked)
         }
@@ -607,6 +620,8 @@ struct SubtitleEditorModel {
         rows[row].checked = checked
         if rows[row].hasRetainableSource {
             sourcePolicy.keepOverrides[rows[row].code] = checked
+        } else if let result = rows[row].result {
+            resultSelections[Self.selectionID(result)] = checked
         }
     }
 
@@ -628,13 +643,20 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
     private let popup = NSPopUpButton()
     private let table = NSTableView()
     private let removeUnused = NSButton(checkboxWithTitle: "Remove any existing languages not selected", target: nil, action: nil)
+    private let convertBitmap = NSButton(checkboxWithTitle: "Create text subtitles from VobSub when needed", target: nil, action: nil)
+    private let keepBitmap = NSButton(checkboxWithTitle: "Keep VobSub originals used for conversion", target: nil, action: nil)
+    private let removeBitmap = NSButton(checkboxWithTitle: "Remove all original VobSub subtitles", target: nil, action: nil)
 
-    init(model: SubtitleEditorModel) {
+    var useVobSub: Bool { convertBitmap.state == .on }
+    var keepVobSub: Bool { keepBitmap.state == .on }
+    var removeAllVobSub: Bool { removeBitmap.state == .on }
+
+    init(model: SubtitleEditorModel, policy: SubtitleSavePolicy) {
         self.model = model
-        super.init(frame: NSRect(x: 0, y: 0, width: 520, height: 285))
-        popup.frame = NSRect(x: 0, y: 255, width: bounds.width, height: 26)
+        super.init(frame: NSRect(x: 0, y: 0, width: 520, height: 357))
+        popup.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 26)
         popup.autoresizingMask = [.width]
-        popup.addItems(withTitles: model.releases.isEmpty ? ["No subtitles found"] : model.releases.enumerated().map { index, release in
+        popup.addItems(withTitles: model.releases.isEmpty ? ["No online subtitle releases"] : model.releases.enumerated().map { index, release in
             Self.fittedTitle("\(index + 1). " + release.name, width: bounds.width - 45)
         })
         for (index, release) in model.releases.enumerated() {
@@ -646,7 +668,7 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         popup.action = #selector(releaseChanged(_:))
         popup.setAccessibilityLabel("Ranked subtitle releases")
         addSubview(popup)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 65, width: bounds.width, height: 180))
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 142, width: bounds.width, height: 215))
         scroll.autoresizingMask = [.width]
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -662,16 +684,40 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         table.setAccessibilityLabel("Subtitle languages")
         scroll.documentView = table
         addSubview(scroll)
-        removeUnused.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 26)
+        removeUnused.frame = NSRect(x: 0, y: 106, width: bounds.width, height: 26)
         removeUnused.autoresizingMask = [.width]
         removeUnused.state = model.removeUnselected ? .on : .off
         removeUnused.target = self
         removeUnused.action = #selector(removalChanged(_:))
         addSubview(removeUnused)
+        for (button, y, enabled) in [
+            (removeBitmap, 82.0, policy.removeAllVobSub),
+            (convertBitmap, 58.0, policy.useVobSub),
+            (keepBitmap, 34.0, policy.keepVobSub)
+        ] {
+            let indent: CGFloat = button === keepBitmap ? 18 : 0
+            button.frame = NSRect(x: indent, y: y, width: bounds.width - indent, height: 24)
+            button.autoresizingMask = [.width]
+            button.state = enabled ? .on : .off
+            addSubview(button)
+        }
+        convertBitmap.target = self
+        convertBitmap.action = #selector(bitmapSettingsChanged(_:))
+        removeBitmap.target = self
+        removeBitmap.action = #selector(bitmapSettingsChanged(_:))
+        updateBitmapControls()
         table.reloadData()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func bitmapSettingsChanged(_ sender: NSButton) {
+        updateBitmapControls()
+    }
+
+    private func updateBitmapControls() {
+        keepBitmap.isEnabled = convertBitmap.state == .on && removeBitmap.state != .on
+    }
 
     private static func fittedTitle(_ title: String, width: CGFloat) -> String {
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
@@ -747,55 +793,6 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
 }
 
 
-/// A settings panel avoids the icon column reserved by NSAlert.
-final class SubtitleSettingsPanel: NSWindowController, NSWindowDelegate {
-    init(settingsView: NSView) {
-        let width = settingsView.frame.width + 40
-        let height = settingsView.frame.height + 110
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = "Subtitle lookup settings"
-        super.init(window: panel)
-        panel.delegate = self
-        guard let content = panel.contentView else { return }
-        let description = NSTextField(wrappingLabelWithString: "Search when files are added to the queue. API keys are saved in user preferences.")
-        description.frame = NSRect(x: 20, y: height - 55, width: width - 40, height: 35)
-        content.addSubview(description)
-        settingsView.frame.origin = NSPoint(x: 20, y: 50)
-        content.addSubview(settingsView)
-        let save = NSButton(title: "Save", target: self, action: #selector(save(_:)))
-        save.bezelStyle = .rounded
-        save.frame = NSRect(x: width - 100, y: 12, width: 80, height: 28)
-        save.keyEquivalent = "\r"
-        content.addSubview(save)
-        panel.defaultButtonCell = save.cell as? NSButtonCell
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel(_:)))
-        cancel.bezelStyle = .rounded
-        cancel.frame = NSRect(x: width - 190, y: 12, width: 80, height: 28)
-        cancel.keyEquivalent = "\u{1b}"
-        content.addSubview(cancel)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func runModal() -> NSApplication.ModalResponse {
-        guard let window else { return .cancel }
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        let response = NSApp.runModal(for: window)
-        window.orderOut(nil)
-        return response
-    }
-
-    @objc private func save(_ sender: NSButton) { NSApp.stopModal(withCode: .OK) }
-    @objc private func cancel(_ sender: NSButton) { NSApp.stopModal(withCode: .cancel) }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        NSApp.stopModal(withCode: .cancel)
-        return true
-    }
-}
-
 final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
     init(editor: SubtitleEditorView) {
         let width = editor.frame.width + 40
@@ -806,7 +803,7 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
         super.init(window: panel)
         panel.delegate = self
         guard let content = panel.contentView else { return }
-        let description = NSTextField(labelWithString: "Choose a release and the languages to download.")
+        let description = NSTextField(labelWithString: "Choose subtitle languages and conversion options.")
         description.frame = NSRect(x: 20, y: height - 42, width: width - 40, height: 22)
         description.autoresizingMask = [.width, .minYMargin]
         content.addSubview(description)
@@ -814,8 +811,7 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
         editor.autoresizingMask = [.width]
         content.addSubview(editor)
         for (title, x, buttonWidth, response) in [
-            ("Settings…", 20.0, 95.0, NSApplication.ModalResponse.alertThirdButtonReturn.rawValue),
-            ("Search Again", 125.0, 110.0, NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3),
+            ("Search Again", 20.0, 110.0, NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3),
             ("Close", width - 190, 80.0, NSApplication.ModalResponse.alertSecondButtonReturn.rawValue),
             ("Apply", width - 100, 80.0, NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
         ] {

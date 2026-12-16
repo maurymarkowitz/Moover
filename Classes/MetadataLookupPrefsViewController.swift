@@ -15,7 +15,7 @@ final class MetadataLookupPrefsViewController: NSViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
 
-        let intelligence = NSButton(checkboxWithTitle: NSLocalizedString("Allow Apple Intelligence to guess file", comment: ""),
+        let intelligence = NSButton(checkboxWithTitle: NSLocalizedString("Allow Apple Intelligence to guess file (if needed)", comment: ""),
                                     target: self, action: #selector(intelligenceChanged(_:)))
         intelligence.isEnabled = FilenameParserMode.appleIntelligenceAvailable
         intelligence.state = Prefs.filenameParserMode == .appleIntelligence ? .on : .off

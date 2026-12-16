@@ -210,7 +210,8 @@ struct SubtitleCoverageTests {
         let item = item(["en"], tracks: [track(kMP42SubtitleCodecType_SSA, "en")])
         #expect(item.subtitleFormatReadiness == .unchanged)
         #expect(item.missingSubtitleLanguages.isEmpty)
-        #expect(item.subtitleFormatTooltip.contains("ASS/SSA subtitles already exist in English and will be converted to tx3g."))
+        #expect(item.subtitleFormatTooltip.contains("English subtitles are already in the file."))
+        #expect(item.subtitleFormatTooltip.contains("Existing text subtitles will be converted to tx3g."))
     }
 
     @Test("Bitmap-only coverage is green and retains VobSub alongside OCR")
@@ -259,27 +260,27 @@ struct SubtitleCoverageTests {
         #expect(item.missingSubtitleLanguages == ["fr"])
         item.addPendingSubtitle(PendingQueueSubtitle(id: UUID(), data: Data(), format: "srt", language: "fr", title: "French", providerName: "OpenSubtitles"))
         #expect(item.missingSubtitleLanguages.isEmpty)
-        #expect(item.subtitleFormatTooltip.contains("French subtitles were missing but were found on OpenSubtitles and will be added."))
+        #expect(item.subtitleFormatTooltip.contains("French was found online and will be added."))
     }
 
-    @Test("Local and online additions identify their sources")
+    @Test("Local and online subtitles contribute to selected language coverage")
     func additionSources() {
         let item = item(["en", "fr", "es"], tracks: [track(kMP42SubtitleCodecType_3GText, "en")])
         item.recordSubtitleSources([track(kMP42SubtitleCodecType_Text, "fr")], append: true)
-        #expect(item.subtitleFormatTooltip.contains("French subtitles were missing but were found in a file and will be added."))
-        #expect(!item.subtitleFormatTooltip.contains("SRT/text subtitles already exist"))
+        #expect(item.missingSubtitleLanguages == ["es"])
+        #expect(item.subtitleFormatTooltip.contains("Subtitles for some of your selected languages are already in the file."))
         item.addPendingSubtitle(.init(id: UUID(), data: Data(), format: "srt", language: "es", title: "Spanish", providerName: "Wyzie"))
-        #expect(item.subtitleFormatTooltip.contains("found in a file and on Wyzie"))
-        #expect(!item.subtitleFormatTooltip.contains("found online"))
+        #expect(item.missingSubtitleLanguages.isEmpty)
+        #expect(item.subtitleFormatTooltip.contains("Spanish was found online and will be added."))
     }
 
-    @Test("Removal policies exclude embedded coverage but retain newly imported local tracks")
+    @Test("Removal policies exclude unselected languages and retain selected local tracks")
     func removalCoverage() {
         let sources = [SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: "en")]
-        let policy = SubtitleSavePolicy(mainLanguage: "en", languages: ["en"], removeAll: true, removeUnselected: false)
+        let policy = SubtitleSavePolicy(mainLanguage: "fr", languages: ["fr"], removeAll: false, removeUnselected: true)
         #expect(SubtitleSourceSummary.missingLanguages(selected: ["en"], sources: sources, policy: policy, added: []) == ["en"])
-        let local = SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: "en", isLocal: true)
-        #expect(SubtitleSourceSummary.missingLanguages(selected: ["en"], sources: [local], policy: policy, added: []).isEmpty)
+        let local = SubtitleSourceSummary(format: kMP42SubtitleCodecType_3GText, language: "fr", isLocal: true)
+        #expect(SubtitleSourceSummary.missingLanguages(selected: ["fr"], sources: [local], policy: policy, added: []).isEmpty)
     }
 
     @Test("Regional coverage accepts a generic selection without conflating specific variants")
@@ -299,7 +300,7 @@ struct SubtitleCoverageTests {
 
 @Suite("Local subtitle working-file retention")
 struct LocalSubtitleRetentionTests {
-    @Test("Remove all clears embedded tracks without removing new local subtitles or importing them twice")
+    @Test("Unselected embedded subtitles are removed while a selected local subtitle is imported once")
     func localRetention() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -310,11 +311,11 @@ struct LocalSubtitleRetentionTests {
                              destination: root.appendingPathComponent("Example.Series.Episode2.mp4"))
         let file = MP42File()
         let original = MP42SubtitleTrack()
-        original.language = "fr"
+        original.language = "en"
         file.addTrack(original)
         item.mp4File = file
         item.recordSubtitleSources([original])
-        let policy = SubtitleSavePolicy(mainLanguage: "fr", languages: ["fr"], removeAll: true, removeUnselected: false)
+        let policy = SubtitleSavePolicy(mainLanguage: "fr", languages: ["fr"], removeAll: false, removeUnselected: true)
         item.configureSubtitleSavePolicy(policy)
         try file.applyQueueSubtitles([], policy: policy)
         let action = QueueSubtitlesAction()
@@ -366,6 +367,20 @@ struct LocalSubtitleMatchingTests {
         let video = URL(fileURLWithPath: "/Media/" + fixture.video)
         let subtitle = URL(fileURLWithPath: "/Media/Unrelated Folder/Another Folder/" + fixture.subtitle)
         #expect((LocalSubtitleMatching.score(video: video, subtitle: subtitle) != nil) == fixture.matches)
+    }
+
+    @Test("An exact adjacent sidecar matches an episode identified by metadata")
+    func adjacentSidecarForEmbeddedEpisode() {
+        let video = URL(fileURLWithPath: "/Media/queue test.mp4")
+        let adjacent = URL(fileURLWithPath: "/Media/queue test.fr.srt")
+        let elsewhere = URL(fileURLWithPath: "/Media/other/queue test.fr.srt")
+        #expect(LocalSubtitleMatching.score(video: video, subtitle: adjacent,
+            title: "The Hitchhiker's Guide to the Galaxy", season: 1, episode: 1) != nil)
+        #expect(LocalSubtitleMatching.score(video: video, subtitle: elsewhere,
+            title: "The Hitchhiker's Guide to the Galaxy", season: 1, episode: 1) == nil)
+        let conflicting = URL(fileURLWithPath: "/Media/queue test S01E02.fr.srt")
+        #expect(LocalSubtitleMatching.score(video: video, subtitle: conflicting,
+            title: "The Hitchhiker's Guide to the Galaxy", season: 1, episode: 1) == nil)
     }
 
     @Test("Embedded episode metadata can identify an episode with a misspelled filename")
@@ -447,7 +462,7 @@ struct RestoredSubtitleAdditionTests {
         restored.subtitleLookup.reset()
         restored.subtitleLookup.skip(.disabled, message: "Downloaded subtitles cover the selected languages.")
         #expect(restored.subtitleLookup.hasCurrentSelection(restored.pendingSubtitles))
-        #expect(restored.subtitleFormatTooltip.contains("English subtitles were missing but were found on \(QueueSubtitleSettings.load().provider.title) and will be added."))
+        #expect(restored.subtitleFormatTooltip.contains("English subtitles were found online and will be added."))
         #expect(!restored.subtitleFormatTooltip.contains("No retained"))
         #expect(restored.subtitleLookupStatusTooltip.isEmpty)
         restored.setPendingSubtitle(nil)
@@ -488,14 +503,14 @@ struct MixedSubtitleStatusTests {
         #expect(item.hasRetainedTextSubtitles)
         #expect(item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles) == (addedLanguage != "en"))
         let tooltip = item.subtitleTooltip
-        #expect(tooltip.hasPrefix("tx3g subtitles already exist in English."))
+        #expect(tooltip.hasPrefix("English subtitles are already in the file"))
         #expect(!tooltip.contains("English subtitles were missing"))
         if addedLanguage == "en" {
             #expect(item.pendingSubtitles.isEmpty)
             #expect(!tooltip.contains("found online"))
             #expect(!tooltip.contains("Additional English"))
         } else {
-            #expect(tooltip.contains("French subtitles were missing but were found on \(QueueSubtitleSettings.load().provider.title) and will be added."))
+            #expect(tooltip.contains("French was found online and will be added."))
         }
         #expect(tooltip.hasSuffix("Existing VobSub tracks in English will be copied as-is. Double click to edit."))
     }
@@ -509,10 +524,12 @@ struct MixedSubtitleStatusTests {
         text.language = "en"
         item.recordSubtitleSources([text])
         item.finishFileReadinessIndicatorCheck()
-        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"], removeAll: true, removeUnselected: false))
+        var policy = SubtitleSavePolicy(mainLanguage: "en", languages: ["en"], removeAll: false, removeUnselected: false)
+        policy.keepOverrides["en"] = false
+        item.configureSubtitleSavePolicy(policy)
         item.addPendingSubtitle(.init(id: UUID(), data: Data(), format: "srt", language: "en", title: "Downloaded"))
         #expect(!item.hasRetainedTextSubtitles)
-        #expect(item.subtitleFormatTooltip.contains("English subtitles were missing but were found on \(QueueSubtitleSettings.load().provider.title) and will be added."))
+        #expect(item.subtitleFormatTooltip.contains("English subtitles were found online and will be added."))
         #expect(!item.subtitleFormatTooltip.contains("Additional English"))
     }
 }
@@ -548,7 +565,7 @@ struct RedundantSubtitleDownloadTests {
         #expect(item.subtitleLookup.hasCurrentSelection(item.pendingSubtitles))
         #expect(!item.subtitleTooltip.contains("English subtitles were missing"))
         #expect(!item.subtitleTooltip.contains("Additional English"))
-        #expect(item.subtitleTooltip.contains("French subtitles were missing but were found on \(QueueSubtitleSettings.load().provider.title) and will be added."))
+        #expect(item.subtitleTooltip.contains("French was found online and will be added."))
     }
 }
 
@@ -1413,6 +1430,44 @@ struct MatroskaMetadataTests {
     }
     private func string(_ metadata: MP42Metadata, _ key: String) -> String? {
         metadata.metadataItemsFiltered(byIdentifier: key).first?.stringValue
+    }
+
+    @Test("Audit queued MKV preparation against imported metadata")
+    func auditQueuePreparation() throws {
+        let source = try fixture(tags: group([("TITLE", "Audit title"), ("UNRECOGNIZED_AUDIT_FIELD", "kept source evidence")]))
+        defer { try? FileManager.default.removeItem(at: source) }
+        let before = try Data(contentsOf: source)
+        let importer = try MP42FileImporter(url: source)
+        let item = QueueItem(fileURL: source, destination: source.deletingPathExtension().appendingPathExtension("mp4"))
+        let current = QueueMetadataPreferencesSnapshot.current
+        item.setMetadataPreferencesSnapshot(.init(movieResultMap: current.movieResultMap,
+            tvShowResultMap: current.tvShowResultMap, keepEmptyAnnotations: current.keepEmptyAnnotations,
+            overwriteExistingAnnotations: current.overwriteExistingAnnotations,
+            addOriginalHash: false, addOriginalFilename: false))
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"],
+            removeAll: false, removeUnselected: false, searchLocalFiles: false, useVobSub: false))
+        try item.prepare(runActions: false)
+        let working = try #require(item.mp4File)
+        #expect(string(working.metadata, MP42MetadataKeyName) == string(importer.metadata, MP42MetadataKeyName))
+        #expect(working.tracks.count == importer.tracks.count)
+        let importedTags = importer.metadata.freeformItems(forNamespace: "com.moover", name: "MKV_TAGS_EBML")
+            .flatMap(\.values).map(\.data)
+        #expect(!importedTags.isEmpty)
+        #expect(working.metadata.freeformItems(forNamespace: "com.moover", name: "MKV_TAGS_EBML")
+            .flatMap(\.values).map(\.data) == importedTags)
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: archive)
+        let restored = try #require(decoded)
+        let restoredFile = try #require(restored.mp4File)
+        #expect(restoredFile.metadata.freeformItems(forNamespace: "com.moover", name: "MKV_TAGS_EBML")
+            .flatMap(\.values).map(\.data) == importedTags)
+        let output = source.deletingPathExtension().appendingPathExtension("mp4")
+        defer { try? FileManager.default.removeItem(at: output) }
+        let saved = try ProtectedMediaSave.save(restoredFile, to: output, options: [:], confirmOverwrite: { true })
+        #expect(saved.metadata.freeformItems(forNamespace: "com.moover", name: "MKV_TAGS_EBML")
+            .flatMap(\.values).map(\.data) == importedTags)
+        let after = try Data(contentsOf: source)
+        #expect(after == before)
     }
 
     @Test("MKV language variants, default/forced selection and accessibility survive MP4 import")
@@ -2382,6 +2437,18 @@ extension SubtitleSourcePreferenceTests {
 
 @Suite("Original file metadata preferences")
 struct OriginalFileMetadataPreferenceTests {
+    private func configureIdentityPreferences(_ item: QueueItem, addHash: Bool, addFilename: Bool) {
+        let current = QueueMetadataPreferencesSnapshot.current
+        item.setMetadataPreferencesSnapshot(QueueMetadataPreferencesSnapshot(
+            movieResultMap: current.movieResultMap,
+            tvShowResultMap: current.tvShowResultMap,
+            keepEmptyAnnotations: current.keepEmptyAnnotations,
+            overwriteExistingAnnotations: current.overwriteExistingAnnotations,
+            addOriginalHash: addHash,
+            addOriginalFilename: addFilename
+        ))
+    }
+
     @Test("Hash and filename additions are independently controlled",
           arguments: [(false, false), (true, false), (false, true), (true, true)])
     func additionSwitches(_ flags: (Bool, Bool)) {
@@ -2390,7 +2457,8 @@ struct OriginalFileMetadataPreferenceTests {
         let file = MP42File()
         item.mp4File = file
         item.cacheSubtitleFileHash(metadata: file.metadata, calculate: { _ in "0123456789abcdef" })
-        item.stageOriginalFileIdentity(addHash: flags.0, addFilename: flags.1)
+        configureIdentityPreferences(item, addHash: flags.0, addFilename: flags.1)
+        item.stageOriginalFileIdentity()
         MooverReleaseMetadata.apply(to: file.metadata, sourceURL: item.fileURL, addOriginalFilename: flags.1)
         #expect(file.metadata.freeformStrings(name: "ORIGINAL_HASH") == (flags.0 ? ["0123456789abcdef"] : []))
         #expect(file.metadata.freeformStrings(name: "ORIGINAL_FILENAME") == (flags.1 ? ["Original.Release.mkv"] : []))
@@ -2409,10 +2477,12 @@ struct OriginalFileMetadataPreferenceTests {
             calculations += 1
             return "0123456789abcdef"
         })
-        item.stageOriginalFileIdentity(addHash: true, addFilename: true)
+        configureIdentityPreferences(item, addHash: true, addFilename: true)
+        item.stageOriginalFileIdentity()
         #expect(calculations == 0)
         #expect(QueueClearExistingMetadataAction().runAction(item))
-        item.stageOriginalFileIdentity(addHash: false, addFilename: false)
+        configureIdentityPreferences(item, addHash: false, addFilename: false)
+        item.stageOriginalFileIdentity()
         #expect(file.metadata.freeformStrings(name: "ORIGINAL_HASH") == ["fedcba9876543210"])
         #expect(file.metadata.freeformStrings(name: "ORIGINAL_FILENAME") == ["Original.mkv"])
         #expect(item.subtitleLookupFilename == "Original.mkv")
@@ -2428,7 +2498,8 @@ struct OriginalFileMetadataPreferenceTests {
                                        forNamespace: "com.moover", name: "ORIGINAL_HASH")
         file.metadata.setFreeformString("", name: "ORIGINAL_FILENAME")
         item.cacheSubtitleFileHash(metadata: file.metadata, calculate: { _ in "0123456789abcdef" })
-        item.stageOriginalFileIdentity(addHash: true, addFilename: true)
+        configureIdentityPreferences(item, addHash: true, addFilename: true)
+        item.stageOriginalFileIdentity()
         #expect(file.metadata.freeformStrings(name: "ORIGINAL_FILENAME") == [""])
         #expect(file.metadata.freeformItems(forNamespace: "com.moover", name: "ORIGINAL_HASH").first?.values.first?.data == Data([1, 2]))
     }

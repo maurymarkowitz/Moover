@@ -57,6 +57,10 @@ enum AudioFormatPolicy {
     static func plan(for track: MP42AudioTrack, settings: QueueAudioPreferencesSnapshot = .current) -> TrackPlan {
         let inputFormat = track.formatSummary
         let isSupported = isTrackMuxable(track.format) || trackNeedConversion(track.format)
+        if track.fallbackTrack != nil && isTrackMuxable(track.format) {
+            return TrackPlan(outputFormats: [inputFormat], requiresConversion: false, isSupported: isSupported,
+                             tooltip: "\(inputFormat) audio and its existing fallback will be kept.")
+        }
         var outputFormats = [inputFormat]
         var requiresConversion = false
         var keepsOriginal = false
@@ -116,13 +120,24 @@ enum AudioFormatPolicy {
         let drc = settings.drc
         let mixdown = MP42AudioMixdown(settings.mixdown)
 
+        // Converting a track that already points to a fallback can invalidate
+        // that relationship; leave it for explicit editing instead.
+        if track.fallbackTrack != nil && isTrackMuxable(track.format) { return }
+
+        func setConversion(_ conversion: MP42AudioConversionSettings, on audio: MP42AudioTrack) {
+            let name = audio.name
+            audio.conversionSettings = conversion
+            if audio.name != name { audio.name = name }
+        }
+
         if track.format == kMP42AudioCodecType_AC3 ||
             track.format == kMP42AudioCodecType_EnhancedAC3 {
             if settings.convertAC3 {
                 if settings.keepAC3 && track.fallbackTrack == nil {
                     let copy = track.copy() as! MP42AudioTrack
+                    copy.followsTrack = track.followsTrack
                     let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                    copy.conversionSettings = settings
+                    setConversion(settings, on: copy)
                     track.fallbackTrack = copy
                     track.isEnabled = false
                     mp4.addTrack(copy)
@@ -134,16 +149,18 @@ enum AudioFormatPolicy {
             switch settings.dtsOptions {
             case 1:
                 let copy = track.copy() as! MP42AudioTrack
+                copy.followsTrack = track.followsTrack
                 let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                copy.conversionSettings = settings
+                setConversion(settings, on: copy)
                 track.fallbackTrack = copy
                 track.isEnabled = false
-                track.conversionSettings = MP42AudioConversionSettings(format: kMP42AudioCodecType_AC3, bitRate: 640, mixDown: kMP42AudioMixdown_None, drc: drc)
+                setConversion(MP42AudioConversionSettings(format: kMP42AudioCodecType_AC3, bitRate: 640, mixDown: kMP42AudioMixdown_None, drc: drc), on: track)
                 mp4.addTrack(copy)
             case 2:
                 let copy = track.copy() as! MP42AudioTrack
+                copy.followsTrack = track.followsTrack
                 let settings = MP42AudioConversionSettings(format: kMP42AudioCodecType_MPEG4AAC, bitRate: bitrate, mixDown: mixdown, drc: drc)
-                copy.conversionSettings = settings
+                setConversion(settings, on: copy)
                 track.fallbackTrack = copy
                 track.isEnabled = false
                 mp4.addTrack(copy)
@@ -153,12 +170,12 @@ enum AudioFormatPolicy {
         }
 
         if trackNeedConversion(track.format) || conversionNeeded {
-            track.conversionSettings = MP42AudioConversionSettings(
+            setConversion(MP42AudioConversionSettings(
                 format: kMP42AudioCodecType_MPEG4AAC,
                 bitRate: bitrate,
                 mixDown: mixdown,
                 drc: drc
-            )
+            ), on: track)
         }
     }
 }
@@ -421,9 +438,16 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
     var removedVobSub: [MP42Track] = []
     var vobSubOriginals: [MP42Track] = []
     var vobSubGenerated: [MP42Track] = []
+    // Keep inactive OCR tracks while conversion is off so their edits can return.
+    var inactiveVobSubOriginals: [MP42Track] = []
+    var inactiveVobSubGenerated: [MP42Track] = []
+    var deletedVobSubOriginals: [MP42Track] = []
     var vobSubOriginalEnabled: [Bool] = []
     var removedOriginals: [MP42Track] = []
     var removedPositions: [Int] = []
+    // References displaced by reversible subtitle removal.
+    var removedLinkOwners: [MP42Track] = []
+    var removedLinkTargets: [MP42Track] = []
     var policy: SubtitleSavePolicy?
     var needsRestoration = false
     var archivedSelectionIDs: [UUID] = []
@@ -439,10 +463,15 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
         coder.encode(removedVobSub, forKey: "removedVobSub")
         coder.encode(vobSubOriginals, forKey: "vobSubOriginals")
         coder.encode(vobSubGenerated, forKey: "vobSubGenerated")
+        coder.encode(inactiveVobSubOriginals, forKey: "inactiveVobSubOriginals")
+        coder.encode(inactiveVobSubGenerated, forKey: "inactiveVobSubGenerated")
+        coder.encode(deletedVobSubOriginals, forKey: "deletedVobSubOriginals")
         coder.encode(vobSubOriginalEnabled, forKey: "vobSubOriginalEnabled")
         coder.encode(localTracks, forKey: "localTracks")
         coder.encode(removedOriginals, forKey: "removedOriginals")
         coder.encode(removedPositions, forKey: "removedPositions")
+        coder.encode(removedLinkOwners, forKey: "removedLinkOwners")
+        coder.encode(removedLinkTargets, forKey: "removedLinkTargets")
     }
 
     required init?(coder: NSCoder) {
@@ -454,12 +483,23 @@ final class QueueSubtitleWorkingState: NSObject, NSSecureCoding {
             vobSubGenerated = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "vobSubGenerated") as? [MP42Track] ?? []
             vobSubOriginalEnabled = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "vobSubOriginalEnabled") as? [NSNumber])?.map(\.boolValue) ?? []
         }
+        if coder.containsValue(forKey: "inactiveVobSubOriginals") {
+            inactiveVobSubOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "inactiveVobSubOriginals") as? [MP42Track] ?? []
+            inactiveVobSubGenerated = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "inactiveVobSubGenerated") as? [MP42Track] ?? []
+        }
+        if coder.containsValue(forKey: "deletedVobSubOriginals") {
+            deletedVobSubOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "deletedVobSubOriginals") as? [MP42Track] ?? []
+        }
         if coder.containsValue(forKey: "localTracks") {
             localTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "localTracks") as? [MP42Track] ?? []
         }
         managedTracks = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "managedTracks") as? [MP42Track] ?? []
         removedOriginals = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedOriginals") as? [MP42Track] ?? []
         removedPositions = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "removedPositions") as? [NSNumber])?.map(\.intValue) ?? []
+        if coder.containsValue(forKey: "removedLinkOwners") {
+            removedLinkOwners = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedLinkOwners") as? [MP42Track] ?? []
+            removedLinkTargets = coder.decodeObject(of: [NSArray.self, MP42Track.self], forKey: "removedLinkTargets") as? [MP42Track] ?? []
+        }
         archivedSelectionIDs = (coder.decodeObject(of: [NSArray.self, NSString.self], forKey: "selectionIDs") as? [String] ?? []).compactMap(UUID.init(uuidString:))
         archivedTrackCounts = (coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "trackCounts") as? [NSNumber] ?? []).map(\.intValue)
         needsRestoration = true
@@ -477,14 +517,15 @@ extension MP42File {
 
     /// Apply selections to the working model, without writing the media file.
     /// Repeated calls preserve track edits and never import the same selection twice.
-    func applyQueueSubtitles(_ selections: [PendingQueueSubtitle], policy: SubtitleSavePolicy?) throws {
+    func applyQueueSubtitles(_ selections: [PendingQueueSubtitle], policy: SubtitleSavePolicy?,
+                             reactivating: Set<UUID> = []) throws {
         let state = queueSubtitleWorkingState ?? QueueSubtitleWorkingState()
-        if !state.needsRestoration, state.policy == policy,
+        if reactivating.isEmpty, !state.needsRestoration, state.policy == policy,
            Set(state.resources.keys) == Set(selections.map(\.id)) { return }
 
         // Validate every new source before changing the model.
         var imported: [UUID: QueueSubtitleImportResource] = [:]
-        for subtitle in selections where state.resources[subtitle.id] == nil {
+        for subtitle in selections where state.resources[subtitle.id] == nil || reactivating.contains(subtitle.id) {
             let resource = try subtitle.makeImportResource()
             for track in resource.tracks {
                 SubtitleFormatPolicy.configure(track: track, convertVobSub: policy?.useVobSub ?? Prefs.subtitleConvertBitmap)
@@ -492,7 +533,28 @@ extension MP42File {
             imported[subtitle.id] = resource
         }
         queueSubtitleWorkingState = state
-        removeTracks(state.vobSubGenerated.filter { generated in tracks.contains { $0 === generated } })
+        for id in reactivating {
+            state.resources.removeValue(forKey: id)
+        }
+        // Reuse generated tracks so edits made in the full editor survive
+        // changes to unrelated subtitle selection or retention options.
+        var previousGenerated: [ObjectIdentifier: (original: MP42Track, generated: MP42SubtitleTrack)] = [:]
+        for (original, generated) in zip(state.inactiveVobSubOriginals, state.inactiveVobSubGenerated) {
+            guard let generated = generated as? MP42SubtitleTrack else { continue }
+            previousGenerated[ObjectIdentifier(original)] = (original, generated)
+        }
+        for (original, generated) in zip(state.vobSubOriginals, state.vobSubGenerated) {
+            guard let generated = generated as? MP42SubtitleTrack else { continue }
+            if tracks.contains(where: { $0 === generated }) {
+                previousGenerated[ObjectIdentifier(original)] = (original, generated)
+            } else if !state.deletedVobSubOriginals.contains(where: { $0 === original }) {
+                // A track removed in the full editor must not reappear during preparation.
+                state.deletedVobSubOriginals.append(original)
+            }
+        }
+        let generatedToRemove = state.vobSubGenerated.filter { generated in tracks.contains { $0 === generated } }
+        preserveSubtitleLinks(affected: generatedToRemove, replacements: [:], in: state)
+        removeTracks(generatedToRemove)
         for (index, original) in state.vobSubOriginals.enumerated() {
             if index < state.vobSubOriginalEnabled.count { original.isEnabled = state.vobSubOriginalEnabled[index] }
             let isRemovedLocal = state.localTracks.contains { $0 === original } && policy?.searchLocalFiles == false
@@ -506,6 +568,7 @@ extension MP42File {
         state.vobSubGenerated = []
         state.vobSubOriginalEnabled = []
         var restoredPositions: [ObjectIdentifier: Int] = [:]
+        var restoredTracks: [ObjectIdentifier: MP42Track] = [:]
         let isRestoring = state.needsRestoration
         if isRestoring {
             var offset = 0
@@ -515,6 +578,7 @@ extension MP42File {
                 let archived = Array(state.managedTracks[offset..<end])
                 offset = end
                 guard let resource = imported[id] else { continue }
+                if reactivating.contains(id) { continue }
                 var retained: [MP42SubtitleTrack] = []
                 for (old, replacement) in zip(archived, resource.tracks) {
                     // Preserve both edits and explicit deletions made in the track editor.
@@ -527,11 +591,15 @@ extension MP42File {
                     replacement.conversionSettings = old.conversionSettings
                     replacement.mediaCharacteristicTags = old.mediaCharacteristicTags
                     retained.append(replacement)
+                    restoredTracks[ObjectIdentifier(old)] = replacement
                     restoredPositions[ObjectIdentifier(replacement)] = position
                 }
                 resource.tracks = retained
             }
-            removeTracks(state.managedTracks.filter { track in tracks.contains { $0 === track } })
+            let oldManagedTracks = state.managedTracks.filter { track in tracks.contains { $0 === track } }
+            let retainedManagedTracks = oldManagedTracks.filter { restoredTracks[ObjectIdentifier($0)] != nil }
+            preserveSubtitleLinks(affected: retainedManagedTracks, replacements: restoredTracks, in: state)
+            removeTracks(oldManagedTracks)
             state.managedTracks = []
             state.needsRestoration = false
         }
@@ -564,12 +632,19 @@ extension MP42File {
             }
             return policy?.removes(language: track.language) == true
         }
+        var removalCopies: [ObjectIdentifier: MP42Track] = [:]
         for (position, track) in originalsToRemove {
             if let backup = track.copy() as? MP42Track {
+                removalCopies[ObjectIdentifier(track)] = backup
+                // The reversible copy must retain its local-source identity.
+                if let localIndex = state.localTracks.firstIndex(where: { $0 === track }) {
+                    state.localTracks[localIndex] = backup
+                }
                 state.removedOriginals.append(backup)
                 state.removedPositions.append(position)
             }
         }
+        preserveSubtitleLinks(affected: originalsToRemove.map(\.element), replacements: removalCopies, in: state)
         removeTracks(originalsToRemove.map(\.element))
 
         if !isRestoring, let policy, state.policy != policy || selections.contains(where: { imported[$0.id] != nil && SubtitleSavePolicy.normalized($0.language) == SubtitleSavePolicy.normalized(policy.mainLanguage) }),
@@ -583,7 +658,7 @@ extension MP42File {
             guard let resource = imported[subtitle.id] else { continue }
             for track in resource.tracks {
                 let main = policy.map { SubtitleSavePolicy.normalized(subtitle.language) == SubtitleSavePolicy.normalized($0.mainLanguage) } ?? true
-                if !isRestoring { track.isEnabled = !hasEnabled && main }
+                if !isRestoring || reactivating.contains(subtitle.id) { track.isEnabled = !hasEnabled && main }
                 hasEnabled = hasEnabled || track.isEnabled
                 addTrack(track)
                 if let position = restoredPositions[ObjectIdentifier(track)],
@@ -594,7 +669,12 @@ extension MP42File {
             state.resources[subtitle.id] = resource
         }
         state.managedTracks = selections.flatMap { state.resources[$0.id]?.tracks ?? [] }
-        reconcileVobSub(in: state, policy: policy)
+        reconcileVobSub(in: state, policy: policy,
+                        previousGenerated: previousGenerated.mapValues(\.generated))
+        let activeOriginals = Set(state.vobSubOriginals.map(ObjectIdentifier.init))
+        let inactive = previousGenerated.values.filter { !activeOriginals.contains(ObjectIdentifier($0.original)) }
+        state.inactiveVobSubOriginals = inactive.map(\.original)
+        state.inactiveVobSubGenerated = inactive.map(\.generated)
         if policy?.removeAllVobSub ?? Prefs.subtitleRemoveAllVobSub {
             // OCR copies still report their source format until save; keep those tx3g outputs.
             let generated = Set(state.vobSubGenerated.map(ObjectIdentifier.init))
@@ -602,13 +682,66 @@ extension MP42File {
                 $0 is MP42SubtitleTrack && $0.format == kMP42SubtitleCodecType_VobSub &&
                 !generated.contains(ObjectIdentifier($0))
             }
-            state.removedVobSub = originals
+            let newlyRemoved = originals.filter { original in
+                !state.removedVobSub.contains { $0 === original }
+            }
+            state.removedVobSub.append(contentsOf: newlyRemoved)
+            preserveSubtitleLinks(affected: originals, replacements: [:], in: state)
             removeTracks(originals)
+        }
+        // Restore only links whose endpoints are back and whose owner has not
+        // been assigned a different relationship while the target was absent.
+        let linkCount = min(state.removedLinkOwners.count, state.removedLinkTargets.count)
+        for index in (0..<linkCount).reversed() {
+            let owner = state.removedLinkOwners[index]
+            let target = state.removedLinkTargets[index]
+            guard tracks.contains(where: { $0 === owner }),
+                  tracks.contains(where: { $0 === target }) else { continue }
+            if let audio = owner as? MP42AudioTrack {
+                if audio.followsTrack == nil { audio.followsTrack = target }
+            } else if let subtitle = owner as? MP42SubtitleTrack {
+                if subtitle.forcedTrack == nil { subtitle.forcedTrack = target }
+            }
+            state.removedLinkOwners.remove(at: index)
+            state.removedLinkTargets.remove(at: index)
         }
         state.policy = policy
     }
 
-    private func reconcileVobSub(in state: QueueSubtitleWorkingState, policy: SubtitleSavePolicy?) {
+    private func preserveSubtitleLinks(affected: [MP42Track], replacements: [ObjectIdentifier: MP42Track],
+                                       in state: QueueSubtitleWorkingState) {
+        guard !affected.isEmpty else { return }
+        let affectedIDs = Set(affected.map(ObjectIdentifier.init))
+        for index in state.removedLinkOwners.indices {
+            let owner = state.removedLinkOwners[index]
+            state.removedLinkOwners[index] = replacements[ObjectIdentifier(owner)] ?? owner
+        }
+        for index in state.removedLinkTargets.indices {
+            let target = state.removedLinkTargets[index]
+            state.removedLinkTargets[index] = replacements[ObjectIdentifier(target)] ?? target
+        }
+        for owner in tracks {
+            let target: MP42Track?
+            if let audio = owner as? MP42AudioTrack {
+                target = audio.followsTrack
+            } else if let subtitle = owner as? MP42SubtitleTrack {
+                target = subtitle.forcedTrack
+            } else {
+                target = nil
+            }
+            guard let target,
+                  affectedIDs.contains(ObjectIdentifier(owner)) || affectedIDs.contains(ObjectIdentifier(target)) else { continue }
+            let savedOwner = replacements[ObjectIdentifier(owner)] ?? owner
+            let savedTarget = replacements[ObjectIdentifier(target)] ?? target
+            if !zip(state.removedLinkOwners, state.removedLinkTargets).contains(where: { $0.0 === savedOwner && $0.1 === savedTarget }) {
+                state.removedLinkOwners.append(savedOwner)
+                state.removedLinkTargets.append(savedTarget)
+            }
+        }
+    }
+
+    private func reconcileVobSub(in state: QueueSubtitleWorkingState, policy: SubtitleSavePolicy?,
+                                 previousGenerated: [ObjectIdentifier: MP42SubtitleTrack]) {
         guard policy?.useVobSub ?? Prefs.subtitleConvertBitmap else { return }
         let selected = policy?.languages ?? QueueSubtitleSettings.load().selectedLanguages
         var textLanguages = tracks.compactMap { $0 as? MP42SubtitleTrack }
@@ -617,18 +750,32 @@ extension MP42File {
         let originals = tracks.compactMap { $0 as? MP42SubtitleTrack }
             .filter { $0.format == kMP42SubtitleCodecType_VobSub }
         for original in originals {
+            let key = ObjectIdentifier(original)
+            if state.deletedVobSubOriginals.contains(where: { $0 === original }) {
+                if !(policy?.keepVobSub ?? Prefs.subtitleKeepVobSub) {
+                    state.removedVobSub.append(original)
+                    preserveSubtitleLinks(affected: [original], replacements: [:], in: state)
+                    removeTracks([original])
+                }
+                continue
+            }
             guard selected.contains(where: { SubtitleSourceSummary.matches(original.language, $0) }),
                   !textLanguages.contains(where: { SubtitleSourceSummary.matches($0, original.language) }),
-                  let text = original.copy() as? MP42SubtitleTrack else { continue }
+                  let text = previousGenerated[key] ?? (original.copy() as? MP42SubtitleTrack) else { continue }
             state.vobSubOriginals.append(original)
             state.vobSubOriginalEnabled.append(original.isEnabled)
-            text.conversionSettings = MP42ConversionSettings.subtitlesConversion()
-            text.name = SubtitleSourceSummary.languageName(original.language) + " subtitles"
+            if previousGenerated[key] == nil {
+                text.conversionSettings = MP42ConversionSettings.subtitlesConversion()
+                text.name = SubtitleSourceSummary.languageName(original.language) + " subtitles"
+            }
             original.isEnabled = false
             addTrack(text)
             state.vobSubGenerated.append(text)
             textLanguages.append(original.language)
-            if !(policy?.keepVobSub ?? Prefs.subtitleKeepVobSub) { removeTracks([original]) }
+            if !(policy?.keepVobSub ?? Prefs.subtitleKeepVobSub) {
+                preserveSubtitleLinks(affected: [original], replacements: [:], in: state)
+                removeTracks([original])
+            }
         }
     }
 }
@@ -685,6 +832,13 @@ enum ProtectedMediaSave {
                 throw CocoaError(.fileWriteUnknown)
             }
             return copy
+        }
+        if let track = file.tracks.first(where: { $0.conversionSettings?.format == 0 }) {
+            throw NSError(
+                domain: "org.moover.MediaSave",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "The output format for track \\(track.name) is missing. Reconfigure the track before saving."]
+            )
         }
         var working = try archivedCopy()
         // The framework's sandbox encoder can clear an already cached file bookmark.
@@ -782,7 +936,7 @@ struct FreeformMetadataRow {
     var title: String {
         let name = item.name ?? "(unnamed)"
         let title = item.namespaceName == "com.moover" ?
-            Self.fields.first(where: { $0.name == name })?.title ?? (isOriginalHash ? "Original OpenSubtitles Hash" : name) : name
+            Self.fields.first(where: { $0.name == name })?.title ?? (isOriginalHash ? "Original hash" : name) : name
         return item.values.count > 1 ? "\(title) [\((valueIndex ?? 0) + 1)]" : title
     }
     var details: String { "----:\(item.namespaceName ?? "(no namespace)"):\(item.name ?? "(unnamed)")" }

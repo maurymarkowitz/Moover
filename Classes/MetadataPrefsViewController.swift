@@ -16,6 +16,7 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
 
     @IBOutlet var tableView: NSTableView!
     @IBOutlet var availableValuesLabel: NSTextField!
+    @IBOutlet private var headingLabel: NSTextField!
 
     @IBOutlet var typesController: NSArrayController!
     @objc var types: [String]
@@ -131,19 +132,19 @@ class MetadataPrefsViewController : NSViewController, NSTableViewDelegate, NSTab
         view.addSubview(label)
         view.addSubview(applySetPopUp)
 
-        if let topConstraint = availableValuesLabel.superview?.constraints.first(where: {
-            $0.firstItem === availableValuesLabel && $0.firstAttribute == .top
+        if let topConstraint = headingLabel.superview?.constraints.first(where: {
+            $0.firstItem === headingLabel && $0.firstAttribute == .top && $0.secondItem === view
         }) {
             topConstraint.isActive = false
         }
 
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            label.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
             label.centerYAnchor.constraint(equalTo: applySetPopUp.centerYAnchor),
             applySetPopUp.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
-            applySetPopUp.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
-            availableValuesLabel.topAnchor.constraint(equalTo: applySetPopUp.bottomAnchor, constant: 12)
+            applySetPopUp.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            applySetPopUp.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+            headingLabel.topAnchor.constraint(equalTo: applySetPopUp.bottomAnchor, constant: 12)
         ])
 
         rebuildApplySetMenu()

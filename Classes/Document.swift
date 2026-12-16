@@ -81,6 +81,7 @@ final class Document: NSDocument {
     }
 
     func saveWorkingFileSafely(to url: URL, options: [String: Any]) throws -> MP42File {
+        guard saveQueueItem == nil else { throw CocoaError(.fileWriteUnsupportedScheme) }
         defer { cancelled = false }
         return try ProtectedMediaSave.save(mp4, to: url, options: options, isCancelled: { self.cancelled })
     }
@@ -99,6 +100,40 @@ final class Document: NSDocument {
     private var options: [String : Any]
     private var cancelled: Bool
     private var queueEditCallbacks: (onSave: () -> Void, onCloseWithoutSaving: () -> Void)?
+    private var saveQueueItem: (() throws -> Void)?
+
+    func setQueueBackedSave(_ save: @escaping () throws -> Void) {
+        saveQueueItem = save
+        updateChangeCount(.changeCleared)
+    }
+
+    private func persistQueueItem() throws {
+        guard let saveQueueItem else { return }
+        if let window = windowForSheet, !window.makeFirstResponder(nil) {
+            throw CocoaError(.userCancelled)
+        }
+        try saveQueueItem()
+        updateChangeCount(.changeCleared)
+    }
+
+    override func save(_ sender: Any?) {
+        guard saveQueueItem != nil else { super.save(sender); return }
+        do { try persistQueueItem() } catch { presentError(error) }
+    }
+
+    override func save(withDelegate delegate: Any?, didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        guard saveQueueItem != nil else {
+            super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
+            return
+        }
+        var succeeded = false
+        do { try persistQueueItem(); succeeded = true } catch { presentError(error) }
+        if let delegate = delegate as? NSObject, let selector = didSaveSelector, delegate.responds(to: selector) {
+            typealias SaveCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+            let callback = unsafeBitCast(delegate.method(for: selector), to: SaveCallback.self)
+            callback(delegate, selector, self, succeeded, contextInfo)
+        }
+    }
 
     private func saveOptions(for saveOperation: NSDocument.SaveOperationType) -> [String : Any] {
         var options = [String : Any]()
@@ -128,6 +163,15 @@ final class Document: NSDocument {
     override func canAsynchronouslyWrite(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType) -> Bool { return true }
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType, completionHandler: @escaping (Error?) -> Void) {
+        if saveQueueItem != nil {
+            guard saveOperation == .saveOperation else {
+                completionHandler(CocoaError(.fileWriteUnsupportedScheme))
+                return
+            }
+            do { try persistQueueItem(); completionHandler(nil) }
+            catch { completionHandler(error) }
+            return
+        }
         let docController = windowControllers.first as? DocumentWindowController
 
         let modifiedCompletionhandler = { (error: Error?) -> Void in
@@ -194,6 +238,7 @@ final class Document: NSDocument {
     }
 
     override func writeSafely(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType) throws {
+        guard saveQueueItem == nil else { throw CocoaError(.fileWriteUnsupportedScheme) }
         unblockUserInteraction()
         preventSleep()
 
@@ -287,6 +332,19 @@ final class Document: NSDocument {
     // MARK: User interface validation
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(save(_:)), let menuItem = item as? NSMenuItem {
+            menuItem.title = saveQueueItem == nil
+                ? NSLocalizedString("Save", comment: "Save document menu item")
+                : NSLocalizedString("Save Queue Item", comment: "Save a queued working document")
+        }
+        if saveQueueItem != nil {
+            switch item.action {
+            case #selector(save(_:)): return isDocumentEdited
+            case #selector(saveAs(_:)), #selector(saveTo(_:)), #selector(revertToSaved(_:)),
+                 #selector(sendToQueue(_:)), #selector(saveAndOptimize(_:)): return false
+            default: break
+            }
+        }
         switch item.action {
         case #selector(revertToSaved(_:)) where isDocumentEdited == true:
             return true

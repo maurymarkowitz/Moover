@@ -223,7 +223,7 @@
                                             <prototypeCellViews><tableCellView identifier="chapterLookupStatusColumn" id="chapter-lookup-status-cell"><rect key="frame" x="839" y="2" width="21" height="19"/><autoresizingMask key="autoresizingMask"/></tableCellView></prototypeCellViews>
                                         </tableColumn>
                                         <tableColumn identifier="infoColumn" editable="NO" width="44" minWidth="44" maxWidth="44" id="info-column">
-                                            <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Edit">
+                                            <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="center" title="Edit">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </tableHeaderCell>

@@ -33,15 +33,16 @@ class QueueClearExistingMetadataAction: NSObject, QueueActionProtocol {
     override init() {}
 
     func runAction(_ item: QueueItem) -> Bool {
-        if let metadata = item.mp4File?.metadata {
-            let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue | MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue | MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue | MP42MetadataItemDataType.image.rawValue
+        guard let metadata = item.mp4File?.metadata else { return false }
+        Self.clear(metadata)
+        return true
+    }
 
-            metadata.removeItems(metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes)))
-            metadata.removeAllFreeformMetadata()
-            metadata.removeAllQuickTimeSourceMetadata()
-            return true
-        }
-        return false
+    static func clear(_ metadata: MP42Metadata) {
+        let dataTypes: UInt = MP42MetadataItemDataType.string.rawValue | MP42MetadataItemDataType.stringArray.rawValue | MP42MetadataItemDataType.bool.rawValue | MP42MetadataItemDataType.integer.rawValue | MP42MetadataItemDataType.integerArray.rawValue | MP42MetadataItemDataType.date.rawValue | MP42MetadataItemDataType.image.rawValue
+        metadata.removeItems(metadata.metadataItemsFiltered(by: MP42MetadataItemDataType(rawValue: dataTypes)))
+        metadata.removeAllFreeformMetadata()
+        metadata.removeAllQuickTimeSourceMetadata()
     }
 
     func encode(with aCoder: NSCoder) {}
@@ -92,16 +93,17 @@ class QueueSetOutputFilenameAction: NSObject, QueueActionProtocol {
             && tvShowFormatTokensData == (try? JSONEncoder().encode(tvShow))
     }
 
+    func formattedName(for file: MP42File) -> String? {
+        guard let movieTokens = decodeTokens(from: movieFormatTokensData),
+              let tvShowTokens = decodeTokens(from: tvShowFormatTokensData) else {
+            return file.formattedFileName()
+        }
+        return file.formattedFileName(movieFormatTokens: movieTokens, tvShowFormatTokens: tvShowTokens)
+    }
+
     func runAction(_ item: QueueItem) -> Bool {
-        let formattedName: String? = {
-            guard let file = item.mp4File else { return nil }
-            guard let movieTokens = decodeTokens(from: movieFormatTokensData),
-                  let tvShowTokens = decodeTokens(from: tvShowFormatTokensData) else {
-                return file.formattedFileName()
-            }
-            return file.formattedFileName(movieFormatTokens: movieTokens, tvShowFormatTokens: tvShowTokens)
-        }()
-        if let formattedName {
+        guard let file = item.mp4File else { return false }
+        if let formattedName = formattedName(for: file) {
             let pathExtension = item.destURL.pathExtension
             let destURL = item.destURL.deletingLastPathComponent()
                 .appendingPathComponent(formattedName)
@@ -151,7 +153,9 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles, .skipsPackageDescendants],
             errorHandler: { _, _ in true }
-        ) else { return [] }
+        ) else {
+            return []
+        }
 
         var matches: [URL] = []
         for case let url as URL in entries {
@@ -171,6 +175,43 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
             matches.append(url)
         }
         return matches.sorted { $0.path < $1.path }
+    }
+
+    /// List matching sidecars independently of the languages selected for import.
+    static func discoverSidecars(for item: QueueItem) -> [SubtitleSourceSummary] {
+        let searchEnabled = item.subtitleSavePolicy?.searchLocalFiles ?? Prefs.subtitleSearchLocalFiles
+        guard searchEnabled else {
+            return []
+        }
+        #if SB_SANDBOX
+        let token = MP42SecurityAccessToken(object: item.fileURL as NSURL)
+        #endif
+        let metadata = item.mp4File?.metadata
+        let series = item.manualMetadataCandidate?.title
+            ?? metadata?.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue
+            ?? item.selectedParsedMetadataResult?.title
+        let season = item.seasonNumber
+            ?? metadata?.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVSeason).first?.numberValue?.intValue
+        let episode = item.episodeNumber
+            ?? metadata?.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVEpisodeNumber).first?.numberValue?.intValue
+        let candidates = externalSubtitleURLs(for: item.fileURL)
+        return candidates.flatMap { url -> [SubtitleSourceSummary] in
+            guard LocalSubtitleMatching.score(video: item.fileURL, subtitle: url, title: series,
+                    year: item.selectedParsedMetadataResult?.year, season: season, episode: episode) != nil else {
+                return []
+            }
+            do {
+                let importer = try MP42FileImporter(url: url)
+                let tracks = importer.tracks.compactMap { track -> SubtitleSourceSummary? in
+                    guard let subtitle = track as? MP42SubtitleTrack else { return nil }
+                    return SubtitleSourceSummary(format: subtitle.format, language: subtitle.language,
+                                                 isLocal: true, isAvailableOnly: true)
+                }
+                return tracks
+            } catch {
+                return []
+            }
+        }
     }
 
     func runAction(_ item: QueueItem) -> Bool {
@@ -231,7 +272,6 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
                 }
             guard !LocalSubtitleMatching.isAmbiguous(video: item.fileURL, subtitles: candidates.map(\.url),
                 year: item.selectedParsedMetadataResult?.year, season: season) else {
-                print("[Moover Subtitle Debug] Local subtitles skipped for \(item.fileURL.lastPathComponent), language=\(language): conflicting release years or seasons.")
                 continue
             }
             // Keep one best text track plus one original VobSub counterpart.
@@ -242,7 +282,6 @@ class QueueSubtitlesAction : NSObject, QueueActionProtocol {
                 selected.append(entry.track)
             }
         }
-        print("[Moover Subtitle Debug] Local subtitles for \(item.fileURL.lastPathComponent): \(matches.count) identity matches; \(selected.count) selected tracks.")
         let commit = {
             let before = Set(file.tracks.map(ObjectIdentifier.init))
             SubtitleFormatPolicy.addSourceTracks(
@@ -363,17 +402,14 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
         return metadata
     }
 
-    private func searchMetadata(terms: MetadataSearchTerms,
-                                preferences: QueueMetadataPreferencesSnapshot) -> MP42Metadata? {
-
-        guard let metadata = searchMetadata(info: terms) else { return nil }
-
+    func addPreferredArtwork(to metadata: MetadataResult, isMovie: Bool) {
+        guard metadata.artworks.isEmpty else { return }
         let artworks = metadata.remoteArtworks
 
         if preferredArtwork != .none && artworks.isEmpty == false {
             let artwork: Artwork? = {
-                let provider = terms.isMovie ? self.movieProvider : self.tvShowProvider
-                let type = terms.isMovie && preferredArtwork.isMovieType == false ? .poster : preferredArtwork
+                let provider = isMovie ? self.movieProvider : self.tvShowProvider
+                let type = isMovie && preferredArtwork.isMovieType == false ? .poster : preferredArtwork
                 if let artwork = artworks.first(by: type, size: preferredArtworkSize, service: provider) {
                     return artwork
                 }
@@ -393,22 +429,38 @@ class QueueMetadataAction : NSObject, QueueActionProtocol {
             }
         }
 
+    }
+
+    private func searchMetadata(terms: MetadataSearchTerms,
+                                preferences: QueueMetadataPreferencesSnapshot) -> MP42Metadata? {
+
+        guard let metadata = searchMetadata(info: terms) else { return nil }
+
+        addPreferredArtwork(to: metadata, isMovie: terms.isMovie)
+
         let map = metadata.mediaKind == .movie ? preferences.movieResultMap : preferences.tvShowResultMap
         return metadata.mappedMetadata(to: map, keepEmptyKeys: preferences.keepEmptyAnnotations)
     }
 
     func runAction(_ item: QueueItem) -> Bool {
         if let file = item.mp4File {
-            let searchTerms = file.extractSearchTerms(fallbackURL: item.fileURL)
-            let provider = searchTerms.isMovie ? movieProvider : tvShowProvider
-            let language = searchTerms.isMovie ? movieLanguage : tvShowLanguage
-            print("[Moover Metadata Lookup]\nSource: " + item.fileURL.path
-                + "\nProvider: " + provider
-                + "\nLanguage: " + language
-                + "\nSearch terms: " + String(describing: searchTerms))
             let cached = item.metadataLookupResultForProcessing
             let preferences = item.metadataPreferencesSnapshot ?? .current
-            let metadata = cached ?? (item.metadataLookupFinished ? nil : searchMetadata(terms: searchTerms, preferences: preferences))
+            let metadata: MP42Metadata?
+            if let cached {
+                metadata = cached
+            } else if item.metadataLookupFinished {
+                metadata = nil
+            } else {
+                let searchTerms = file.extractSearchTerms(fallbackURL: item.fileURL)
+                let provider = searchTerms.isMovie ? movieProvider : tvShowProvider
+                let language = searchTerms.isMovie ? movieLanguage : tvShowLanguage
+                print("[Moover Metadata Lookup]\nSource: " + item.fileURL.path
+                    + "\nProvider: " + provider
+                    + "\nLanguage: " + language
+                    + "\nSearch terms: " + String(describing: searchTerms))
+                metadata = searchMetadata(terms: searchTerms, preferences: preferences)
+            }
             if let metadata {
 
                 for item in metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyHDVideo) {
@@ -1012,9 +1064,28 @@ enum LocalSubtitleMatching {
         let candidate = identity(subtitle, subtitle: true)
         if let year = target.year, let otherYear = candidate.year, year != otherYear { return nil }
         if let season = target.season, let otherSeason = candidate.season, season != otherSeason { return nil }
+        // An exact sidecar basename in the same folder identifies this file,
+        // even when episode coordinates are known only from embedded metadata.
+        func normalizedStem(_ url: URL) -> String {
+            let stem = url.deletingPathExtension().lastPathComponent
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            return replacing(#"[^\p{L}\p{N}]+"#, in: stem)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let exactVideoStem = normalizedStem(video)
+        var subtitleStem = normalizedStem(subtitle)
+        for _ in 0..<4 {
+            let trimmed = replacing(languageSuffixPattern, in: subtitleStem).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed != subtitleStem else { break }
+            subtitleStem = trimmed
+        }
+        let isExactSidecar = !exactVideoStem.isEmpty && exactVideoStem == subtitleStem
+            && video.deletingLastPathComponent().standardizedFileURL == subtitle.deletingLastPathComponent().standardizedFileURL
+        if let targetEpisode = target.episode, let subtitleEpisode = candidate.episode,
+           targetEpisode != subtitleEpisode { return nil }
         // A series title alone cannot establish which episode a subtitle belongs to.
-        if target.episode != candidate.episode { return nil }
-        guard !target.titles.isDisjoint(with: candidate.titles) else { return nil }
+        if target.episode != candidate.episode && !isExactSidecar { return nil }
+        guard isExactSidecar || !target.titles.isDisjoint(with: candidate.titles) else { return nil }
         var score = 100
         if target.year != nil && target.year == candidate.year { score += 10 }
         if target.season != nil && target.season == candidate.season { score += 10 }

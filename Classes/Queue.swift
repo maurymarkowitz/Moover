@@ -88,12 +88,12 @@ final class Queue {
     }
 
     func saveToDisk() throws {
-        arrayQueue.sync {
+        try arrayQueue.sync {
             let archiver = NSKeyedArchiver(requiringSecureCoding: true)
             archiver.encode(items, forKey: NSKeyedArchiveRootObjectKey)
             archiver.finishEncoding()
 
-            try? archiver.encodedData.write(to: url, options: [.atomic])
+            try archiver.encodedData.write(to: url, options: [.atomic])
         }
     }
 
@@ -161,6 +161,7 @@ final class Queue {
                     self.handleSBStatusWorking(progress: 0, index: self.index(of: item))
                     return .skipped
                 }
+                self.logger.writeError(toLog: error)
                 item.recordFailure(error)
                 let overwriteWasDeclined: Bool
                 if let processError = error as? QueueItem.ProcessError,
@@ -236,6 +237,10 @@ final class Queue {
                     } else if .cancelled == result {
                         summary.cancelled += 1
                         self.logger.write(toLog: currentItem.fileURL.lastPathComponent + " cancelled")
+                        // The normal checkpoint is at the top of the next loop,
+                        // which cancellation skips. Preserve the retained model.
+                        do { try self.saveToDisk() }
+                        catch { self.logger.writeError(toLog: error) }
                         break
                     }
                 } else {

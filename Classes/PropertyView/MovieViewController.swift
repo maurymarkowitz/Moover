@@ -32,7 +32,6 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private var file: MP42File?
     private let metadataOnly: Bool
     private(set) var hasMetadataChanges = false
-    var onSettingsRequested: (() -> Void)?
 
     // Metadata tab
     private var tags: [MP42MetadataItem]
@@ -117,7 +116,6 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
         if metadataOnly {
             moveMetadataEditorToRoot()
-            addQueueSettingsButton()
         }
 
         updateSetsMenu(self)
@@ -164,27 +162,6 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         artworksView.setDraggingSourceOperationMask([.copy, .delete], forLocal: false)
 
         reloadData()
-    }
-
-    private func addQueueSettingsButton() {
-        let settingsButton = NSButton(
-            title: NSLocalizedString("Settings…", comment: "Queue metadata editor settings button"),
-            target: self,
-            action: #selector(requestQueueSettings(_:))
-        )
-        settingsButton.bezelStyle = .rounded
-        settingsButton.controlSize = .small
-        settingsButton.translatesAutoresizingMaskIntoConstraints = false
-        settingsButton.setAccessibilityLabel(NSLocalizedString("Queue item settings", comment: "Queue metadata editor settings button"))
-        view.addSubview(settingsButton)
-        NSLayoutConstraint.activate([
-            settingsButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -17),
-            settingsButton.centerYAnchor.constraint(equalTo: tagsPopUp.centerYAnchor)
-        ])
-    }
-
-    @objc private func requestQueueSettings(_ sender: Any?) {
-        onSettingsRequested?()
     }
 
     private func moveMetadataEditorToRoot() {
@@ -240,13 +217,12 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
         let context = MP42Metadata.availableMetadata
 
-        tags.sort { (obj1, obj2) -> Bool in
-            if let right = context.firstIndex(of: obj1.identifier),
-                let left = context.firstIndex(of: obj2.identifier) {
-                return right < left ? true : false
-            } else {
-                return false
-            }
+        // Keep known fields in their defined order even when unknown fields
+        // are present. Edited items are re-added to the metadata collection.
+        tags.sort { first, second in
+            let firstIndex = context.firstIndex(of: first.identifier) ?? Int.max
+            let secondIndex = context.firstIndex(of: second.identifier) ?? Int.max
+            return firstIndex < secondIndex
         }
     }
 
@@ -489,6 +465,15 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         tvSetItem.tag = 2
         menu.addItem(tvSetItem)
 
+        menu.addItem(.separator())
+        let clearItem = NSMenuItem(
+            title: NSLocalizedString("Clear Metadata and Artwork", comment: "Clear all metadata and artwork in the editor"),
+            action: #selector(clearMetadataAndArtwork(_:)),
+            keyEquivalent: ""
+        )
+        clearItem.target = self
+        menu.addItem(clearItem)
+
         let presets = PresetManager.shared.metadataPresets
 
         if presets.isEmpty == false {
@@ -505,6 +490,17 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
             menu.addItem(item)
         }
+    }
+
+    @objc func clearMetadataAndArtwork(_ sender: Any?) {
+        view.window?.makeFirstResponder(metadataTableView)
+        let undo = metadata.undo
+        undo?.beginUndoGrouping()
+        QueueClearExistingMetadataAction.clear(metadata)
+        undo?.setActionName(NSLocalizedString("Clear Metadata and Artwork", comment: "Undo action"))
+        undo?.endUndoGrouping()
+        hasMetadataChanges = true
+        reloadData()
     }
 
     @IBAction func applySet(_ sender: NSMenuItem) {

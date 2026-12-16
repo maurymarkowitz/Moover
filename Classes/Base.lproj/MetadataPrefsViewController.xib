@@ -13,6 +13,7 @@
                 <outlet property="removeMetadataButton" destination="sd5-qb-K5v" id="B6v-8K-9aR"/>
                 <outlet property="tableView" destination="Tid-Rc-Ljr" id="Y8N-pm-La7"/>
                 <outlet property="availableValuesLabel" destination="8sr-aI-VZy" id="availableValuesLabelOutlet"/>
+                <outlet property="headingLabel" destination="ZpH-Zy-mAt" id="headingLabelOutlet"/>
                 <outlet property="typesController" destination="RId-BH-Y2G" id="OAU-rB-hlr"/>
                 <outlet property="view" destination="Hz6-mo-xeY" id="0bl-1N-x8E"/>
             </connections>

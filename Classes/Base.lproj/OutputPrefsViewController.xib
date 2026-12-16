@@ -114,12 +114,14 @@
                 <constraint firstItem="i8H-oP-Sif" firstAttribute="top" secondItem="PZS-8W-dno" secondAttribute="bottom" constant="8" id="movieTokensTop"/>
                 <constraint firstItem="dq1-e8-fa6" firstAttribute="leading" secondItem="i8H-oP-Sif" secondAttribute="trailing" constant="8" id="movieTokensButtonLeading"/>
                 <constraint firstItem="dq1-e8-fa6" firstAttribute="centerY" secondItem="i8H-oP-Sif" secondAttribute="centerY" id="movieTokensButtonCenterY"/>
+                <constraint firstAttribute="trailing" secondItem="dq1-e8-fa6" secondAttribute="trailing" constant="69" id="movieTokensButtonTrailing"/>
                 <constraint firstItem="TBF-BD-fSk" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="69" id="tvFilenameLeading"/>
                 <constraint firstItem="TBF-BD-fSk" firstAttribute="top" secondItem="i8H-oP-Sif" secondAttribute="bottom" constant="12" id="tvFilenameTop"/>
                 <constraint firstItem="rzc-AK-4Vr" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="69" id="tvTokensLeading"/>
                 <constraint firstItem="rzc-AK-4Vr" firstAttribute="top" secondItem="TBF-BD-fSk" secondAttribute="bottom" constant="8" id="tvTokensTop"/>
                 <constraint firstItem="fZZ-im-9BI" firstAttribute="leading" secondItem="rzc-AK-4Vr" secondAttribute="trailing" constant="8" id="tvTokensButtonLeading"/>
                 <constraint firstItem="fZZ-im-9BI" firstAttribute="centerY" secondItem="rzc-AK-4Vr" secondAttribute="centerY" id="tvTokensButtonCenterY"/>
+                <constraint firstAttribute="trailing" secondItem="fZZ-im-9BI" secondAttribute="trailing" constant="69" id="tvTokensButtonTrailing"/>
                 <constraint firstItem="Pbz-wc-RXA" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="83" id="filenameHelpLeading"/>
                 <constraint firstItem="Pbz-wc-RXA" firstAttribute="top" secondItem="rzc-AK-4Vr" secondAttribute="bottom" constant="12" id="filenameHelpTop"/>
                 <constraint firstAttribute="bottom" secondItem="Pbz-wc-RXA" secondAttribute="bottom" constant="20" id="filenameHelpBottom"/>

@@ -11,6 +11,7 @@
                 <outlet property="editButton" destination="J0r-57-7ab" id="aR4-lN-fpm"/>
                 <outlet property="sourcePathField" destination="aBh-Is-f6Q" id="new-source-path-outlet"/>
                 <outlet property="destinationPathField" destination="eTa-uz-sjk" id="new-destination-path-outlet"/>
+                <outlet property="destinationNameField" destination="output-name-field" id="output-name-outlet"/>
                 <outlet property="spinner" destination="fCV-gk-gLV" id="1Vf-98-EBX"/>
                 <outlet property="tableHeight" destination="str-CQ-ds2" id="Xho-rg-kXk"/>
                 <outlet property="tableView" destination="4Xn-YH-LzM" id="oEl-5m-XGo"/>
@@ -154,9 +155,33 @@
                         <autoresizingMask key="autoresizingMask"/>
                     </scroller>
                 </scrollView>
+                <textField translatesAutoresizingMaskIntoConstraints="NO" id="output-name-label">
+                    <textFieldCell key="cell" controlSize="small" alignment="right" title="Filename:" id="output-name-label-cell">
+                        <font key="font" metaFont="smallSystemBold"/>
+                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                    </textFieldCell>
+                </textField>
+                <textField translatesAutoresizingMaskIntoConstraints="NO" id="output-name-field">
+                    <textFieldCell key="cell" controlSize="small" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" drawsBackground="YES" id="output-name-cell">
+                        <font key="font" metaFont="smallSystem"/>
+                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                    </textFieldCell>
+                    <connections>
+                        <action selector="changeOutputName:" target="-2" id="output-name-action"/>
+                        <accessibilityConnection property="title" destination="output-name-label" id="output-name-accessibility"/>
+                    </connections>
+                </textField>
             </subviews>
             <constraints>
-                <constraint firstItem="c22-O7-iKe" firstAttribute="width" constant="425" id="V8b-fW-350"/>
+                <constraint firstItem="output-name-label" firstAttribute="leading" secondItem="MHQ-kr-DVS" secondAttribute="leading" id="output-name-label-leading"/>
+                <constraint firstItem="output-name-label" firstAttribute="width" secondItem="MHQ-kr-DVS" secondAttribute="width" id="output-name-label-width"/>
+                <constraint firstItem="output-name-label" firstAttribute="centerY" secondItem="output-name-field" secondAttribute="centerY" id="output-name-label-center"/>
+                <constraint firstItem="output-name-field" firstAttribute="leading" secondItem="eTa-uz-sjk" secondAttribute="leading" id="output-name-leading"/>
+                <constraint firstItem="output-name-field" firstAttribute="trailing" secondItem="eTa-uz-sjk" secondAttribute="trailing" id="output-name-trailing"/>
+                <constraint firstItem="output-name-field" firstAttribute="top" secondItem="MHQ-kr-DVS" secondAttribute="bottom" constant="6" id="output-name-top"/>
+                <constraint firstItem="c22-O7-iKe" firstAttribute="width" constant="620" id="V8b-fW-350"/>
                 <constraint firstItem="MHQ-kr-DVS" firstAttribute="width" secondItem="0Or-PU-gfk" secondAttribute="width" id="3QQ-gk-tqs"/>
                 <constraint firstItem="J0r-57-7ab" firstAttribute="leading" secondItem="ITP-pW-XrQ" secondAttribute="leading" id="41d-EO-Ves"/>
                 <constraint firstItem="990-0E-nlL" firstAttribute="leading" secondItem="ITP-pW-XrQ" secondAttribute="leading" id="605-b7-0hm"/>
@@ -165,9 +190,9 @@
                 <constraint firstItem="Skr-vw-eHq" firstAttribute="trailing" secondItem="ITP-pW-XrQ" secondAttribute="trailing" id="8og-K2-Epn"/>
                 <constraint firstItem="ITP-pW-XrQ" firstAttribute="top" secondItem="c22-O7-iKe" secondAttribute="top" constant="10" id="B3A-2X-Rl1"/>
                 <constraint firstItem="ITP-pW-XrQ" firstAttribute="leading" secondItem="c22-O7-iKe" secondAttribute="leading" constant="20" id="E5H-R3-4Nb"/>
-                <constraint firstItem="0Or-PU-gfk" firstAttribute="top" secondItem="MHQ-kr-DVS" secondAttribute="bottom" constant="4" id="HDu-b8-3Sv"/>
+                <constraint firstItem="0Or-PU-gfk" firstAttribute="top" secondItem="output-name-field" secondAttribute="bottom" constant="6" id="HDu-b8-3Sv"/>
                 <constraint firstItem="990-0E-nlL" firstAttribute="width" secondItem="MHQ-kr-DVS" secondAttribute="width" id="Hhu-FO-tzT"/>
-                <constraint firstAttribute="bottom" secondItem="Skr-vw-eHq" secondAttribute="bottom" constant="33" id="JM2-8Q-rjl"/>
+                <constraint firstAttribute="bottom" secondItem="Skr-vw-eHq" secondAttribute="bottom" constant="68" id="JM2-8Q-rjl"/>
                 <constraint firstItem="0Or-PU-gfk" firstAttribute="leading" secondItem="ITP-pW-XrQ" secondAttribute="leading" id="MZX-T6-nbH"/>
                 <constraint firstItem="MHQ-kr-DVS" firstAttribute="baseline" secondItem="eTa-uz-sjk" secondAttribute="baseline" id="NBo-RG-jAe"/>
                 <constraint firstItem="aBh-Is-f6Q" firstAttribute="trailing" secondItem="ITP-pW-XrQ" secondAttribute="trailing" id="OFA-nB-pIu"/>
