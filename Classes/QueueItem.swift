@@ -415,6 +415,7 @@ enum ChapterLookupOutcome: String {
     private var fileReadinessIndicatorsPending = true
     private var metadataReadinessIndicatorsPending = true
     @objc private let uniqueID: String
+    private static let identificationSourceAttributeKey = "MooverQueueItemIdentificationSource"
     private var attributes: [String : Any]
     private var actionsInternal: [QueueActionProtocol]
     private var settingsInternal = QueueItemSettings()
@@ -1037,7 +1038,6 @@ enum ChapterLookupOutcome: String {
         if let preferredIndex = results.firstIndex(where: {
             $0.isSelectableCandidate && $0.confidence == .high
         }) {
-            print("[Moover Name Debug] \(fileURL.lastPathComponent): selected candidate \(preferredIndex + 1), title=\(results[preferredIndex].title ?? "<nil>"), source=\(results[preferredIndex].collector).")
             applyParsedMetadata(results[preferredIndex], manuallySelected: false)
             selectedMetadataResultIndex = preferredIndex
             return true
@@ -1083,7 +1083,49 @@ enum ChapterLookupOutcome: String {
         }
         mediaName = title
         yearNumber = result.year
+        queue.sync { attributes[Self.identificationSourceAttributeKey] = result.collector.rawValue }
         metadataWasManuallyEdited = manuallySelected
+    }
+
+    var hasSavedIdentification: Bool {
+        !mediaName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && format != .video
+    }
+
+    @discardableResult
+    func restoreSavedIdentificationForLookup(matching candidates: [ParsedMediaMetadata]) -> Bool {
+        guard hasSavedIdentification else { return false }
+        let expectedType: ParsedMediaMetadata.MediaType = format == .movie ? .movie : .tv
+        let savedSource = queue.sync { (attributes[Self.identificationSourceAttributeKey] as? String).flatMap(MetadataCollectorSource.init(rawValue:)) }
+        if let savedSource, savedSource != .manual {
+            parsedMetadataResults = [ParsedMediaMetadata(
+                originalFilename: fileURL.lastPathComponent, title: mediaName, mediaType: expectedType,
+                year: yearNumber, season: seasonNumber, episode: episodeNumber,
+                confidence: .high, collector: savedSource
+            )]
+            selectedMetadataResultIndex = 0
+            metadataWasManuallyEdited = false
+            return true
+        }
+        if savedSource == .manual {
+            metadataWasManuallyEdited = true
+            updateManualMetadataResult(year: yearNumber, season: seasonNumber, episode: episodeNumber)
+            return true
+        }
+        if let index = candidates.firstIndex(where: {
+            $0.mediaType == expectedType && $0.confidence == .high &&
+                $0.title?.localizedCaseInsensitiveCompare(mediaName) == .orderedSame
+        }) {
+            parsedMetadataResults = candidates
+            if let yearNumber { parsedMetadataResults[index].year = yearNumber }
+            if let seasonNumber { parsedMetadataResults[index].season = seasonNumber }
+            if let episodeNumber { parsedMetadataResults[index].episode = episodeNumber }
+            selectedMetadataResultIndex = index
+            metadataWasManuallyEdited = false
+        } else {
+            metadataWasManuallyEdited = true
+            updateManualMetadataResult(year: yearNumber, season: seasonNumber, episode: episodeNumber)
+        }
+        return true
     }
 
     func beginMediaNameEditing() {
@@ -1096,7 +1138,12 @@ enum ChapterLookupOutcome: String {
         let nameChanged = updatedName.localizedCaseInsensitiveCompare(mediaName) != .orderedSame
         mediaName = updatedName
         isEditingMediaName = false
-        guard nameChanged else { return false }
+        guard nameChanged else {
+            guard !updatedName.isEmpty, format != .video, metadataLookupResultForProcessing == nil else { return false }
+            metadataWasManuallyEdited = true
+            updateManualMetadataResult(year: yearNumber, season: seasonNumber, episode: episodeNumber)
+            return true
+        }
 
         metadataWasManuallyEdited = true
         retryAfterMetadataChangeIfNeeded()
@@ -1123,6 +1170,7 @@ enum ChapterLookupOutcome: String {
     }
 
     private func updateManualMetadataResult(year: Int?, season: Int?, episode: Int?) {
+        queue.sync { attributes[Self.identificationSourceAttributeKey] = MetadataCollectorSource.manual.rawValue }
         fetchedEpisodeTitles.removeAll()
         let mediaType: ParsedMediaMetadata.MediaType
         switch format {

@@ -872,6 +872,103 @@ struct QueueWorkingModelTests {
         #expect(keep.isEnabled && editor.keepVobSub)
     }
 
+    @Test("Manually entered Name remains visible for an unspecified media type")
+    @MainActor
+    func manualNameRemainsVisibleInPopup() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/unknown-source.mkv"),
+                             destination: URL(fileURLWithPath: "/tmp/unknown-output.mp4"))
+        #expect(item.format == .video)
+        item.beginMediaNameEditing()
+        #expect(item.finishMediaNameEditing(with: "The Empire Strikes Back"))
+        let popup = NSPopUpButton()
+        QueueController.populateFilenameCandidatePopup(popup, item: item)
+        #expect(popup.selectedItem?.title == "The Empire Strikes Back")
+        item.beginMediaNameEditing()
+        #expect(!item.finishMediaNameEditing(with: "The Empire Strikes Back"))
+        QueueController.populateFilenameCandidatePopup(popup, item: item)
+        #expect(popup.selectedItem?.title == "The Empire Strikes Back")
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: archive))
+        QueueController.populateFilenameCandidatePopup(popup, item: restored)
+        #expect(popup.selectedItem?.title == "The Empire Strikes Back")
+        #expect(restored.mediaName == "The Empire Strikes Back")
+    }
+
+    @Test("Restored movie identity is available for lookup without editing")
+    func restoredMovieIdentityIsAvailableForLookup() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/unknown-source.mkv"),
+                             destination: URL(fileURLWithPath: "/tmp/unknown-output.mp4"))
+        item.setFormatManually(.movie)
+        item.beginMediaNameEditing()
+        #expect(item.finishMediaNameEditing(with: "The Empire Strikes Back"))
+        item.yearNumber = 1980
+        let data = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: data))
+        #expect(restored.restoreSavedIdentificationForLookup(matching: []))
+        #expect(restored.manualMetadataCandidate?.title == "The Empire Strikes Back")
+        #expect(restored.manualMetadataCandidate?.mediaType == .movie)
+        #expect(restored.manualMetadataCandidate?.year == 1980)
+        #expect(restored.hasManualMetadataEdit)
+        let unidentified = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/unknown.mkv"),
+                                     destination: URL(fileURLWithPath: "/tmp/unknown.mp4"))
+        #expect(!unidentified.restoreSavedIdentificationForLookup(matching: []))
+    }
+
+    @Test("Saved AI identification survives restart without another AI result")
+    func savedAIIdentificationSurvivesRestart() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/4k77.mkv"),
+                             destination: URL(fileURLWithPath: "/tmp/4k77.mp4"))
+        #expect(!item.hasSavedIdentification)
+        let candidate = ParsedMediaMetadata(originalFilename: "4k77.mkv", title: "Star Wars", mediaType: .movie,
+                                            year: 2019, season: nil, episode: nil, confidence: .high, collector: .appleIntelligence)
+        #expect(item.setParsedMetadataResults([candidate]))
+        let data = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: data))
+        #expect(restored.hasSavedIdentification)
+        #expect(restored.restoreSavedIdentificationForLookup(matching: []))
+        #expect(restored.selectedParsedMetadataResult?.collector == .appleIntelligence)
+        #expect(restored.selectedParsedMetadataResult?.year == 2019)
+        #expect(!restored.hasManualMetadataEdit)
+    }
+
+    @Test("Restored identity retains matching AI provenance and saved year")
+    func restoredIdentityKeepsMatchingAIProvenance() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/4k77.mkv"),
+                             destination: URL(fileURLWithPath: "/tmp/4k77.mp4"))
+        item.mediaName = "Star Wars"
+        item.format = .movie
+        item.yearNumber = 2019
+        let ai = ParsedMediaMetadata(originalFilename: "4k77.mkv", title: "Star Wars", mediaType: .movie,
+                                     year: nil, season: nil, episode: nil, confidence: .high, collector: .appleIntelligence)
+        let other = ParsedMediaMetadata(originalFilename: "4k77.mkv", title: "Other", mediaType: .movie,
+                                        year: 2000, season: nil, episode: nil, confidence: .high, collector: .appleIntelligence)
+        #expect(item.restoreSavedIdentificationForLookup(matching: [other, ai]))
+        #expect(item.selectedParsedMetadataResult?.collector == .appleIntelligence)
+        #expect(item.selectedParsedMetadataResult?.title == "Star Wars")
+        #expect(item.selectedParsedMetadataResult?.year == 2019)
+        #expect(!item.hasManualMetadataEdit)
+    }
+
+    @Test("Confirming an existing movie name retries an unavailable metadata lookup")
+    func confirmingExistingNameRetriesLookup() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/unknown-source.mkv"),
+                             destination: URL(fileURLWithPath: "/tmp/unknown-output.mp4"))
+        item.setFormatManually(.movie)
+        item.beginMediaNameEditing()
+        #expect(item.finishMediaNameEditing(with: "The Empire Strikes Back"))
+        item.yearNumber = 1980
+        let data = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: data))
+        restored.beginMediaNameEditing()
+        #expect(restored.finishMediaNameEditing(with: "The Empire Strikes Back"))
+        #expect(restored.manualMetadataCandidate?.title == "The Empire Strikes Back")
+        #expect(restored.manualMetadataCandidate?.mediaType == .movie)
+        #expect(restored.manualMetadataCandidate?.year == 1980)
+        restored.cacheFetchedMetadataForEditor(MP42Metadata())
+        restored.beginMediaNameEditing()
+        #expect(!restored.finishMediaNameEditing(with: "The Empire Strikes Back"))
+    }
+
     @Test("Manual metadata edit preserves pending lookup indicators")
     func manualEditKeepsPendingLookupIndicators() {
         let file = MP42File()

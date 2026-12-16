@@ -174,7 +174,6 @@ enum AppleIntelligenceParser {
             group.addTask {
                 do { return try await identify(pathOrFilename: pathOrFilename) }
                 catch {
-                    print("[Moover Name Debug] Apple Intelligence failed for \(pathOrFilename): \(error)")
                     return nil
                 }
             }
@@ -200,7 +199,6 @@ enum AppleIntelligenceParser {
         }
 
         let context = makeContext(pathOrFilename: pathOrFilename)
-        print("[Moover Name Debug] Apple Intelligence input: \(pathOrFilename)\n\(context.prompt)")
         let session = LanguageModelSession(
             model: model,
             instructions: """
@@ -231,11 +229,6 @@ enum AppleIntelligenceParser {
             options: GenerationOptions(temperature: 0, maximumResponseTokens: 200)
         )
         let output = response.content
-        print("[Moover Name Debug] \(context.mediaFilename): AI returned \(output.candidates.count) candidate(s):")
-        for (index, candidate) in output.candidates.enumerated() {
-            print("[Moover Name Debug] AI \(index + 1): title=\(candidate.title ?? "<nil>"), type=\(candidate.mediaType ?? "<nil>"), year=\(candidate.year ?? "<nil>"), season=\(candidate.season ?? "<nil>"), episode=\(candidate.episode ?? "<nil>"), confidence=\(candidate.confidence ?? "<nil>")")
-        }
-        print("[Moover Name Debug] AI document summary: \(output.documentSummary ?? "<none>")")
         let identification = makeIdentification(
             candidates: output.candidates,
             mediaFilename: context.mediaFilename,
@@ -243,7 +236,6 @@ enum AppleIntelligenceParser {
             documentFilenames: context.textDocuments.map(\.filename),
             documentSummary: output.documentSummary
         )
-        print("[Moover Name Debug] \(context.mediaFilename): retained \(identification.candidates.count) AI candidate(s) after validation and deduplication.")
         guard !identification.candidates.isEmpty else {
             throw IdentificationError.invalidMediaType("No valid search candidates")
         }
@@ -258,9 +250,6 @@ enum AppleIntelligenceParser {
         documentSummary: String?
     ) -> Identification {
         let siblingOnlyEvidence = hasOnlySiblingDocumentEvidence(target: mediaFilename, siblings: siblingFilenames, documents: documentFilenames)
-        if siblingOnlyEvidence {
-            print("[Moover Name Debug] \(mediaFilename): nearby documents match sibling release identifiers but not this file; AI confidence is limited to medium.")
-        }
         let filenameEpisodeNumbers = episodeNumbers(in: mediaFilename)
         let candidates = candidateOutputs.compactMap { candidate -> Candidate? in
             guard let title = candidate.title?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -309,21 +298,6 @@ enum AppleIntelligenceParser {
             return (season, episode)
         }
         return nil
-    }
-
-    static func printIdentification(pathOrFilename: String) async {
-        print("Apple Intelligence input: \(pathOrFilename)")
-        do {
-            let result = try await identify(pathOrFilename: pathOrFilename)
-            for (index, candidate) in result.candidates.enumerated() {
-                print("Candidate \(index + 1) [\(candidate.confidence)]: \(candidate.mediaType.rawValue) | title=\(candidate.title) | year=\(candidate.year.map(String.init) ?? "?") | season=\(candidate.season.map(String.init) ?? "?") | episode=\(candidate.episode.map(String.init) ?? "?")")
-            }
-            print("Text document summary: \(result.documentSummary.isEmpty ? "(none)" : result.documentSummary)")
-        } catch IdentificationError.modelUnavailable {
-            print("Apple Intelligence is unavailable on this Mac.")
-        } catch {
-            print("Identification failed: \(error)")
-        }
     }
 
     private static func makeContext(pathOrFilename: String) -> FileContext {

@@ -306,7 +306,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         for index in 0..<queue.count {
             let item = queue.item(at: index)
             if item.status != .completed {
-                scheduleFilenameIdentification(for: item)
+                scheduleFilenameIdentification(for: item, restoreSavedIdentity: true)
             }
         }
         updateUI()
@@ -782,7 +782,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return item
     }
 
-    private func scheduleFilenameIdentification(for item: QueueItem) {
+    private func scheduleFilenameIdentification(for item: QueueItem, restoreSavedIdentity: Bool = false) {
         item.lookupPreparationPending = true
         item.metadataLookupFinished = false
         filenameIdentificationGenerations[ObjectIdentifier(item)] = UUID()
@@ -803,6 +803,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let generation = filenameIdentificationGenerations[identity]
         let itemsToIdentify = [item]
         let generations = [generation]
+        let allowAppleIntelligence = !(restoreSavedIdentity && item.hasSavedIdentification)
         item.configureSubtitleSavePolicyIfAbsent(QueueSubtitleSettings.load().savePolicy)
         filenameIdentificationTasks[identity]?.cancel()
         let identificationTask = Task { [weak self] in
@@ -839,7 +840,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                                 try? self.saveToDisk()
                             }
                         }
-                        let results = await MetadataParser.collect(from: url, mediaRead: mediaRead) {
+                        let results = await MetadataParser.collect(from: url, mediaRead: mediaRead, allowAppleIntelligence: allowAppleIntelligence) {
                             guard self.queue.index(of: item) >= 0,
                                   self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index],
                                   !item.hasManualMetadataEdit else { return false }
@@ -863,26 +864,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     let item = itemsToIdentify[index]
                     guard self.queue.index(of: item) >= 0,
                           self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index] else { continue }
+                    item.setTechnicalMediaProperties(results.technicalProperties)
+                    let restoredIdentity = restoreSavedIdentity && !item.hasManualMetadataEdit &&
+                        item.restoreSavedIdentificationForLookup(matching: results.candidates)
                     if item.hasManualMetadataEdit {
                         item.finishMetadataReadinessIndicatorCheck()
                         if self.metadataLookupStatuses[ObjectIdentifier(item)] == .parsing ||
                             self.metadataLookupStatuses[ObjectIdentifier(item)] == .usingAppleIntelligence {
-                            item.metadataLookupFinished = true
-                            self.metadataLookupStatuses[ObjectIdentifier(item)] = .complete
-                            self.scheduleSubtitleLookup(for: item)
+                            self.scheduleManualMetadataLookup(for: item, preserveSubtitleState: true)
                         }
                         let row = self.queue.index(of: item)
                         if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                         continue
                     }
-                    item.setTechnicalMediaProperties(results.technicalProperties)
-                    item.setParsedMetadataResults(results.candidates)
+                    if !restoredIdentity { item.setParsedMetadataResults(results.candidates) }
 
                     let highConfidenceAIResults = results.candidates.filter {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
                     }
                     var lookupCandidates: [ParsedMediaMetadata]
-                    if !highConfidenceAIResults.isEmpty {
+                    if restoredIdentity, let selected = item.selectedParsedMetadataResult {
+                        lookupCandidates = [selected]
+                    } else if !highConfidenceAIResults.isEmpty {
                         lookupCandidates = highConfidenceAIResults
                     } else if let selectedCandidate = item.selectedParsedMetadataResult,
                               selectedCandidate.isConfidentIdentification {
@@ -920,13 +923,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         filenameIdentificationTasks[identity] = identificationTask
     }
 
-    private func scheduleManualMetadataLookup(for item: QueueItem) {
+    private func scheduleManualMetadataLookup(for item: QueueItem, preserveSubtitleState: Bool = false) {
         item.metadataLookupFinished = false
         metadataLookupGenerations[ObjectIdentifier(item)] = UUID()
-        subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
-        item.setPendingSubtitle(nil)
-        item.subtitleLookup.reset()
-        item.embeddedSubtitleQuery = nil
+        if !preserveSubtitleState {
+            subtitleDownloadTasks[ObjectIdentifier(item)]?.cancel()
+            item.setPendingSubtitle(nil)
+            item.subtitleLookup.reset()
+            item.embeddedSubtitleQuery = nil
+        }
         let row = queue.index(of: item)
         guard let candidate = item.manualMetadataCandidate,
               let title = candidate.title,
@@ -1083,11 +1088,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     detailLines.append("\(source) found data for this file.")
                 } else if isOnlyMovieYearMismatch {
                     detailLines.append(contentsOf: issues)
-                    if candidate.collector == .appleIntelligence && candidate.year != nil {
-                        detailsStatusSymbol = "questionmark.circle.fill"
-                    } else if detailsStatusSymbol == nil {
-                        detailsStatusSymbol = "circle.fill"
-                    }
+                    detailsStatusSymbol = "questionmark.circle.fill"
                 } else {
                     detailsMatch = false
                     detailLines.append(contentsOf: issues)
@@ -2697,6 +2698,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         popup.tag = row
         popup.toolTip = "Choose the identified TV show or movie title, or select Edit to enter a title."
         cell.toolTip = popup.toolTip
+        Self.populateFilenameCandidatePopup(popup, item: item)
+    }
+
+    static func populateFilenameCandidatePopup(_ popup: NSPopUpButton, item: QueueItem) {
         popup.autoenablesItems = false
         popup.removeAllItems()
         popup.select(nil)
@@ -2723,12 +2728,23 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             popup.menu?.addItem(menuItem)
         }
 
+        let hasDisplayedName = displayedCandidates.contains {
+            $0.title?.localizedCaseInsensitiveCompare(item.mediaName) == .orderedSame
+        }
+        if !item.mediaName.isEmpty && !hasDisplayedName {
+            let currentName = NSMenuItem(title: item.mediaName, action: nil, keyEquivalent: "")
+            currentName.tag = -3
+            popup.menu?.addItem(currentName)
+        }
+
         popup.menu?.addItem(.separator())
         let editItem = NSMenuItem(title: "Edit…", action: nil, keyEquivalent: "")
         editItem.tag = -2
         popup.menu?.addItem(editItem)
 
         if let selectedIndex = item.selectedMetadataResultIndex,
+           let selected = item.parsedMetadataResult(at: selectedIndex),
+           (item.mediaName.isEmpty || selected.title?.localizedCaseInsensitiveCompare(item.mediaName) == .orderedSame),
            let menuItem = popup.itemArray.first(where: { $0.tag == selectedIndex }) {
             popup.select(menuItem)
         } else if let matchingCandidate = (0..<item.parsedMetadataResultCount).first(where: { index in
@@ -2736,6 +2752,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 popup.itemArray.contains(where: { $0.tag == index })
         }), let menuItem = popup.itemArray.first(where: { $0.tag == matchingCandidate }) {
             popup.select(menuItem)
+        } else if let currentName = popup.itemArray.first(where: { $0.tag == -3 }) {
+            popup.select(currentName)
         } else if !item.hasHighConfidenceParsedMetadata,
                   let placeholder = popup.itemArray.first(where: { $0.tag == -1 }) {
             popup.select(placeholder)
@@ -2744,7 +2762,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
-    private func sameDisplayedIdentification(_ first: ParsedMediaMetadata, _ second: ParsedMediaMetadata) -> Bool {
+    private static func sameDisplayedIdentification(_ first: ParsedMediaMetadata, _ second: ParsedMediaMetadata) -> Bool {
         func normalizedTitle(_ title: String?) -> String {
             (title ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
@@ -2769,7 +2787,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         switch sender.selectedTag() {
         case -2:
             beginEditingMediaName(for: sender.tag)
-        case -1:
+        case -3, -1:
             return
         default:
             item.selectParsedMetadataResult(at: sender.selectedTag())
