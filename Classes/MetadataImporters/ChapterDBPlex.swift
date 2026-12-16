@@ -10,7 +10,40 @@ import MP42Foundation
 
 public struct ChapterDBPlex: ChapterService {
 
-    private let basePath = "https://chapterdb.plex.tv/chapters/"
+    private let basePath = "https://chapterdb.plex.tv/"
+    private static let indexLock = NSLock()
+    private static var cachedIndex: Data?
+
+    struct ArchiveEntry {
+        let id: UInt64
+        let title: String
+        let duration: UInt64
+        let confirmations: UInt
+    }
+
+    static func matchingEntries(in data: Data, title: String) throws -> [ArchiveEntry] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["rows"] as? [[Any]] else { throw ChapterServiceFailure.malformedResponse }
+        let search = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !search.isEmpty else { return [] }
+        return rows.compactMap { row in
+            guard row.count > 6, let id = row[0] as? UInt64, let name = row[1] as? String,
+                  let duration = row[3] as? UInt64, let confirmations = row[5] as? UInt,
+                  let flags = row[6] as? Int, flags & 3 != 0,
+                  name.range(of: search, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil else { return nil }
+            return ArchiveEntry(id: id, title: name, duration: duration, confirmations: confirmations)
+        }.sorted { $0.confirmations > $1.confirmations }
+    }
+
+    private func archiveIndex() -> Result<Data, ChapterServiceFailure> {
+        Self.indexLock.lock()
+        defer { Self.indexLock.unlock() }
+        if let cached = Self.cachedIndex { return .success(cached) }
+        guard let url = URL(string: "\(basePath)data/browse.json") else { return .failure(.invalidResponse) }
+        let result = ChapterServiceHTTP.get(url)
+        if case .success(let data) = result { Self.cachedIndex = data }
+        return result
+    }
 
     public func search(query: ChapterLookupQuery) -> [ChapterResult] {
         guard case .results(let results) = searchDetailed(query: query) else { return [] }
@@ -18,46 +51,48 @@ public struct ChapterDBPlex: ChapterService {
     }
 
     public func searchDetailed(query: ChapterLookupQuery) -> ChapterServiceResponse {
-        let title = query.title
-        let duration = query.duration
-
-        guard let url = URL(string: "\(basePath)search?title=\(title.urlEncoded())") else {
-            return .failure(.invalidResponse)
-        }
         let data: Data
-        switch ChapterServiceHTTP.get(url, headers: ["ApiKey": "7WXY7WRDFBT33L1UX7OO"]) {
+        switch archiveIndex() {
         case .success(let value): data = value
         case .failure(let error): return .failure(error)
         }
-
-        let delta: Int64 = 20000
-
-        let parsed: [ChapterResult]
-        switch parse(data: data) {
-        case .success(let results): parsed = results
-        case .failure(let error): return .failure(error)
+        let entries: [ArchiveEntry]
+        do { entries = try Self.matchingEntries(in: data, title: query.title) }
+        catch { return .failure(.malformedResponse) }
+        var results: [ChapterResult] = []
+        var firstFailure: ChapterServiceFailure?
+        for entry in entries {
+            switch fetchDetails(id: entry.id) {
+            case .success(let chapters) where !chapters.isEmpty:
+                results.append(ChapterResult(title: entry.title, duration: entry.duration, id: entry.id,
+                                             confimations: entry.confirmations, chapters: chapters))
+            case .failure(let error): firstFailure = firstFailure ?? error
+            default: break
+            }
         }
-        let almostMovieDuration = parsed.filter { $0.duration < (Int64(duration) + delta) && $0.duration > (Int64(duration) - delta) }
-        let lessThanMovieDuration = parsed.filter { if let timestamp = $0.chapters.last?.timestamp, timestamp < duration { return true} else { return false} }
-
-        let results: [ChapterResult]
-        if duration > 0 && almostMovieDuration.count > 0 { results = almostMovieDuration }
-        else if lessThanMovieDuration.count > 0 { results = lessThanMovieDuration }
-        else { results = parsed }
-        return results.isEmpty ? .noResults : .results(results)
+        if !results.isEmpty { return .results(results) }
+        if let firstFailure { return .failure(firstFailure) }
+        return .noResults
     }
 
     private func fetchDetails(id: UInt64) -> Result<[Chapter], ChapterServiceFailure> {
-        guard let url = URL(string: "\(basePath)\(id)") else { return .failure(.invalidResponse) }
+        guard let url = URL(string: "\(basePath)browse/\(id).xml") else { return .failure(.invalidResponse) }
         let data: Data
-        switch ChapterServiceHTTP.get(url, headers: ["ApiKey": "7WXY7WRDFBT33L1UX7OO"]) {
+        switch ChapterServiceHTTP.get(url) {
         case .success(let value): data = value
         case .failure(let error): return .failure(error)
         }
-        switch fullParse(data: data) {
-        case .success(let parsed): return .success(parsed.first?.chapters ?? [])
-        case .failure(let error): return .failure(error)
+        guard let document = try? XMLDocument(data: data, options: []),
+              let nodes = try? document.nodes(forXPath: "//*:chapters/*:chapter") else {
+            return .failure(.malformedResponse)
         }
+        let chapters: [Chapter] = nodes.compactMap { node in
+            guard let element = node as? XMLElement,
+                  let time = element.attribute(forName: "time")?.stringValue,
+                  let name = element.attribute(forName: "name")?.stringValue else { return nil }
+            return Chapter(name: name, timestamp: TimeFromString(time, 1000))
+        }
+        return .success(chapters.sorted { $0.timestamp < $1.timestamp })
     }
 
     private func title(node: XMLNode) -> String? {

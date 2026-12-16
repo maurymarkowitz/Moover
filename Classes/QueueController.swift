@@ -293,7 +293,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         var clearedChapterLookupStatus = false
         for index in 0..<queue.count {
             let item = queue.item(at: index)
-            item.chapterLookupOutcome = .notChecked
+            if item.chapterLookupOutcome == .searching { item.chapterLookupOutcome = .notChecked }
+            item.retryUnrecordedChapterLookupIfNeeded()
             if item.hasChapterData {
                 item.hasChapterData = false
                 clearedChapterLookupStatus = true
@@ -749,10 +750,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if prefs.renameChapters {
             item.addAction(QueueRenameChaptersAction())
         }
-        if prefs.lookupChaptersOnline {
-            item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: prefs.chapterDatabase,
-                                                         namesOnly: prefs.overrideChapterNames,
-                                                         onlyIfCountsMatch: prefs.chapterNamesOnlyIfMatch))
+        if !item.actions.contains(where: { $0 is QueueOnlineChapterNamesAction }) {
+            item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: ChapterDatabase.plex.rawValue,
+                                                         namesOnly: false, onlyIfCountsMatch: true))
         }
         if prefs.addDefaultChapters {
             item.addAction(QueueDefaultChaptersAction(intervalMinutes: prefs.defaultChapterInterval))
@@ -783,6 +783,19 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func scheduleFilenameIdentification(for item: QueueItem, restoreSavedIdentity: Bool = false) {
+        if item.actions.contains(where: { ($0 as? QueueOnlineChapterNamesAction)?.databaseIdentifier == ChapterDatabase.chaptersDBCom.rawValue }) {
+            item.replaceActions(item.actions.map { action in
+                guard let chapterAction = action as? QueueOnlineChapterNamesAction,
+                      chapterAction.databaseIdentifier == ChapterDatabase.chaptersDBCom.rawValue else { return action }
+                return QueueOnlineChapterNamesAction(databaseIdentifier: ChapterDatabase.plex.rawValue,
+                                                     namesOnly: chapterAction.namesOnly,
+                                                     onlyIfCountsMatch: chapterAction.onlyIfCountsMatch)
+            })
+        }
+        if !item.actions.contains(where: { $0 is QueueOnlineChapterNamesAction }) {
+            item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: ChapterDatabase.plex.rawValue,
+                                                         namesOnly: false, onlyIfCountsMatch: true))
+        }
         item.lookupPreparationPending = true
         item.metadataLookupFinished = false
         filenameIdentificationGenerations[ObjectIdentifier(item)] = UUID()
@@ -2003,7 +2016,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 || subtitleDownloadItems.contains(identity)
                 || subtitleRefreshTasks[identity] != nil || pendingSubtitleSettings[identity] != nil
                 || chapterPreparationItems.contains(identity)
-            if !busy, item.status == .ready, item.needsChapterLookupPreparation {
+            if !busy, item.status == .ready, item.metadataLookupFinished,
+               item.selectedParsedMetadataResult?.isConfidentIdentification == true,
+               item.needsChapterLookupPreparation {
                 item.lookupPreparationPending = true
                 chapterPreparationItems.insert(identity)
                 let originalStatus = item.status
@@ -2017,6 +2032,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                     if item.status == .editing { item.status = originalStatus }
                     chapterPreparationItems.remove(identity)
+                    try? saveToDisk()
                     updateUI()
                 }
                 pending = true
@@ -2565,7 +2581,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     indicator.heightAnchor.constraint(equalToConstant: 18)
                 ])
             }
-            let onlineChapterLookupEnabled = UserDefaults.standard.bool(forKey: "SBQueueLookupChaptersOnline")
+            let onlineChapterLookupEnabled = item.actions.contains { $0 is QueueOnlineChapterNamesAction }
             if item.fileReadinessIndicatorsArePending {
                 setStatusIndicatorImage(indicator, in: cell, image: queueStatusSymbol("circle"), spins: false)
                 indicator.contentTintColor = .secondaryLabelColor
@@ -2577,6 +2593,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             }
             let quality = item.chapterNameQuality
             let lookupOutcome = item.chapterLookupOutcome
+            if quality == .high, let change = item.appliedOnlineChapterChange {
+                let parts = change.split(separator: ":", maxSplits: 1).map(String.init)
+                let service = parts.count > 1 ? parts[1] : "the chapter service"
+                indicator.image = queueStatusSymbol("plus.circle.fill")
+                indicator.contentTintColor = parts.first == "names" ? .systemBlue : .systemGreen
+                let description = parts.first == "names"
+                    ? "Chapters are already in the file but have generic names. Good names were found on \(service), and will be used."
+                    : "Chapters were found on \(service) and will be added."
+                indicator.toolTip = description + " Double click to edit."
+                cell.toolTip = indicator.toolTip
+                return cell
+            }
             switch lookupOutcome {
             case .searching:
                 indicator.image = queueStatusSymbol("arrow.triangle.2.circlepath")
@@ -2592,7 +2620,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 switch quality {
                 case .none:
                     indicator.contentTintColor = lookupOutcome == .found ? .systemBlue : .secondaryLabelColor
-                case .medium, .high:
+                case .medium:
+                    indicator.contentTintColor = .systemBlue
+                case .high:
                     indicator.contentTintColor = .systemBlue
                 }
             }
@@ -2608,6 +2638,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let lookupDescription: String?
             if lookupOutcome == .notChecked && !onlineChapterLookupEnabled {
                 lookupDescription = nil
+            } else if lookupOutcome == .notChecked && quality == .high {
+                lookupDescription = "Online chapter lookup is skipped when descriptive chapter names are already present"
             } else {
                 switch lookupOutcome {
                 case .notChecked:

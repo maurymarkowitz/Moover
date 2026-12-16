@@ -674,6 +674,7 @@ class QueueRenameChaptersAction : NSObject, QueueActionProtocol {
     override init() {}
 
     func runAction(_ item: QueueItem) -> Bool {
+        guard item.appliedOnlineChapterChange == nil else { return false }
         let chaptersTracks = item.mp4File?.tracks.compactMap { $0 as? MP42ChapterTrack } ?? []
 
         chaptersTracks.forEach {
@@ -711,19 +712,17 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
     func runAction(_ item: QueueItem) -> Bool {
         guard let file = item.mp4File else { return false }
         let localTrack = file.chapters
-        if namesOnly && (localTrack?.chapters.isEmpty != false) { return false }
         let localQuality = ChapterNameQuality.classify(chapters: (localTrack?.chapters ?? []).map {
             (title: $0.title, timestamp: $0.timestamp)
         })
         item.chapterNameQuality = localQuality
         guard localQuality != .high else { return false }
 
+        guard item.selectedParsedMetadataResult?.isConfidentIdentification == true else { return false }
         let mediaType: ChapterLookupQuery.MediaType = item.format == .tv ? .tv : .movie
         guard mediaType == .movie || (item.seasonNumber != nil && item.episodeNumber != nil) else { return false }
-        let metadata = file.metadata
-        let embeddedTitle = metadata.metadataItemsFiltered(byIdentifier: mediaType == .tv ? MP42MetadataKeyTVShow : MP42MetadataKeyName).first?.stringValue
-        let title = (embeddedTitle?.isEmpty == false ? embeddedTitle : item.mediaName)
-        guard let title, !title.isEmpty else { return false }
+        let title = item.mediaName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
 
         let query = ChapterLookupQuery(title: title,
                                        duration: UInt64(file.duration),
@@ -731,17 +730,29 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
                                        year: item.yearNumber,
                                        season: item.seasonNumber,
                                        episode: item.episodeNumber)
-        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .chaptersDBCom
+        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
         item.beginChapterLookup()
         let response = database.service.searchDetailed(query: query)
-        item.recordChapterLookupResult(response, totalProviders: 1)
-        guard case .results(let results) = response,
-              let result = results.first,
-              !result.chapters.isEmpty else { return false }
+        guard case .results(let results) = response else {
+            item.recordChapterLookupResult(response, totalProviders: 1)
+            return false
+        }
+        let localCount = localTrack?.chapters.count ?? 0
+        let matches = ChapterResult.rankedMatches(results, title: title, duration: query.duration, existingCount: localCount, year: query.year)
+        guard let result = matches.first else {
+            item.recordChapterLookupResult(.noResults, totalProviders: 1)
+            return false
+        }
+        // Ratings alone do not distinguish different cuts of the same title.
+        if localCount == 0, matches.dropFirst().contains(where: {
+            $0.chapters.map(\.timestamp) != result.chapters.map(\.timestamp)
+        }) {
+            item.recordChapterLookupResult(.noResults, totalProviders: 1)
+            return false
+        }
+        item.recordChapterLookupResult(.results([result]), totalProviders: 1)
 
-        if onlyIfCountsMatch && result.chapters.count != (localTrack?.chapters.count ?? 0) { return false }
-
-        if namesOnly, let localTrack {
+        if let localTrack, localCount > 0 {
             for (localChapter, onlineChapter) in zip(localTrack.chapters, result.chapters) {
                 localTrack.setTitle(onlineChapter.name, forChapter: localChapter)
             }
@@ -755,6 +766,7 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
             }
             file.addTrack(chapterTrack)
         }
+        item.appliedOnlineChapterChange = localCount > 0 ? "names:\(database.displayName)" : "chapters:\(database.displayName)"
         item.chapterNameQuality = .high
         return true
     }

@@ -32,7 +32,6 @@ public struct ChaptersDBCom: ChapterService {
                 let secondYearMatch = second.year.flatMap(Int.init) == query.year
                 return firstYearMatch && !secondYearMatch
             }
-            .prefix(5)
 
         guard !candidates.isEmpty else { return .noResults }
         var results: [ChapterResult] = []
@@ -104,7 +103,7 @@ public struct ChaptersDBCom: ChapterService {
         components?.queryItems = [
             URLQueryItem(name: "q", value: query.title),
             URLQueryItem(name: "type", value: query.mediaType == .movie ? "movie" : "tv"),
-            URLQueryItem(name: "limit", value: "25")
+            URLQueryItem(name: "limit", value: "100")
         ]
         guard let url = components?.url else { return .failure(.invalidResponse) }
         return decode(SearchResponse.self, from: url)
@@ -117,7 +116,7 @@ public struct ChaptersDBCom: ChapterService {
         case .failure(let error): return .failure(error)
         }
         guard let sets = details.chapters else { return .success([]) }
-        return .success(makeResults(sets, title: details.title, duration: query.duration))
+        return .success(makeResults(sets, title: details.title, duration: query.duration, year: item.year.flatMap(Int.init)))
     }
 
     private func episodeChapterResults(for item: CatalogItem, query: ChapterLookupQuery) -> Result<[ChapterResult], ChapterServiceFailure> {
@@ -140,7 +139,7 @@ public struct ChaptersDBCom: ChapterService {
 
         return .success(makeResults(response.chapters,
                                     title: response.episodeTitle ?? episode.title,
-                                    duration: query.duration))
+                                    duration: query.duration, catalogTitle: item.title))
     }
 
     private func episodeMatches(_ episode: Episode, season: Int, episodeNumber: Int) -> Bool {
@@ -149,23 +148,24 @@ public struct ChaptersDBCom: ChapterService {
             || episode.slug?.range(of: marker, options: [.caseInsensitive]) != nil
     }
 
-    private func makeResults(_ sets: [ChapterSet], title: String, duration: UInt64) -> [ChapterResult] {
+    private func makeResults(_ sets: [ChapterSet], title: String, duration: UInt64, year: Int? = nil, catalogTitle: String? = nil) -> [ChapterResult] {
         sets.compactMap { set in
             let chapters = set.entries.compactMap { entry -> Chapter? in
                 let timestamp = TimeFromString(entry.time, 1000)
                 return Chapter(name: entry.name, timestamp: timestamp)
-            }
+            }.sorted { $0.timestamp < $1.timestamp }
             guard !chapters.isEmpty else { return nil }
             let confirmations = UInt(max(0, set.upvotes ?? 0))
             return ChapterResult(title: title,
-                                 duration: duration,
+                                 duration: 0,
                                  id: 0,
                                  confimations: confirmations,
                                  chapters: chapters,
                                  providerID: set.id,
                                  note: set.note,
                                  upvotes: set.upvotes,
-                                 downvotes: set.downvotes)
+                                 downvotes: set.downvotes,
+                                 year: year, catalogTitle: catalogTitle)
         }
     }
 

@@ -369,6 +369,11 @@ enum ChapterLookupOutcome: String {
         }
     }
 
+    var appliedOnlineChapterChange: String? {
+        get { queue.sync { attributes["MooverQueueItemOnlineChapterChange"] as? String } }
+        set { queue.sync { attributes["MooverQueueItemOnlineChapterChange"] = newValue } }
+    }
+
     func beginChapterLookup() {
         queue.sync {
             attributes["MooverQueueItemChapterLookupOutcome"] = ChapterLookupOutcome.searching.rawValue
@@ -666,6 +671,15 @@ enum ChapterLookupOutcome: String {
     var metadataLookupFinished: Bool {
         get { queue.sync { metadataLookupFinishedInternal } }
         set { queue.sync { metadataLookupFinishedInternal = newValue } }
+    }
+
+    func retryUnrecordedChapterLookupIfNeeded() {
+        guard chapterLookupOutcome == .notChecked else { return }
+        queue.sync {
+            for action in actionsInternal where action is QueueOnlineChapterNamesAction {
+                completedPreActionIDs.remove(ObjectIdentifier(action))
+            }
+        }
     }
 
     var needsChapterLookupPreparation: Bool {

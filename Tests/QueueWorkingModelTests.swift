@@ -914,6 +914,51 @@ struct QueueWorkingModelTests {
         #expect(!unidentified.restoreSavedIdentificationForLookup(matching: []))
     }
 
+    @Test("Restored chapter action retries when its lookup result is missing")
+    func retriesUnrecordedChapterLookup() throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        #expect(FileManager.default.createFile(atPath: source.path, contents: Data()))
+        defer { try? FileManager.default.removeItem(at: source) }
+        let item = QueueItem(mp4: MP42File(), destURL: source)
+        item.addAction(QueueOnlineChapterNamesAction(databaseIdentifier: ChapterDatabase.plex.rawValue, onlyIfCountsMatch: true))
+        try item.prepareChapterLookups()
+        #expect(!item.needsChapterLookupPreparation)
+        let data = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: data))
+        #expect(restored.chapterLookupOutcome == .notChecked)
+        #expect(!restored.needsChapterLookupPreparation)
+        restored.retryUnrecordedChapterLookupIfNeeded()
+        #expect(restored.needsChapterLookupPreparation)
+    }
+
+    @Test("ChapterDB archive index filters warnings and ranks all title matches")
+    func chapterArchiveIndex() throws {
+        let json = #"{"rows":[[281,"The Empire Strikes Back",2,7635263,1,21,3,1276097638],[27123,"The Empire Strikes Back",0,7641550,1,14,0,1316869883],[22182,"The Empire Strikes Back",2,7478491,1,1,2,1312052938],[10,"Other",0,1000,1,50,2,1]]}"#
+        let entries = try ChapterDBPlex.matchingEntries(in: Data(json.utf8), title: "The Empire")
+        #expect(entries.map(\.id) == [281, 22182])
+        #expect(entries.first?.duration == 7635263)
+        #expect(entries.first?.confirmations == 21)
+    }
+
+    @Test("Chapter matches exclude generic names and rank matching sets by votes")
+    func chapterMatchesRankUsableSets() {
+        func result(_ title: String, _ names: [String], _ score: Int, note: String? = nil) -> ChapterResult {
+            ChapterResult(title: title, duration: 0, id: 0, confimations: 0,
+                          chapters: names.enumerated().map { Chapter(name: $0.element, timestamp: UInt64($0.offset * 1000)) },
+                          note: note, upvotes: score, downvotes: 0)
+        }
+        let results = [result("Star Wars", ["Chapter 1", "Chapter 2"], 100),
+                       result("Star Wars", ["Opening", "Arrival"], 5, note: "No names detected"),
+                       result("Star Wars: Other", ["Opening", "Arrival"], 50),
+                       result("Star Wars", ["Opening", "Arrival"], 2),
+                       result("Star Wars", ["Prologue", "Battle"], 8),
+                       result("Star Wars", ["Opening"], 99)]
+        let matches = ChapterResult.rankedMatches(results, title: "Star Wars", duration: 10000, existingCount: 2)
+        #expect(matches.count == 2)
+        #expect(matches.map(\.voteScore) == [8, 2])
+        #expect(ChapterResult.rankedMatches(results, title: "Star Wars", duration: 1000, existingCount: 2).isEmpty)
+    }
+
     @Test("Saved AI identification survives restart without another AI result")
     func savedAIIdentificationSurvivesRestart() throws {
         let item = QueueItem(fileURL: URL(fileURLWithPath: "/tmp/4k77.mkv"),

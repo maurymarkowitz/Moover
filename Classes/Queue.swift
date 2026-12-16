@@ -359,7 +359,7 @@ final class Queue {
     private func disableSleep() {
         sleepAssertionSuccess = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString,
                                                             IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                            "Moover Queue" as CFString,
+                                                            "Moover" as CFString,
                                                             &sleepAssertion)
     }
 

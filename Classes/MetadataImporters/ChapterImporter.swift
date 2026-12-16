@@ -111,7 +111,7 @@ public enum ChapterDatabase: String, CaseIterable {
 
     public var displayName: String {
         switch self {
-        case .plex: return "Plex ChapterDB"
+        case .plex: return "ChapterDB.org"
         case .chaptersDBCom: return "ChaptersDB.com"
         }
     }
