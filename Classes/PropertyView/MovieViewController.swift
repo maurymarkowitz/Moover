@@ -33,6 +33,10 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private let metadataOnly: Bool
     private(set) var hasMetadataChanges = false
 
+    var canApplyBackgroundMetadata: Bool {
+        !hasMetadataChanges && !((view.window?.firstResponder as? NSTextView)?.isFieldEditor ?? false)
+    }
+
     // Metadata tab
     private var tags: [MP42MetadataItem]
     private var customRows: [FreeformMetadataRow] = []

@@ -174,6 +174,7 @@ enum AppleIntelligenceParser {
             group.addTask {
                 do { return try await identify(pathOrFilename: pathOrFilename) }
                 catch {
+                    print("[Moover Name Debug] Apple Intelligence failed for \(pathOrFilename): \(error)")
                     return nil
                 }
             }
@@ -199,6 +200,7 @@ enum AppleIntelligenceParser {
         }
 
         let context = makeContext(pathOrFilename: pathOrFilename)
+        print("[Moover Name Debug] Apple Intelligence input: \(pathOrFilename)\n\(context.prompt)")
         let session = LanguageModelSession(
             model: model,
             instructions: """
@@ -229,22 +231,36 @@ enum AppleIntelligenceParser {
             options: GenerationOptions(temperature: 0, maximumResponseTokens: 200)
         )
         let output = response.content
+        print("[Moover Name Debug] \(context.mediaFilename): AI returned \(output.candidates.count) candidate(s):")
+        for (index, candidate) in output.candidates.enumerated() {
+            print("[Moover Name Debug] AI \(index + 1): title=\(candidate.title ?? "<nil>"), type=\(candidate.mediaType ?? "<nil>"), year=\(candidate.year ?? "<nil>"), season=\(candidate.season ?? "<nil>"), episode=\(candidate.episode ?? "<nil>"), confidence=\(candidate.confidence ?? "<nil>")")
+        }
+        print("[Moover Name Debug] AI document summary: \(output.documentSummary ?? "<none>")")
         let identification = makeIdentification(
             candidates: output.candidates,
             mediaFilename: context.mediaFilename,
+            siblingFilenames: context.siblingMediaFilenames,
+            documentFilenames: context.textDocuments.map(\.filename),
             documentSummary: output.documentSummary
         )
+        print("[Moover Name Debug] \(context.mediaFilename): retained \(identification.candidates.count) AI candidate(s) after validation and deduplication.")
         guard !identification.candidates.isEmpty else {
             throw IdentificationError.invalidMediaType("No valid search candidates")
         }
         return identification
     }
 
-    private static func makeIdentification(
+    static func makeIdentification(
         candidates candidateOutputs: [CandidateOutput],
         mediaFilename: String,
+        siblingFilenames: [String],
+        documentFilenames: [String],
         documentSummary: String?
     ) -> Identification {
+        let siblingOnlyEvidence = hasOnlySiblingDocumentEvidence(target: mediaFilename, siblings: siblingFilenames, documents: documentFilenames)
+        if siblingOnlyEvidence {
+            print("[Moover Name Debug] \(mediaFilename): nearby documents match sibling release identifiers but not this file; AI confidence is limited to medium.")
+        }
         let filenameEpisodeNumbers = episodeNumbers(in: mediaFilename)
         let candidates = candidateOutputs.compactMap { candidate -> Candidate? in
             guard let title = candidate.title?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -253,13 +269,14 @@ enum AppleIntelligenceParser {
                   let mediaType = MediaType(rawValue: mediaTypeValue) else {
                 return nil
             }
+            let confidence = candidate.confidence?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "medium"
             return Candidate(
                 title: title,
                 mediaType: filenameEpisodeNumbers == nil ? mediaType : .tv,
                 year: candidate.year.flatMap(Int.init),
                 season: filenameEpisodeNumbers?.season ?? candidate.season.flatMap(Int.init),
                 episode: filenameEpisodeNumbers?.episode ?? candidate.episode.flatMap(Int.init),
-                confidence: candidate.confidence?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "medium"
+                confidence: siblingOnlyEvidence && confidence == "high" ? "medium" : confidence
             )
         }
 
@@ -348,6 +365,22 @@ enum AppleIntelligenceParser {
             siblingMediaFilenames: siblingMediaFilenames,
             textDocuments: selectedDocuments
         )
+    }
+
+    static func hasOnlySiblingDocumentEvidence(target: String, siblings: [String], documents: [String]) -> Bool {
+        func releaseIdentifiers(_ filename: String) -> Set<String> {
+            Set(filename.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter {
+                $0.range(of: #"^[0-9]+[a-z]+[0-9]+$"#, options: .regularExpression) != nil
+            })
+        }
+        let targetIdentifiers = releaseIdentifiers(target)
+        guard !targetIdentifiers.isEmpty else { return false }
+        let documentIdentifiers = documents.reduce(into: Set<String>()) { $0.formUnion(releaseIdentifiers($1)) }
+        guard targetIdentifiers.isDisjoint(with: documentIdentifiers) else { return false }
+        let siblingIdentifiers = siblings.filter { $0 != target }.reduce(into: Set<String>()) {
+            $0.formUnion(releaseIdentifiers($1))
+        }.subtracting(targetIdentifiers)
+        return !siblingIdentifiers.isDisjoint(with: documentIdentifiers)
     }
 
     private static func matchingDocuments(_ documents: [TextDocument], target: String, siblings: [String]) -> [TextDocument] {

@@ -48,6 +48,7 @@
 		55E9958330C1B486006E048F /* SubtitlesResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9958230C1B486006E048F /* SubtitlesResult.swift */; };
 		55E9958530C1B487006E048F /* SubtitlesWyzie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E9958430C1B487006E048F /* SubtitlesWyzie.swift */; };
 		55F7AA7930D0772B001B8240 /* Queue Settings Catalog.md in Resources */ = {isa = PBXBuildFile; fileRef = 55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */; };
+		55F7AA7C30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F7AA7B30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift */; };
 		61CEC0CE1E7569E4000FECC1 /* MultiSelectView.xib in Resources */ = {isa = PBXBuildFile; fileRef = 61CEC0CC1E7569E4000FECC1 /* MultiSelectView.xib */; };
 		8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 2A37F4B9FDCFA73011CA2CEA /* Credits.rtf */; };
 		8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165FFE840EACC02AAC07 /* InfoPlist.strings */; };
@@ -283,7 +284,8 @@
 		55E9958030C1B3C8006E048F /* SubtitlesImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesImporter.swift; sourceTree = "<group>"; };
 		55E9958230C1B486006E048F /* SubtitlesResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesResult.swift; sourceTree = "<group>"; };
 		55E9958430C1B487006E048F /* SubtitlesWyzie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesWyzie.swift; sourceTree = "<group>"; };
-		55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */ = {isa = PBXFileReference; path = "Queue Settings Catalog.md"; sourceTree = "<group>"; };
+		55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Queue Settings Catalog.md"; sourceTree = "<group>"; };
+		55F7AA7B30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift */ = {isa = PBXFileReference; path = AIQueueSchedulingBenchmark.swift; sourceTree = "<group>"; };
 		610362271E76D66A000DAE60 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = Classes/PropertyView/it.lproj/MultiSelectView.strings; sourceTree = "<group>"; };
 		61CEC0CD1E7569E4000FECC1 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Classes/PropertyView/Base.lproj/MultiSelectView.xib; sourceTree = "<group>"; };
 		6D42B5F5079E4D4A8985CBCB /* MooverTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MooverTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -953,6 +955,7 @@
 				4C10CC1F45A6419C87AD0B32 /* FilenameParserTests.swift */,
 				41184865794E45968D53F341 /* README.md */,
 				55DF5A7730CF17D400E97DDB /* QueueWorkingModelTests.swift */,
+				55F7AA7B30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -1280,6 +1283,7 @@
 			files = (
 				079B2534D44A4837AF70D592 /* ParserFixtures.swift in Sources */,
 				EB28BC7AA7B34392A6EECEF6 /* FilenameParserTests.swift in Sources */,
+				55F7AA7C30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift in Sources */,
 				55DF5A7830CF17D400E97DDB /* QueueWorkingModelTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

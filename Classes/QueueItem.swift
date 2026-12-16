@@ -559,9 +559,7 @@ enum ChapterLookupOutcome: String {
         let localActions = actions.filter { $0 is QueueSubtitlesAction }
         discardRedundantSubtitleDownloads()
         guard !localActions.isEmpty else {
-            let subtitleStart = Date()
-        try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
-        print("[Moover Prepare Timing] \(fileURL.lastPathComponent): apply subtitles \(String(format: "%.2f", Date().timeIntervalSince(subtitleStart)))s")
+            try mp4File?.applyQueueSubtitles(pendingSubtitles, policy: subtitleSavePolicy)
             return
         }
         try prepare(runActions: false)
@@ -758,6 +756,7 @@ enum ChapterLookupOutcome: String {
     private(set) var selectedMetadataResultIndex: Int?
     private(set) var isEditingMediaName = false
     private var metadataWasManuallyEdited = false
+    var hasManualMetadataEdit: Bool { metadataWasManuallyEdited }
 
     private var cancelled: Bool
     private let queue: DispatchQueue
@@ -777,6 +776,10 @@ enum ChapterLookupOutcome: String {
     private let fetchedMetadataForEditorLock = NSLock()
     private var fetchedMetadataForEditor: MP42Metadata?
     private var fetchedMetadataForProcessing: MP42Metadata?
+
+    func shouldApplyFetchedMetadata(isManualLookup: Bool) -> Bool {
+        isManualLookup || actions.contains { $0 is QueueMetadataAction }
+    }
 
     var metadataLookupResultForProcessing: MP42Metadata? {
         fetchedMetadataForEditorLock.lock()
@@ -1034,6 +1037,7 @@ enum ChapterLookupOutcome: String {
         if let preferredIndex = results.firstIndex(where: {
             $0.isSelectableCandidate && $0.confidence == .high
         }) {
+            print("[Moover Name Debug] \(fileURL.lastPathComponent): selected candidate \(preferredIndex + 1), title=\(results[preferredIndex].title ?? "<nil>"), source=\(results[preferredIndex].collector).")
             applyParsedMetadata(results[preferredIndex], manuallySelected: false)
             selectedMetadataResultIndex = preferredIndex
             return true
@@ -2476,6 +2480,17 @@ enum ChapterLookupOutcome: String {
         invalidateExistingMetadataAnalysis()
     }
 
+    func chapterTrackForEditing() -> MP42ChapterTrack? {
+        guard let file = mp4File else { return nil }
+        return file.chapters ?? MP42ChapterTrack()
+    }
+
+    func attachChapterTrackIfNeeded(_ track: MP42ChapterTrack) {
+        guard !track.chapters.isEmpty, let file = mp4File,
+              !file.tracks.contains(where: { $0 === track }) else { return }
+        file.addTrack(track)
+    }
+
     // MARK: Item processing
 
     enum ProcessError: Error {
@@ -2539,8 +2554,6 @@ enum ChapterLookupOutcome: String {
     }
 
     func prepare(runActions: Bool = true) throws {
-        let preparationStart = Date()
-        defer { print("[Moover Prepare Timing] \(fileURL.lastPathComponent): total \(String(format: "%.2f", Date().timeIntervalSince(preparationStart)))s") }
 
         defer {
             localizedWorkingDescription = nil
@@ -2556,8 +2569,6 @@ enum ChapterLookupOutcome: String {
         #endif
 
         if mp4File == nil {
-            let loadStart = Date()
-            defer { print("[Moover Prepare Timing] \(fileURL.lastPathComponent): load and import \(String(format: "%.2f", Date().timeIntervalSince(loadStart)))s") }
             // Opening an item for editing may run pre-actions for preview. If the
             // editor later discards that MP42File, the next prepare must run them
             // again against the newly loaded file.
@@ -2620,9 +2631,7 @@ enum ChapterLookupOutcome: String {
 
                 localizedWorkingDescription = action.localizedDescription
                 delegate?.updateProgress(0)
-                let actionStart = Date()
                 _ = action.runAction(self)
-                print("[Moover Prepare Timing] \(fileURL.lastPathComponent): \(action.localizedDescription) \(String(format: "%.2f", Date().timeIntervalSince(actionStart)))s")
                 if action is QueueClearExistingMetadataAction { shouldSeedReleaseMetadata = true }
                 _ = queue.sync { completedPreActionIDs.insert(actionID) }
             }

@@ -504,6 +504,15 @@ struct QueueWorkingModelTests {
         }
     }
 
+    @Test("Subtitle-only identification does not apply online metadata")
+    func subtitleOnlyLookupDoesNotApplyMetadata() {
+        let item = QueueItem(mp4: MP42File(), destURL: URL(fileURLWithPath: "/tmp/lookup-audit.mp4"))
+        #expect(!item.shouldApplyFetchedMetadata(isManualLookup: false))
+        #expect(item.shouldApplyFetchedMetadata(isManualLookup: true))
+        item.addAction(QueueMetadataAction(movieLanguage: "en", tvShowLanguage: "en", movieProvider: "TMDB", tvShowProvider: "TVDB", preferredArtwork: 0, preferredArtworkSize: 0))
+        #expect(item.shouldApplyFetchedMetadata(isManualLookup: false))
+    }
+
     @Test("Finishing an active metadata field commits its value")
     @MainActor
     func commitActiveMetadataField() throws {
@@ -521,11 +530,14 @@ struct QueueWorkingModelTests {
         window.makeKeyAndOrderFront(nil)
         let table = try #require(editor.metadataTableView)
         table.reloadData()
+        #expect(editor.canApplyBackgroundMetadata)
         table.editColumn(1, row: 0, with: nil, select: true)
         let fieldEditor = try #require(window.fieldEditor(false, for: nil) as? NSTextView)
+        #expect(!editor.canApplyBackgroundMetadata)
         fieldEditor.string = "bob"
         #expect(window.makeFirstResponder(nil))
         #expect(editor.hasMetadataChanges)
+        #expect(!editor.canApplyBackgroundMetadata)
         #expect(file.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue == "bob")
     }
 
@@ -1413,6 +1425,22 @@ struct QueueWorkingModelTests {
         withExtendedLifetime(resource) {}
     }
 
+    @Test("Opening an empty chapter editor leaves the working file unchanged")
+    func emptyChapterEditorDoesNotAddTrackUntilEdited() throws {
+        let file = MP42File()
+        let item = QueueItem(mp4: file, destURL: URL(fileURLWithPath: "/tmp/chapter-editor-audit.mp4"))
+        let track = try #require(item.chapterTrackForEditing())
+        #expect(file.chapters == nil)
+        item.attachChapterTrackIfNeeded(track)
+        #expect(file.chapters == nil)
+        track.addChapter("Opening", timestamp: 0)
+        item.attachChapterTrackIfNeeded(track)
+        item.attachChapterTrackIfNeeded(track)
+        #expect(file.chapters === track)
+        #expect(file.tracks.filter { $0 is MP42ChapterTrack }.count == 1)
+        #expect(try #require(item.chapterTrackForEditing()) === track)
+    }
+
     @Test("Audit bitmap subtitle policy during preparation", arguments: [true, false])
     func auditBitmapPreparation(convert: Bool) throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
@@ -1474,6 +1502,18 @@ struct QueueWorkingModelTests {
         #expect(working.tracks.map(\.isEnabled) == original.tracks.map(\.isEnabled))
         #expect(working.tracks.map { $0.conversionSettings != nil } ==
                 original.tracks.map { $0.conversionSettings != nil })
+        try item.prepare(runActions: false)
+        #expect(item.mp4File === working)
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: item, requiringSecureCoding: true)
+        let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: QueueItem.self, from: archive))
+        try restored.prepare(runActions: false)
+        let reopened = try #require(restored.mp4File)
+        #expect(reopened.tracks.map(\.format) == original.tracks.map(\.format))
+        #expect(reopened.tracks.map(\.name) == original.tracks.map(\.name))
+        #expect(reopened.tracks.map(\.language) == original.tracks.map(\.language))
+        #expect(reopened.tracks.map(\.isEnabled) == original.tracks.map(\.isEnabled))
+        #expect(reopened.metadata.items.map(\.identifier).sorted() == original.metadata.items.map(\.identifier).sorted())
+        #expect(reopened.metadata.freeformItems.isEmpty)
         let after = try Data(contentsOf: source)
         #expect(after == originalBytes)
         #expect(!FileManager.default.fileExists(atPath: output.path))
@@ -1516,6 +1556,56 @@ struct QueueWorkingModelTests {
         let after = try Data(contentsOf: source)
         #expect(after == originalBytes)
         #expect(!FileManager.default.fileExists(atPath: output.path))
+    }
+
+    @Test("AI identification requests run one at a time")
+    func serialIdentificationScheduling() async {
+        actor Probe {
+            var active = 0
+            var maxActive = 0
+            var completed = 0
+            func begin() {
+                active += 1
+                maxActive = max(maxActive, active)
+            }
+            func finish() { active -= 1; completed += 1 }
+            func snapshot() -> (Int, Int) { (maxActive, completed) }
+        }
+        let gate = SerialIdentificationGate()
+        let probe = Probe()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<3 {
+                group.addTask {
+                    await gate.run {
+                        await probe.begin()
+                        try? await Task.sleep(for: .milliseconds(40))
+                        await probe.finish()
+                    }
+                }
+            }
+        }
+        let (maximum, completed) = await probe.snapshot()
+        #expect(maximum == 1)
+        #expect(completed == 3)
+    }
+
+    @Test("Other row work continues while AI identification is waiting")
+    func independentWorkDuringIdentification() async {
+        actor Latch {
+            var continuation: CheckedContinuation<Void, Never>?
+            func hold() async { await withCheckedContinuation { continuation = $0 } }
+            func isWaiting() -> Bool { continuation != nil }
+            func release() { continuation?.resume(); continuation = nil }
+        }
+        let gate = SerialIdentificationGate()
+        let latch = Latch()
+        let ai = Task { await gate.run { await latch.hold() } }
+        while !(await latch.isWaiting()) { await Task.yield() }
+        let otherRow = Task { "ready" }
+        let result = await otherRow.value
+        #expect(result == "ready")
+        await latch.release()
+        await ai.value
     }
 
     @Test("Queue archive write errors reach the caller")

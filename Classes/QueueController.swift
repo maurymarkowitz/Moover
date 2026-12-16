@@ -40,8 +40,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         "detailsReadinessColumn": "Info", "artworkReadinessColumn": "Art",
         "textColumn": "Subs", "chapterLookupStatusColumn": "Chap"
     ]
-    private var pendingFilenameIdentificationItems: [QueueItem] = []
-    private var filenameIdentificationTask: Task<Void, Never>?
+    private var filenameIdentificationTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var filenameIdentificationGenerations: [ObjectIdentifier: UUID] = [:]
     private var metadataLookupStatuses: [ObjectIdentifier: MetadataLookupStatus] = [:]
     private var metadataLookupGenerations: [ObjectIdentifier: UUID] = [:]
     private var subtitleDownloadItems = Set<ObjectIdentifier>()
@@ -785,6 +785,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private func scheduleFilenameIdentification(for item: QueueItem) {
         item.lookupPreparationPending = true
         item.metadataLookupFinished = false
+        filenameIdentificationGenerations[ObjectIdentifier(item)] = UUID()
         item.subtitleLookup.reset()
         item.embeddedSubtitleQuery = nil
         metadataLookupStatuses[ObjectIdentifier(item)] = .parsing
@@ -798,69 +799,82 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if row >= 0 {
             updateUI(indexes: IndexSet(integer: row))
         }
-        pendingFilenameIdentificationItems.append(item)
-        guard filenameIdentificationTask == nil else { return }
-
-        filenameIdentificationTask = Task { [weak self] in
+        let identity = ObjectIdentifier(item)
+        let generation = filenameIdentificationGenerations[identity]
+        let itemsToIdentify = [item]
+        let generations = [generation]
+        item.configureSubtitleSavePolicyIfAbsent(QueueSubtitleSettings.load().savePolicy)
+        filenameIdentificationTasks[identity]?.cancel()
+        let identificationTask = Task { [weak self] in
             guard let self else { return }
-            await Task.yield()
-            while !pendingFilenameIdentificationItems.isEmpty {
-                let itemsToIdentify = pendingFilenameIdentificationItems
-                let subtitlePolicy = QueueSubtitleSettings.load().savePolicy
-                for item in itemsToIdentify { item.configureSubtitleSavePolicyIfAbsent(subtitlePolicy) }
-                pendingFilenameIdentificationItems.removeAll()
-
-                let identifiedItems = await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
-                    for (index, item) in itemsToIdentify.enumerated() {
-                        let url = item.fileURL
-                        let cancellation = item.subtitleLookup.cancellation
-                        group.addTask {
-                            let hadChapterData = item.hasChapterData
-                            let mediaRead = QueueItemMediaRead(url: url)
-                            item.cacheSubtitleFileHash(metadata: mediaRead.metadata)
-                            item.cacheExistingMetadataAnalysis(using: mediaRead)
-                            item.analyzeFileReadinessForStartup(using: mediaRead)
-                            item.updateChapterDataAvailability(using: mediaRead)
-                            do { try item.prepareLocalSubtitles(cancellation: cancellation) }
-                            catch { }
-                            let foundChapterDataInFile = !hadChapterData && item.hasChapterData
-                            let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
-                                fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.lookupLanguage
-                            )
-                            await MainActor.run {
-                                if let embeddedSubtitleQuery, item.manualMetadataCandidate == nil {
-                                    item.embeddedSubtitleQuery = embeddedSubtitleQuery
-                                    self.scheduleSubtitleLookup(for: item, query: embeddedSubtitleQuery)
-                                }
-                                let row = self.queue.index(of: item)
-                                if row >= 0 {
-                                    self.updateUI(indexes: IndexSet(integer: row))
-                                }
-                                if foundChapterDataInFile {
-                                    try? self.saveToDisk()
-                                }
+            await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
+                for (index, item) in itemsToIdentify.enumerated() {
+                    let url = item.fileURL
+                    let cancellation = item.subtitleLookup.cancellation
+                    group.addTask {
+                        let hadChapterData = item.hasChapterData
+                        let mediaRead = QueueItemMediaRead(url: url)
+                        item.cacheSubtitleFileHash(metadata: mediaRead.metadata)
+                        item.cacheExistingMetadataAnalysis(using: mediaRead)
+                        item.analyzeFileReadinessForStartup(using: mediaRead)
+                        item.updateChapterDataAvailability(using: mediaRead)
+                        do { try item.prepareLocalSubtitles(cancellation: cancellation) }
+                        catch { }
+                        let foundChapterDataInFile = !hadChapterData && item.hasChapterData
+                        let embeddedSubtitleQuery = QueueSubtitleLookup.embeddedQuery(
+                            fileURL: url, metadata: mediaRead.metadata, language: QueueSubtitleSettings.lookupLanguage
+                        )
+                        await MainActor.run {
+                            guard self.queue.index(of: item) >= 0,
+                                  self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index] else { return }
+                            if let embeddedSubtitleQuery, item.manualMetadataCandidate == nil {
+                                item.embeddedSubtitleQuery = embeddedSubtitleQuery
+                                self.scheduleSubtitleLookup(for: item, query: embeddedSubtitleQuery)
                             }
-                            let results = await MetadataParser.collect(from: url, mediaRead: mediaRead) {
-                                let identity = ObjectIdentifier(item)
-                                self.metadataLookupStatuses[identity] = .usingAppleIntelligence
-                                let row = self.queue.index(of: item)
-                                if row >= 0 {
-                                    self.updateUI(indexes: IndexSet(integer: row))
-                                }
+                            let row = self.queue.index(of: item)
+                            if row >= 0 {
+                                self.updateUI(indexes: IndexSet(integer: row))
                             }
-                            return (index, results)
+                            if foundChapterDataInFile {
+                                try? self.saveToDisk()
+                            }
                         }
+                        let results = await MetadataParser.collect(from: url, mediaRead: mediaRead) {
+                            guard self.queue.index(of: item) >= 0,
+                                  self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index],
+                                  !item.hasManualMetadataEdit else { return false }
+                            let identity = ObjectIdentifier(item)
+                            self.metadataLookupStatuses[identity] = .usingAppleIntelligence
+                            let row = self.queue.index(of: item)
+                            if row >= 0 {
+                                self.updateUI(indexes: IndexSet(integer: row))
+                            }
+                            return true
+                        }
+                        while await MainActor.run(body: { item.isEditingMediaName && self.queue.index(of: item) >= 0 }) {
+                            if Task.isCancelled { break }
+                            try? await Task.sleep(for: .milliseconds(100))
+                        }
+                        return (index, results)
                     }
-
-                    var results: [(Int, ParsedMediaCollection)] = []
-                    for await result in group {
-                        results.append(result)
-                    }
-                    return results
                 }
 
-                for (index, results) in identifiedItems.sorted(by: { $0.0 < $1.0 }) {
+                for await (index, results) in group {
                     let item = itemsToIdentify[index]
+                    guard self.queue.index(of: item) >= 0,
+                          self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index] else { continue }
+                    if item.hasManualMetadataEdit {
+                        item.finishMetadataReadinessIndicatorCheck()
+                        if self.metadataLookupStatuses[ObjectIdentifier(item)] == .parsing ||
+                            self.metadataLookupStatuses[ObjectIdentifier(item)] == .usingAppleIntelligence {
+                            item.metadataLookupFinished = true
+                            self.metadataLookupStatuses[ObjectIdentifier(item)] = .complete
+                            self.scheduleSubtitleLookup(for: item)
+                        }
+                        let row = self.queue.index(of: item)
+                        if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
+                        continue
+                    }
                     item.setTechnicalMediaProperties(results.technicalProperties)
                     item.setParsedMetadataResults(results.candidates)
 
@@ -898,8 +912,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     try? self.saveToDisk()
                 }
             }
-            filenameIdentificationTask = nil
+            if self.filenameIdentificationGenerations[identity] == generation {
+                self.filenameIdentificationGenerations.removeValue(forKey: identity)
+                self.filenameIdentificationTasks.removeValue(forKey: identity)
+            }
         }
+        filenameIdentificationTasks[identity] = identificationTask
     }
 
     private func scheduleManualMetadataLookup(for item: QueueItem) {
@@ -1156,10 +1174,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             tvdbID: metadataIdentifiers.tvdbID
                         )
                     }
-                    item.cacheFetchedMetadataForEditor(metadataToCache)
-                    if self.metadataEditorItem === item,
+                    let shouldApplyMetadata = item.shouldApplyFetchedMetadata(isManualLookup: isManualLookup)
+                    item.cacheFetchedMetadataForEditor(shouldApplyMetadata ? metadataToCache : nil)
+                    if shouldApplyMetadata, self.metadataEditorItem === item,
                        let file = item.mp4File,
                        let editor = self.metadataEditorWindow?.contentViewController as? MovieViewController,
+                       editor.canApplyBackgroundMetadata,
                        let fetchedMetadata = item.takeFetchedMetadataForEditor() {
                         file.metadata.merge(fetchedMetadata, overwrite: item.metadataPreferencesSnapshot?.overwriteExistingAnnotations ?? MetadataPrefs.overwriteExistingAnnotations)
                         editor.metadata = file.metadata
@@ -1508,7 +1528,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         guard subtitleRefreshTasks[identity] == nil,
               let settings = pendingSubtitleSettings.removeValue(forKey: identity) else { return }
         let previousDownload = subtitleDownloadTasks[identity]
-        let initialPreparation = filenameIdentificationTask
+        let initialPreparation = filenameIdentificationTasks[identity]
         subtitleRefreshTasks[identity] = Task { @MainActor in
             var originalStatus: QueueItem.Status?
             var completed = false
@@ -3056,13 +3076,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 try item.prepare(runActions: originalStatus != .completed)
                 DispatchQueue.main.async {
                     guard self.chapterEditorItem === item,
-                          let file = item.mp4File,
                           let editorWindow = self.chapterEditorWindow else { return }
-                    let track = file.chapters ?? {
-                        let newTrack = MP42ChapterTrack()
-                        file.addTrack(newTrack)
-                        return newTrack
-                    }()
+                    guard let track = item.chapterTrackForEditing() else { return }
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
                     let controller = ChapterViewController(track: track)
                     let queueControllerReference = WeakReference(self)
@@ -3072,6 +3087,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         guard let self = queueControllerReference.value,
                               let item = itemReference.value,
                               let controller = controllerReference.value else { return }
+                        item.attachChapterTrackIfNeeded(controller.track)
                         item.chapterNameQuality = ChapterNameQuality.classify(chapters: controller.track.chapters.map {
                             (title: $0.title, timestamp: $0.timestamp)
                         })

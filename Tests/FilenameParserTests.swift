@@ -49,6 +49,24 @@ struct FilenameParserTests {
         #expect(!results.contains { $0.mediaType == .tv && $0.episode == 77 })
     }
 
+    @Test("AI confidence is limited when documents identify different sibling releases")
+    @available(macOS 26.0, *)
+    func siblingDocumentsDoNotEstablishTargetIdentity() {
+        let siblings = ["4k77.mkv", "4k80.mkv", "4k83.mkv"]
+        let documents = ["Star.Wars.4K77.nfo", "Return.of.the.Jedi.4K83.nfo"]
+        let output = AppleIntelligenceParser.CandidateOutput(title: "Star Wars", mediaType: "movie", year: nil, season: nil, episode: nil, confidence: "high")
+        let ambiguous = AppleIntelligenceParser.makeIdentification(candidates: [output], mediaFilename: "4k80.mkv",
+            siblingFilenames: siblings, documentFilenames: documents, documentSummary: nil)
+        #expect(ambiguous.candidates.first?.confidence == "medium")
+        let matched = AppleIntelligenceParser.makeIdentification(candidates: [output], mediaFilename: "4k77.mkv",
+            siblingFilenames: siblings, documentFilenames: documents, documentSummary: nil)
+        #expect(matched.candidates.first?.confidence == "high")
+        let noDocuments = AppleIntelligenceParser.makeIdentification(candidates: [output], mediaFilename: "4k80.mkv",
+            siblingFilenames: siblings, documentFilenames: [], documentSummary: nil)
+        #expect(noDocuments.candidates.first?.confidence == "high")
+        #expect(!AppleIntelligenceParser.hasOnlySiblingDocumentEvidence(target: "Dune.2021.mkv", siblings: ["Dune.2021.mkv", "Other.2022.mkv"], documents: ["Other.2022.nfo"]))
+    }
+
     @Test("Equal-confidence rules result precedes regex result")
     func rulesPrecedence() throws {
         let results = candidates(path: "/TV/Show.Name.1x03.mkv", parser: .ranked)
@@ -2131,10 +2149,10 @@ struct VideoTrackMetadataTests {
         try #require(writer.status == .completed)
     }
 
-    private func samples(_ url: URL) throws -> [Data] {
+    private func samples(_ url: URL, trackIndex: UInt16 = 0) throws -> [Data] {
         let handle = try #require(MP4Read(url.path))
         defer { MP4Close(handle, 0) }
-        let track = MP4FindTrackId(handle, 0, nil, 0)
+        let track = MP4FindTrackId(handle, trackIndex, nil, 0)
         var result: [Data] = []
         let count = MP4GetTrackNumberOfSamples(handle, track)
         try #require(count > 0)
@@ -2146,6 +2164,55 @@ struct VideoTrackMetadataTests {
             result.append(Data(bytes: try #require(bytes), count: Int(size)))
         }
         return result
+    }
+
+    @Test("Queue Go preserves an unchanged MP4's tracks, chapters, metadata and video samples")
+    func queueSavePreservesWorkingFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("Untitled.mp4")
+        let output = root.appendingPathComponent("output.mp4")
+        try await makeVideo(source)
+        let initial = try MP42File(url: source)
+        let video = try #require(initial.tracks.first as? MP42VideoTrack)
+        video.name = "Main picture"
+        video.language = "en"
+        let resource = try PendingQueueSubtitle(id: UUID(), data: Data("1\n00:00:00,000 --> 00:00:00,050\nHello\n\n".utf8), format: "srt", language: "en", title: "English").makeImportResource()
+        defer { withExtendedLifetime(resource) {} }
+        SubtitleFormatPolicy.addSourceTracks(resource.tracks, to: initial)
+        let chapters = MP42ChapterTrack()
+        chapters.addChapter("Opening", timestamp: 0)
+        initial.addTrack(chapters)
+        initial.metadata.addItem(MP42MetadataItem(identifier: MP42MetadataKeyName, value: "Fixture" as NSString, dataType: .string, extendedLanguageTag: nil))
+        initial.metadata.setFreeformString("retained", name: "AUDIT_FIELD")
+        _ = try ProtectedMediaSave.save(initial, to: source, options: [:], confirmOverwrite: { true })
+        let sourceBytes = try Data(contentsOf: source)
+        let sourceSamples = try samples(source)
+        let subtitleSamples = try samples(source, trackIndex: 1)
+        let original = try MP42File(url: URL(fileURLWithPath: source.path))
+        let item = QueueItem(mp4: original, destURL: URL(fileURLWithPath: source.path), attributes: [:])
+        item.destURL = output
+        let preferences = QueueMetadataPreferencesSnapshot.current
+        item.setMetadataPreferencesSnapshot(.init(movieResultMap: preferences.movieResultMap,
+            tvShowResultMap: preferences.tvShowResultMap, keepEmptyAnnotations: preferences.keepEmptyAnnotations,
+            overwriteExistingAnnotations: preferences.overwriteExistingAnnotations,
+            addOriginalHash: false, addOriginalFilename: false))
+        item.configureSubtitleSavePolicy(.init(mainLanguage: "en", languages: ["en"],
+            removeAll: false, removeUnselected: false, searchLocalFiles: false, useVobSub: false))
+        try item.process(confirmHomeVideo: { _ in true }, confirmOverwrite: { _, _ in true })
+        let saved = try MP42File(url: output)
+        #expect(saved.tracks.map(\.format) == original.tracks.map(\.format))
+        #expect(saved.tracks.map(\.name) == original.tracks.map(\.name))
+        #expect(saved.tracks.map(\.language) == original.tracks.map(\.language))
+        #expect(saved.tracks.map(\.isEnabled) == original.tracks.map(\.isEnabled))
+        #expect(saved.chapters?.chapters.map(\.title) == original.chapters?.chapters.map(\.title))
+        #expect(saved.chapters?.chapters.map(\.timestamp) == original.chapters?.chapters.map(\.timestamp))
+        #expect(saved.metadata.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue == "Fixture")
+        #expect(saved.metadata.freeformStrings(name: "AUDIT_FIELD") == ["retained"])
+        #expect(try samples(output) == sourceSamples)
+        #expect(try samples(output, trackIndex: 1) == subtitleSamples)
+        #expect(try Data(contentsOf: source) == sourceBytes)
     }
 
     @Test("Color, HDR descriptors, language and custom characteristics survive save/archive/remux without changing video samples")

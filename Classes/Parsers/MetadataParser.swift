@@ -429,7 +429,22 @@ struct ParsedMediaMetadata: Hashable, Sendable, Encodable {
     }
 }
 
+actor SerialIdentificationGate {
+    private var tail: Task<Void, Never>?
+
+    func run<Value: Sendable>(_ operation: @escaping @Sendable () async -> Value) async -> Value {
+        let previous = tail
+        let work = Task {
+            await previous?.value
+            return await operation()
+        }
+        tail = Task { _ = await work.value }
+        return await work.value
+    }
+}
+
 enum MetadataParser {
+    private static let queueAIGate = SerialIdentificationGate()
     static func parse(_ filename: String, contextURL: URL? = nil) -> MetadataSearchTerms {
         bestSearchTerms(from: parseCandidates(filename, contextURL: contextURL))
     }
@@ -722,10 +737,11 @@ enum MetadataParser {
     static func collect(
         from url: URL,
         mediaRead: QueueItemMediaRead,
-        onAppleIntelligenceStart: (@MainActor @Sendable () -> Void)? = nil
+        onAppleIntelligenceStart: (@MainActor @Sendable () -> Bool)? = nil
     ) async -> ParsedMediaCollection {
         let embeddedCollection = EmbeddedFileMetadataParser.collect(from: url, mediaRead: mediaRead)
         if embeddedCollection.candidates.contains(where: \.isConfidentIdentification) {
+            print("[Moover Name Debug] \(url.lastPathComponent): confident embedded identification; filename parsers skipped.")
             return ParsedMediaCollection(
                 candidates: embeddedCollection.candidates,
                 technicalProperties: embeddedCollection.technicalProperties
@@ -736,6 +752,10 @@ enum MetadataParser {
         results.append(contentsOf: embeddedCollection.candidates)
         let filename = url.deletingPathExtension().lastPathComponent
         let ranked = rankCandidates(results, filename: filename)
+        print("[Moover Name Debug] \(url.lastPathComponent): \(results.count) collected candidate(s), \(ranked.count) after ranking:")
+        for (index, candidate) in ranked.enumerated() {
+            print("[Moover Name Debug] Ranked \(index + 1): source=\(candidate.collector), title=\(candidate.title ?? "<nil>"), type=\(candidate.mediaType.rawValue), year=\(candidate.year.map(String.init) ?? "<nil>"), confidence=\(candidate.confidence.rawValue), selectable=\(candidate.isSelectableCandidate)")
+        }
         return ParsedMediaCollection(
             candidates: ranked,
             technicalProperties: embeddedCollection.technicalProperties
@@ -755,7 +775,7 @@ enum MetadataParser {
 
     private static func collectFilenameParsers(
         from url: URL,
-        onAppleIntelligenceStart: (@MainActor @Sendable () -> Void)? = nil
+        onAppleIntelligenceStart: (@MainActor @Sendable () -> Bool)? = nil
     ) async -> [ParsedMediaMetadata] {
         var results = await withTaskGroup(of: [ParsedMediaMetadata].self) { group in
             group.addTask { SublerRegexParser.parse(from: url) }
@@ -770,12 +790,16 @@ enum MetadataParser {
 
         guard Prefs.filenameParserMode == .appleIntelligence,
               !hasHighConfidenceLocalFilenameResult(in: results) else {
+            print("[Moover Name Debug] \(url.lastPathComponent): AI skipped (mode=\(Prefs.filenameParserMode), confident local result=\(hasHighConfidenceLocalFilenameResult(in: results))).")
             return results
         }
 
         if #available(macOS 26.0, *) {
-            await onAppleIntelligenceStart?()
-            results.append(contentsOf: await AppleIntelligenceParser.parse(from: url))
+            let candidates: [ParsedMediaMetadata] = await queueAIGate.run {
+                guard !Task.isCancelled, await onAppleIntelligenceStart?() ?? true else { return [] }
+                return await AppleIntelligenceParser.parse(from: url)
+            }
+            results.append(contentsOf: candidates)
         }
         return results
     }
