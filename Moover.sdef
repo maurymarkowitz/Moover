@@ -88,7 +88,7 @@
         </command>
 
         <!-- Queue Commands -->
-        <command name="add to queue" code="SublQAdd" description="Add supported files or folders to the queue. Validates the entire argument before insertion; invalid arguments, missing files, unreadable paths, and unsupported file types return scripting errors.">
+        <command name="add to queue" code="SublQAdd" description="Add files or folders to the queue. Validates the entire argument before insertion; invalid arguments, missing files, unreadable paths, and unsupported file types return scripting errors.">
             <cocoa class="SBQueueScriptCommand"/>
             <direct-parameter description="A file or folder, or a nonempty list of file references. Folder contents are expanded using the supported media formats.">
                 <type type="file" list="yes"/>

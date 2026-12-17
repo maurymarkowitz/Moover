@@ -48,7 +48,7 @@ git submodule update --init --recursive
 ## Credits
 Moover was written by Maury Markowitz. The primary way to get in touch is through the [project's GitHub page](https://github.com/MooverApp/Moover), where you can file an [Issue](https://github.com/MooverApp/Moover/issues) for bug reports or feature requests. Pull's are greatfully accepted!
 
-Moover is a fork of the fantastic [Subler](https://subler.org/) program by Damiano Galassi. Moover is essentially Subler turned upside-down; Subler normally starts in the track listing and allows you to move to the Queue, but Moover starts in the Queue and allows you to move to the track listing. Give them both a whirl and see which fits your needs better.
+Moover is a fork of the fantastic [Subler](https://subler.org/) program by Damiano Galassi. Moover is essentially Subler turned upside-down; Subler normally starts in the track editor and allows you to move to the queue, but Moover starts in the queue and allows you to move to the track editor. Give them both a whirl and see which fits your needs better.
 ### Online services
 
 Metadata and artwork for television shows is provided by [TheTVDB.com](https://www.thetvdb.com/) Please consider adding missing information or subscribing.

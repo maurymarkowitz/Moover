@@ -1,8 +1,8 @@
-# Moover User Manual
+# Moover user manual
 
-Moover helps prepare video files for the Apple TV app by identifying the contents, checking its media and other data, and updating the data when needed. It then writes new file that has been converted to a format that is sure to play on your Apple devices, and has various nice bits like artwork and show details that it downloads from the internet.
+Moover helps prepare video files for the Apple TV app by identifying the contents, checking its file and media formats and other data, and updating the data when needed. It then writes new file that has been converted to a format that is sure to play on your Apple devices, and has various nice bits like artwork and show details that it downloads from the internet.
 
-Moover is based on [Subler](https://subler.org), which is aimed at more technical edits like adding and removing soundtracks, adding subtitles (thus the name), and similar tasks. Moover has these features as well, but presents these in a way that streamlines the most common tasks. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file. Done!
+Moover is based on [Subler](https://subler.org), which was originally aimed at more technical edits like adding and removing soundtracks, adding subtitles (thus the name), and similar tasks. Moover has these features as well, but presents these in a way that streamlines the most common tasks. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file. Done!
 
 This manual is in three parts. The first is a brief overview of the user interface and the next describes common situations and actions. The third part is a much deeper dive into how the system works internally. But first...
 ## Some jargon
