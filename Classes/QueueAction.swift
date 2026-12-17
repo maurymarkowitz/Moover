@@ -716,7 +716,11 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
             (title: $0.title, timestamp: $0.timestamp)
         })
         item.chapterNameQuality = localQuality
-        guard localQuality != .high else { return false }
+        print("[Moover Chapter Debug] \(item.fileURL.lastPathComponent): existing chapters=\(localTrack?.chapters.count ?? 0), name quality=\(localQuality.rawValue)")
+        guard localQuality != .high else {
+            print("[Moover Chapter Debug] \(item.fileURL.lastPathComponent): lookup skipped; existing chapter names are descriptive.")
+            return false
+        }
 
         guard item.selectedParsedMetadataResult?.isConfidentIdentification == true else { return false }
         let mediaType: ChapterLookupQuery.MediaType = item.format == .tv ? .tv : .movie
@@ -731,13 +735,19 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
                                        season: item.seasonNumber,
                                        episode: item.episodeNumber)
         let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
+        let localCount = localTrack?.chapters.count ?? 0
+        print("[Moover Chapter Debug] \(item.fileURL.lastPathComponent): title=\(title), year=\(query.year.map(String.init) ?? "unknown"), duration=\(query.duration) ms, existing chapters=\(localCount)")
         item.beginChapterLookup()
         let response = database.service.searchDetailed(query: query)
+        logChapterResults(response, provider: database.displayName, query: query, localCount: localCount)
+        if database != .chapterDBNet {
+            let preview = ChapterDBNet().searchDetailed(query: query)
+            logChapterResults(preview, provider: ChapterDatabase.chapterDBNet.displayName, query: query, localCount: localCount)
+        }
         guard case .results(let results) = response else {
             item.recordChapterLookupResult(response, totalProviders: 1)
             return false
         }
-        let localCount = localTrack?.chapters.count ?? 0
         let matches = ChapterResult.rankedMatches(results, title: title, duration: query.duration, existingCount: localCount, year: query.year)
         guard let result = matches.first else {
             item.recordChapterLookupResult(.noResults, totalProviders: 1)
@@ -747,10 +757,12 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
         if localCount == 0, matches.dropFirst().contains(where: {
             $0.chapters.map(\.timestamp) != result.chapters.map(\.timestamp)
         }) {
+            print("[Moover Chapter Debug] \(database.displayName): no set selected; multiple matching sets have different chapter markers.")
             item.recordChapterLookupResult(.noResults, totalProviders: 1)
             return false
         }
         item.recordChapterLookupResult(.results([result]), totalProviders: 1)
+        print("[Moover Chapter Debug] \(database.displayName): selected set \(result.providerID ?? String(result.id)), score=\(result.voteScore).")
 
         if let localTrack, localCount > 0 {
             for (localChapter, onlineChapter) in zip(localTrack.chapters, result.chapters) {
@@ -769,6 +781,25 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
         item.appliedOnlineChapterChange = localCount > 0 ? "names:\(database.displayName)" : "chapters:\(database.displayName)"
         item.chapterNameQuality = .high
         return true
+    }
+
+    private func logChapterResults(_ response: ChapterServiceResponse, provider: String, query: ChapterLookupQuery, localCount: Int) {
+        switch response {
+        case .noResults:
+            print("[Moover Chapter Debug] \(provider): no results.")
+        case .failure(let error):
+            print("[Moover Chapter Debug] \(provider): lookup failed: \(error.localizedDescription)")
+        case .results(let results):
+            print("[Moover Chapter Debug] \(provider): received \(results.count) set(s), ordered by score:")
+            for (index, result) in results.sorted(by: { $0.voteScore > $1.voteScore }).enumerated() {
+                let reason = result.rejectionReason(title: query.title, duration: query.duration, existingCount: localCount, year: query.year) ?? "eligible"
+                let total = result.totalChapterCount.map(String.init) ?? "unknown"
+                let entries = result.chapters.prefix(3).map { "\($0.timestamp)ms: \($0.name)" }.joined(separator: "; ")
+                print("[Moover Chapter Debug] \(provider) \(index + 1): id=\(result.providerID ?? String(result.id)), title=\(result.title), score=\(result.voteScore), duration=\(result.duration) ms, chapters=\(result.chapters.count)/\(total), preview=\(result.isPreview), status=\(reason), first chapters=[\(entries)]")
+            }
+            let ranked = ChapterResult.rankedMatches(results, title: query.title, duration: query.duration, existingCount: localCount, year: query.year)
+            print("[Moover Chapter Debug] \(provider): eligible ranking: \(ranked.map { $0.providerID ?? String($0.id) }.joined(separator: ", "))")
+        }
     }
 
     func encode(with aCoder: NSCoder) {

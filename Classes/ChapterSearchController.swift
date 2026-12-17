@@ -136,6 +136,7 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
     @IBAction func addChapter(_ sender: Any) {
         switch state {
         case .completed(_, let result):
+            guard !result.isPreview else { return }
             var textChapters: [MP42TextSample] = []
             for chapter in result.chapters {
                 let sample = MP42TextSample()
@@ -212,10 +213,15 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
             progressText.isHidden = false
             swithDefaultButton(from: addButton, to: searchButton, disableOldButton: true)
             updateSearchButtonVisibility()
-        case .completed:
+        case .completed(_, let selectedResult):
             stopProgressReport()
             reloadTableData()
             swithDefaultButton(from: searchButton, to: addButton, disableOldButton: false)
+            addButton.isEnabled = !selectedResult.isPreview
+            if selectedResult.isPreview {
+                progressText.stringValue = "Preview only. An API key is needed for the complete chapter list."
+                progressText.isHidden = false
+            }
             view.window?.makeFirstResponder(resultsTable)
         }
     }
@@ -238,7 +244,12 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
             case .none, .noResults, .searching, .failed:
                 break
             case .completed(let results, _):
-                state = .completed(results: results, selectedResult: results[resultsTable.selectedRow])
+                guard results.indices.contains(resultsTable.selectedRow) else { return }
+                let selected = results[resultsTable.selectedRow]
+                state = .completed(results: results, selectedResult: selected)
+                addButton.isEnabled = !selected.isPreview
+                progressText.isHidden = !selected.isPreview
+                if selected.isPreview { progressText.stringValue = "Preview only. An API key is needed for the complete chapter list." }
                 chapterTable.reloadData()
             }
         }
@@ -285,7 +296,8 @@ final class ChapterSearchController: ViewController, NSTableViewDataSource, NSTa
                 }
                 else if tableColumn?.identifier.rawValue == "chaptercount" {
                     let cell = tableView.makeView(withIdentifier: titleCell, owner:self) as? NSTableCellView
-                    cell?.textField?.attributedStringValue = "\(result.chapters.count)".smallMonospacedAttributedString()
+                    let count = result.isPreview ? "\(result.chapters.count)/\(result.totalChapterCount ?? result.chapters.count)" : "\(result.chapters.count)"
+                    cell?.textField?.attributedStringValue = count.smallMonospacedAttributedString()
                     return cell
                 }
                 else if tableColumn?.identifier.rawValue == "duration" {

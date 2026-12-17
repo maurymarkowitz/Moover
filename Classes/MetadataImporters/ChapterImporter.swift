@@ -108,11 +108,13 @@ public struct ChapterLookupQuery {
 public enum ChapterDatabase: String, CaseIterable {
     case plex
     case chaptersDBCom
+    case chapterDBNet
 
     public var displayName: String {
         switch self {
         case .plex: return "ChapterDB.org"
         case .chaptersDBCom: return "ChaptersDB.com"
+        case .chapterDBNet: return "ChapterDB.net"
         }
     }
 
@@ -120,6 +122,7 @@ public enum ChapterDatabase: String, CaseIterable {
         switch self {
         case .plex: return ChapterDBPlex()
         case .chaptersDBCom: return ChaptersDBCom()
+        case .chapterDBNet: return ChapterDBNet()
         }
     }
 }

@@ -931,6 +931,19 @@ struct QueueWorkingModelTests {
         #expect(restored.needsChapterLookupPreparation)
     }
 
+    @Test("ChapterDB.net previews retain their total and cannot be applied")
+    func chapterDBNetPreviewIsNotComplete() throws {
+        let json = #"{"title":{"id":16456,"media_type":"movie","name":"Empire","year":1980},"releases":[{"duration_ms":7586125,"chapter_sets":[{"id":28216,"confirmations":1,"status":"pending","names":"named","chapters":[{"start_ms":0,"name":"Opening","kind":"chapter"},{"start_ms":21104,"name":"The Empire","kind":"chapter"}],"chapters_total":51,"chapters_preview":true}]}]}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let detail = try decoder.decode(ChapterDBNet.TitleDetail.self, from: Data(json.utf8))
+        let result = try #require(ChapterDBNet.results(from: detail, fallbackTitle: "Empire").first)
+        #expect(result.chapters.count == 2)
+        #expect(result.totalChapterCount == 51)
+        #expect(result.isPreview)
+        #expect(ChapterResult.rankedMatches([result], title: "Empire", duration: 7586125, existingCount: 0).isEmpty)
+    }
+
     @Test("ChapterDB archive index filters warnings and ranks all title matches")
     func chapterArchiveIndex() throws {
         let json = #"{"rows":[[281,"The Empire Strikes Back",2,7635263,1,21,3,1276097638],[27123,"The Empire Strikes Back",0,7641550,1,14,0,1316869883],[22182,"The Empire Strikes Back",2,7478491,1,1,2,1312052938],[10,"Other",0,1000,1,50,2,1]]}"#
@@ -949,13 +962,16 @@ struct QueueWorkingModelTests {
         }
         let results = [result("Star Wars", ["Chapter 1", "Chapter 2"], 100),
                        result("Star Wars", ["Opening", "Arrival"], 5, note: "No names detected"),
-                       result("Star Wars: Other", ["Opening", "Arrival"], 50),
+                       result("Other Wars", ["Opening", "Arrival"], 50),
                        result("Star Wars", ["Opening", "Arrival"], 2),
                        result("Star Wars", ["Prologue", "Battle"], 8),
                        result("Star Wars", ["Opening"], 99)]
         let matches = ChapterResult.rankedMatches(results, title: "Star Wars", duration: 10000, existingCount: 2)
         #expect(matches.count == 2)
         #expect(matches.map(\.voteScore) == [8, 2])
+        let longer = result("Star Wars: Episode V - The Empire Strikes Back", ["Opening", "Arrival"], 1)
+        #expect(ChapterResult.rankedMatches([longer], title: "The Empire Strikes Back", duration: 10000, existingCount: 0).count == 1)
+        #expect(ChapterResult.rankedMatches([longer], title: "Empire Strike", duration: 10000, existingCount: 0).isEmpty)
         #expect(ChapterResult.rankedMatches(results, title: "Star Wars", duration: 1000, existingCount: 2).isEmpty)
     }
 

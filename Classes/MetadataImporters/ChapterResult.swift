@@ -24,6 +24,8 @@ public struct ChapterResult {
     public let downvotes: Int?
     public let year: Int?
     public let catalogTitle: String?
+    public let isPreview: Bool
+    public let totalChapterCount: Int?
 
     public var confirmations: UInt { confimations }
 
@@ -46,23 +48,30 @@ public struct ChapterResult {
 
     static func rankedMatches(_ results: [ChapterResult], title: String, duration: UInt64,
                               existingCount: Int, year: Int? = nil) -> [ChapterResult] {
-        let normalizedTitle = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
-        guard !normalizedTitle.isEmpty else { return [] }
-        return results.filter { result in
-            let candidateTitle = (result.catalogTitle ?? result.title).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        results.filter { $0.rejectionReason(title: title, duration: duration, existingCount: existingCount, year: year) == nil }
+            .sorted { $0.voteScore > $1.voteScore }
+    }
+
+    func rejectionReason(title: String, duration: UInt64, existingCount: Int, year: Int?) -> String? {
+        func normalized(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
                 .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
-            guard candidateTitle == normalizedTitle, result.hasDescriptiveNames, !result.chapters.isEmpty else { return false }
-            if let year, let resultYear = result.year, year != resultYear { return false }
-            if existingCount > 0 && result.chapters.count != existingCount { return false }
-            if duration > 0 && result.chapters.contains(where: { $0.timestamp >= duration }) { return false }
-            return true
-        }.sorted { $0.voteScore > $1.voteScore }
+        }
+        if isPreview { return "incomplete preview" }
+        let searchTitle = normalized(title)
+        let returnedTitle = normalized(catalogTitle ?? self.title)
+        if searchTitle.isEmpty || !(" " + returnedTitle + " ").contains(" " + searchTitle + " ") { return "title differs" }
+        if !hasDescriptiveNames || chapters.isEmpty { return "missing or generic names" }
+        if let year, let resultYear = self.year, year != resultYear { return "year differs" }
+        if existingCount > 0 && chapters.count != existingCount { return "chapter count differs" }
+        if duration > 0 && chapters.contains(where: { $0.timestamp >= duration }) { return "chapter marker at or beyond file duration" }
+        return nil
     }
 
     public init(title: String, duration: UInt64, id: UInt64, confimations: UInt,
                 chapters: [Chapter], providerID: String? = nil, note: String? = nil,
-                upvotes: Int? = nil, downvotes: Int? = nil, year: Int? = nil, catalogTitle: String? = nil) {
+                upvotes: Int? = nil, downvotes: Int? = nil, year: Int? = nil, catalogTitle: String? = nil,
+                isPreview: Bool = false, totalChapterCount: Int? = nil) {
         self.title = title
         self.duration = duration
         self.id = id
@@ -74,5 +83,7 @@ public struct ChapterResult {
         self.downvotes = downvotes
         self.year = year
         self.catalogTitle = catalogTitle
+        self.isPreview = isPreview
+        self.totalChapterCount = totalChapterCount
     }
 }

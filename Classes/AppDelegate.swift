@@ -310,6 +310,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         activityWindowController.showWindow(self)
     }
 
+    @IBAction func showAboutPanel(_ sender: Any?) {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [
+            .applicationIcon: NSApp.applicationIconImage
+        ]
+
+        if let creditsURL = Bundle.main.url(forResource: "Credits", withExtension: "rtf"),
+           let creditsData = try? Data(contentsOf: creditsURL),
+           let parsedCredits = try? NSAttributedString(
+               data: creditsData,
+               options: [.documentType: NSAttributedString.DocumentType.rtf],
+               documentAttributes: nil
+           ) {
+            let credits = NSMutableAttributedString(attributedString: parsedCredits)
+            let providerLogos = [
+                (
+                    "Metadata and artwork for television shows is provided by TheTVDB.com",
+                    "CreditsTheTVDB"
+                ),
+                (
+                    "Metadata and artwork for movies is provided by TheMovieDB.com",
+                    "CreditsTMDB"
+                )
+            ]
+
+            for (paragraphPrefix, logoName) in providerLogos {
+                let currentText = credits.string as NSString
+                let searchRange = currentText.range(of: paragraphPrefix)
+                guard searchRange.location != NSNotFound,
+                      let logoURL = Bundle.main.url(
+                          forResource: logoName,
+                          withExtension: "png"
+                      ),
+                      let logo = NSImage(contentsOf: logoURL),
+                      searchRange.location > 0
+                else {
+                    continue
+                }
+
+                let tabLocation = searchRange.location - 1
+                guard currentText.character(at: tabLocation) == 9 else { continue }
+
+                let logoHeight: CGFloat = 40
+                let scale = min(68 / logo.size.width, logoHeight / logo.size.height)
+                let logoSize = NSSize(width: logo.size.width * scale, height: logo.size.height * scale)
+                let attachment = NSTextAttachment()
+                attachment.image = logo
+                attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -8), size: logoSize)
+
+                let lineRange = currentText.lineRange(for: searchRange)
+                let paragraphStyle = (
+                    credits.attribute(.paragraphStyle, at: searchRange.location, effectiveRange: nil)
+                    as? NSParagraphStyle
+                )?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                paragraphStyle.firstLineHeadIndent = 0
+                paragraphStyle.headIndent = logoSize.width + 12
+                credits.addAttribute(.paragraphStyle, value: paragraphStyle, range: lineRange)
+                credits.replaceCharacters(
+                    in: NSRange(location: tabLocation, length: 1),
+                    with: NSAttributedString(attachment: attachment)
+                )
+            }
+
+            options[.credits] = credits
+        } else {
+            NSLog("Could not load the localized Credits.rtf for the About panel.")
+        }
+
+        NSApp.orderFrontStandardAboutPanel(options: options)
+    }
+
     @IBAction func donate(_ sender: Any) {
         guard let url = URL(string: "https://moover.org/donate.php") else { return }
         NSWorkspace.shared.open(url)

@@ -2649,7 +2649,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 case .found:
                     lookupDescription = "Chapters were found online"
                 case .notFound:
-                    lookupDescription = "Online chapter lookup found no matching chapters"
+                    lookupDescription = "Online chapter lookup found no strong match"
                 case .failed:
                     lookupDescription = "Online chapter lookup failed"
                 }
