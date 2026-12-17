@@ -1328,6 +1328,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func presentSubtitleLookup(for item: QueueItem, discovered: [SubtitleSourceSummary]) {
+        defer {
+            let row = queue.index(of: item)
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        }
         let policy = item.subtitleSavePolicy ?? QueueSubtitleSettings.load().savePolicy
         let settings = QueueSubtitleSettings.load().applying(policy)
         let editor = SubtitleEditorView(model: SubtitleEditorModel(

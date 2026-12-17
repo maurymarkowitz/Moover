@@ -331,6 +331,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 (
                     "Metadata and artwork for movies is provided by TheMovieDB.com",
                     "CreditsTMDB"
+                ),
+                (
+                    "Subtitle search and downloads are provided by OpenSubtitles.com",
+                    "CreditsOpenSubtitles"
                 )
             ]
 

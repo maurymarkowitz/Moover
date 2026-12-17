@@ -493,6 +493,7 @@ struct SubtitleEditorModel {
     let releases: [Release]
     let preferredLanguages: [String]
     let existingLanguages: Set<String>
+    private let availableSourceLanguageOrder: [String]
     private let pending: [PendingQueueSubtitle]
     private let availablePendingIDs: Set<UUID>
     private let pendingResults: [SubtitlesResult]
@@ -526,6 +527,11 @@ struct SubtitleEditorModel {
         preferredLanguages = settings.selectedLanguages.map(SubtitleSavePolicy.normalized)
         self.existingLanguages = Set((existingLanguages + self.sourceSubtitles.filter { !$0.isLocal }.map(\.language))
             .map(SubtitleSavePolicy.normalized))
+        availableSourceLanguageOrder = (existingLanguages + self.sourceSubtitles.map(\.language))
+            .map(SubtitleSavePolicy.normalized)
+            .reduce(into: [String]()) { ordered, language in
+                if !language.isEmpty && !ordered.contains(language) { ordered.append(language) }
+            }
         self.removeUnselected = policy.removeUnselected
         let languageOrder = settings.selectedLanguages + results.map(\.language).filter { !settings.selectedLanguages.contains($0) }
         var ordered: [SubtitlesResult] = []
@@ -581,10 +587,16 @@ struct SubtitleEditorModel {
     mutating func selectRelease(_ index: Int) {
         selectedIndex = index
         let results = releases.indices.contains(index) ? releases[index].results : []
-        let codes = Set(preferredLanguages + Array(existingLanguages)
-            + sourceSubtitles.map { SubtitleSavePolicy.normalized($0.language) }
-            + (results + pendingResults).map { SubtitleSavePolicy.normalized($0.language) })
-        rows = MP42Languages.orderedPracticalLanguageTags(Array(codes), preservingOtherLanguages: true).map { code in
+        let codes = Set(preferredLanguages + availableSourceLanguageOrder)
+        let selected = preferredLanguages.filter { codes.contains($0) }
+        let remaining = codes.subtracting(selected)
+        let systemPreferred = MP42Languages.preferredPracticalLanguageTags(available: Array(remaining))
+        let practicalOrder = MP42Languages.orderedPracticalLanguageTags(Array(remaining), preservingOtherLanguages: true)
+        var orderedCodes = selected + systemPreferred
+        for code in practicalOrder where !orderedCodes.contains(code) {
+            orderedCodes.append(code)
+        }
+        rows = orderedCodes.map { code in
             let result = results.first { SubtitleSavePolicy.normalized($0.language) == code }
                 ?? pendingResults.first { SubtitleSavePolicy.normalized($0.language) == code }
             let downloaded = result.map { result in pending.contains { Self.matches($0, result: result) } } ?? false
