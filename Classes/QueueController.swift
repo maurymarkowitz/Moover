@@ -490,6 +490,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateRemoveToolbarTooltip()
+    }
+
+    private func updateRemoveToolbarTooltip() {
+        guard let removeItem = window?.toolbar?.items.first(where: { $0.itemIdentifier == .queueRemove }) else { return }
+        let key = table.selectedRowIndexes.isEmpty
+            ? "Remove selected items from the queue. No items are selected."
+            : "Remove selected items from the queue."
+        removeItem.toolTip = NSLocalizedString(key, comment: "Toolbar")
+    }
+
     //MARK: Notification delegate
 
     @available(macOS 10.14, *)
@@ -2065,6 +2077,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private func updateState() {
         let lookupsPending = refreshLookupReadiness()
+        updateRemoveToolbarTooltip()
         if queue.status != .working {
             if appleIntelligenceIsActive {
                 statusLabel.stringValue = "Using Apple Intelligence to get file data"

@@ -23,7 +23,7 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
         if itemIdentifier == .queueAdd {
             let item = ButtonToolbarItem(itemIdentifier: itemIdentifier,
                                      label: NSLocalizedString("Add Item", comment: "Toolbar"),
-                                     toolTip: NSLocalizedString("Add supported video files or folders to the queue", comment: "Toolbar"),
+                                     toolTip: NSLocalizedString("Add files or folders to the queue.", comment: "Toolbar"),
                                      image: "NSAddTemplate",
                                      symbolName: "doc.badge.plus",
                                      target: target,
@@ -33,7 +33,7 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
         } else if itemIdentifier == .queueRemove {
             let item = ButtonToolbarItem(itemIdentifier: itemIdentifier,
                                      label: NSLocalizedString("Remove Item", comment: "Toolbar"),
-                                     toolTip: NSLocalizedString("Remove selected items from the queue", comment: "Toolbar"),
+                                     toolTip: NSLocalizedString("Remove selected items from the queue.", comment: "Toolbar"),
                                      image: "NSRemoveTemplate",
                                      symbolName: "doc.badge.minus",
                                      target: target,
@@ -42,8 +42,8 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
             return item
         } else if itemIdentifier == .queueStartStop {
             return ButtonToolbarItem(itemIdentifier: itemIdentifier,
-                                     label: NSLocalizedString("Start", comment: "Toolbar"),
-                                     toolTip: NSLocalizedString("Start/Stop queue", comment: "Toolbar"),
+                                     label: NSLocalizedString("Start conversion.", comment: "Toolbar"),
+                                     toolTip: NSLocalizedString("Start conversion.", comment: "Toolbar"),
                                      image: "playBackTemplate",
                                      symbolName: "play.fill",
                                      target: target,
@@ -86,10 +86,12 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
 
         if working {
             item.setSymbol(symbolName: "stop.fill", fallbackName: "stopTemplate")
-            item.label = NSLocalizedString("Stop", comment: "Toolbar")
+            item.label = NSLocalizedString("Stop conversion.", comment: "Toolbar")
+            item.toolTip = NSLocalizedString("Stop conversion.", comment: "Toolbar")
         } else {
             item.setSymbol(symbolName: "play.fill", fallbackName: "playBackTemplate")
-            item.label = NSLocalizedString("Start", comment: "Toolbar")
+            item.label = NSLocalizedString("Start conversion.", comment: "Toolbar")
+            item.toolTip = NSLocalizedString("Start conversion.", comment: "Toolbar")
         }
     }
 }

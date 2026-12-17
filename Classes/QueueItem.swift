@@ -1575,6 +1575,19 @@ enum ChapterLookupOutcome: String {
 
     private func determineAudioFormatAnalysis(using mediaRead: QueueItemMediaRead? = nil) -> AudioFormatAnalysis {
         let blockedTooltip = "The audio format could not be read."
+        func uniqueAudioFormats(_ formats: [String]) -> [String] {
+            formats.reduce(into: [String]()) { result, format in
+                if !result.contains(format) { result.append(format) }
+            }
+        }
+        func audioFormatList(_ formats: [String]) -> String {
+            switch formats.count {
+            case 0: return "audio formats"
+            case 1: return formats[0]
+            case 2: return formats.joined(separator: " and ")
+            default: return formats.dropLast().joined(separator: ", ") + ", and " + formats[formats.count - 1]
+            }
+        }
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return AudioFormatAnalysis(readiness: .blocked, tooltip: blockedTooltip)
         }
@@ -1595,7 +1608,7 @@ enum ChapterLookupOutcome: String {
             guard unsupported.isEmpty else {
                 return AudioFormatAnalysis(readiness: .blocked, tooltip: "An audio track has an unsupported output format.")
             }
-            let converted = tracks.filter { !$0.isMuxed && $0.conversionSettings != nil }
+            let converted = tracks.filter { $0.conversionSettings != nil }
             if converted.isEmpty {
                 return AudioFormatAnalysis(readiness: .unchanged, tooltip: "Audio tracks will be kept without conversion.")
             }
@@ -1609,7 +1622,10 @@ enum ChapterLookupOutcome: String {
                 }
                 return "\(label) will be converted to \(track.formatSummary)."
             }
-            return AudioFormatAnalysis(readiness: .ready, tooltip: descriptions.joined(separator: "\n"))
+            let tooltip = converted.count == 1
+                ? descriptions[0]
+                : "Multiple audio tracks will be converted to \(audioFormatList(uniqueAudioFormats(converted.map(\.formatSummary))))."
+            return AudioFormatAnalysis(readiness: .ready, tooltip: tooltip)
         }
 
         guard let trackRead = tracksForFormatAnalysis(using: mediaRead) else {
@@ -1624,14 +1640,7 @@ enum ChapterLookupOutcome: String {
 
         let audioSettings = audioPreferencesSnapshot ?? .current
         let plans = audioTracks.map { AudioFormatPolicy.plan(for: $0, settings: audioSettings) }
-        func unique(_ values: [String]) -> [String] {
-            values.reduce(into: [String]()) { result, value in
-                if !result.contains(value) {
-                    result.append(value)
-                }
-            }
-        }
-        let inputFormats = unique(audioTracks.map(\.formatSummary))
+        let inputFormats = uniqueAudioFormats(audioTracks.map(\.formatSummary))
         let inputDescription = inputFormats.joined(separator: ", ")
 
         guard plans.allSatisfy(\.isSupported) else {
@@ -1639,12 +1648,16 @@ enum ChapterLookupOutcome: String {
         }
         guard plans.contains(where: \.requiresConversion) else {
             let tooltip = audioTracks.contains { $0.fallbackTrack != nil }
-                ? unique(plans.map(\.tooltip)).joined(separator: " ")
+                ? uniqueAudioFormats(plans.map(\.tooltip)).joined(separator: " ")
                 : "\(inputDescription) audio: no conversion is needed."
             return AudioFormatAnalysis(readiness: .unchanged, tooltip: tooltip)
         }
 
-        return AudioFormatAnalysis(readiness: .ready, tooltip: unique(plans.map(\.tooltip)).joined(separator: " "))
+        let convertingPlans = plans.filter(\.requiresConversion)
+        let tooltip = convertingPlans.count == 1
+            ? convertingPlans[0].tooltip
+            : "Multiple audio tracks will be converted to \(audioFormatList(uniqueAudioFormats(convertingPlans.flatMap(\.outputFormats))))."
+        return AudioFormatAnalysis(readiness: .ready, tooltip: tooltip)
     }
 
     var subtitleFormatReadiness: FormatReadiness {
