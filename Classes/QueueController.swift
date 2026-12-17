@@ -927,11 +927,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         item.clearRemoteMetadataValidation()
                     }
                     item.finishMetadataReadinessIndicatorCheck()
-                    metadataLookupStatuses[ObjectIdentifier(item)] = lookupCandidates.isEmpty ? .complete : .searching
+                    self.metadataLookupStatuses[ObjectIdentifier(item)] = lookupCandidates.isEmpty ? .complete : .searching
                     if lookupCandidates.isEmpty {
-                        scheduleSubtitleLookup(for: item)
+                        self.scheduleSubtitleLookup(for: item)
                     } else {
-                        lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
+                        self.lookupMetadataCandidates(for: item, candidates: lookupCandidates, isManualLookup: false)
                     }
                     let row = self.queue.index(of: item)
                     if row >= 0 && !item.isEditingMediaName {
@@ -3161,8 +3161,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         let row = self.queue.index(of: item)
                         if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                     }
-                    controller.onInsertDefaultChapters = { [weak controller, weak item] in
-                        guard let controller, let item, let file = item.mp4File else { return }
+                    controller.onInsertDefaultChapters = { [weak controller] in
+                        guard let controller, let item = itemReference.value, let file = item.mp4File else { return }
                         let interval = UserDefaults.standard.integer(forKey: "SBQueueDefaultChapterInterval") * 60 * 1000
                         guard interval > 0 else { return }
                         for (index, timestamp) in stride(from: 0, to: file.duration, by: interval).enumerated() {

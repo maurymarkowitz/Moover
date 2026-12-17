@@ -311,9 +311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @IBAction func showAboutPanel(_ sender: Any?) {
-        var options: [NSApplication.AboutPanelOptionKey: Any] = [
-            .applicationIcon: NSApp.applicationIconImage
-        ]
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
+        if let applicationIcon = NSApp.applicationIconImage {
+            options[.applicationIcon] = applicationIcon
+        }
 
         if let creditsURL = Bundle.main.url(forResource: "Credits", withExtension: "rtf"),
            let creditsData = try? Data(contentsOf: creditsURL),
