@@ -29,12 +29,6 @@
                                     <action selector="checkForUpdates:" target="530" id="531"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Donate…" id="ojS-sZ-qGM">
-                                <modifierMask key="keyEquivalentModifierMask"/>
-                                <connections>
-                                    <action selector="donate:" target="-1" id="cAJ-8I-Iwb"/>
-                                </connections>
-                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="236">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>

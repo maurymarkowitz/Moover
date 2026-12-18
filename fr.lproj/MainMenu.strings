@@ -277,8 +277,6 @@
 /* Class = "NSMenuItem"; title = "Clear tracks names"; ObjectID = "hKY-N2-NzK"; */
 "hKY-N2-NzK.title" = "Effacer les noms des pistes";
 
-/* Class = "NSMenuItem"; title = "Donate…"; ObjectID = "ojS-sZ-qGM"; */
-"ojS-sZ-qGM.title" = "Faire un don...";
 
 /* Class = "NSMenuItem"; title = "Open in Queue…"; ObjectID = "YfF-TG-cvE"; */
 "YfF-TG-cvE.title" = "Ouvrir dans l'éditeur de pistes...";

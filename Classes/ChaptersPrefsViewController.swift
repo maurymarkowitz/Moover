@@ -33,7 +33,7 @@ final class ChaptersPrefsViewController: NSViewController {
         stack.addArrangedSubview(group)
         stack.setCustomSpacing(20, after: group)
         let provider = NSPopUpButton(frame: .zero, pullsDown: false)
-        for database in ChapterDatabase.allCases {
+        for database in ChapterDatabase.availableCases {
             provider.addItem(withTitle: database.displayName)
             provider.lastItem?.representedObject = database.rawValue
         }

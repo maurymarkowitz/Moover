@@ -280,8 +280,6 @@
 /* Class = "NSMenuItem"; title = "Clear tracks names"; ObjectID = "hKY-N2-NzK"; */
 "hKY-N2-NzK.title" = "Limpar Nomes das Faixas";
 
-/* Class = "NSMenuItem"; title = "Donate…"; ObjectID = "ojS-sZ-qGM"; */
-"ojS-sZ-qGM.title" = "Fazer uma doação…";
 
 /* Class = "NSMenuItem"; title = "Start Queue"; ObjectID = "TRh-ZN-Id8"; */
 "TRh-ZN-Id8.title" = "Processar Fila";

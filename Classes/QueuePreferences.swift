@@ -102,11 +102,11 @@ final class QueuePreferences: NSObject {
     @objc dynamic var chapterDatabase: String
     @objc dynamic var chapterDatabaseIndex: Int {
         get {
-            ChapterDatabase.allCases.firstIndex(where: { $0.rawValue == chapterDatabase }) ?? 0
+            ChapterDatabase.availableCases.firstIndex(where: { $0.rawValue == chapterDatabase }) ?? 0
         }
         set {
-            guard ChapterDatabase.allCases.indices.contains(newValue) else { return }
-            chapterDatabase = ChapterDatabase.allCases[newValue].rawValue
+            guard ChapterDatabase.availableCases.indices.contains(newValue) else { return }
+            chapterDatabase = ChapterDatabase.availableCases[newValue].rawValue
         }
     }
     @objc dynamic var lookupChaptersOnline: Bool
@@ -189,7 +189,10 @@ final class QueuePreferences: NSObject {
         self.prettifyAudioTrackName = ud.bool(forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
         self.renameChapters = ud.bool(forKey: QueuePreferences.SBQueueRenameChapters)
         self.addDefaultChapters = ud.bool(forKey: QueuePreferences.SBQueueAddDefaultChapters)
-        self.chapterDatabase = ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.chaptersDBCom.rawValue
+        self.chapterDatabase = ChapterDatabase.availableCase(
+            for: ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.chaptersDBCom.rawValue
+        ).rawValue
+        ud.set(self.chapterDatabase, forKey: QueuePreferences.SBQueueChapterDatabase)
         self.lookupChaptersOnline = ud.bool(forKey: "SBQueueLookupChaptersOnline")
         self.overrideChapterNames = ud.bool(forKey: QueuePreferences.SBQueueOverrideChapterNames)
         self.chapterNamesOnlyIfMatch = ud.bool(forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)

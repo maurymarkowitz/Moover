@@ -1,13 +1,20 @@
 Moover
-===
+======
+
+**Copyright © 2026 Maury Markowitz**
+
+[![GPL license](https://img.shields.io/badge/license-GPL-brightgreen)](http://opensource.org/licenses/gpl-license)
+![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)
+
+This software is released under the GNU General Public License v2 (GPL-2.0). See [LICENSE](LICENSE) for details.
 
 Moover is a macOS app that converts video files like movies and TV shows into a format that plays well with Apple's QuickTime and Home Sharing. Among its features, it:
 
-* Figures out, for instance, `NGE x23.mkv` is the 23rd episode of *Neon Genesis Evangelion*.
+- Figures out`NGE x23.mkv` is the 23rd episode of *Neon Genesis Evangelion*.
 - Uses that information to look up the artwork, episode information, chapters and subtitles from various internet sites.
--  Lets you know if anything important is missing.
-- Reads other video file formats like MKV.
-- Saves it all back out in an Apple-happy m4v file with a useful name like `Neon Genesis Evangelion S01E23.m4v`.
+- Lets you know if anything important is missing.
+- Automatically converts compatible formats like MKV and DTS.
+- Saves it all back out in an Apple-happy QuickTime file with a useful name like `Neon Genesis Evangelion S01E23.m4v`.
 - Sends it to the TV app, ready to play on all your devices.
 
 In most cases, you simply drop supported video files or folders on the Moover icon, or drop them into the queue window. Moover scans folders, including nested folders, and adds supported videos to the queue. Wait a few seconds for it to find the information, then click the "Go" button to write the files out. It can even drop the resulting file into the TV app to make it immediately available on your home network.
@@ -31,28 +38,27 @@ Once the basic file information has been examined, Moover attempts to identify w
 When there's enough data entered, Moover contacts the appropriate web sites to look for that video and downloads the various "metadata". This includes things like the program or episode artwork, capsule summaries, air dates and so forth. These are the items that appear in the list views in the TV app and in the Apple TV's Computers app. You don't *need* this data, but it makes the display much richer. A color code is used here as well; blue means the expected data already exists, green that it was found in a format we can convert, and grey means it wasn't found locally or online. If if failed, you may want to try manually changing the name and trying again. If you're stuck, try going to the web site in your browser and using their search feature, you'll often find it has a different name or additional bits that are confusing the lookup.
 
 Once you feel you have the information you want, click the "Go" button in the upper right. Moover will apply the changes to the files and save them out with the changes you requested.
+
 ### Build and run
 
 Moover is completely open source and you can compile and build your own copy as long as you have Xcode installed on your machine. To do so:
 
 1. Clone the repository and include all submodules
 ```
-git clone --recurse-submodules <repository-url>
+git clone --recurse-submodules https://github.com/maurymarkowitz/Moover.git
 ```
-2. If you already cloned without submodules and need to add the submodules manually, `cd` into the project directory and clone the dependency submodules with
-```
-git submodule update --init --recursive
-```
-3. Open `Moover.xcodeproj` in XCode
-4. Build and run the project by selecting the 'Moover' scheme (`Product` -> `Scheme` -> `Moover`) and clicking the 'Run' button in Xcode’s toolbar.
+2. Open `Moover.xcodeproj` in XCode
+3. Build and run the project by selecting the 'Moover' scheme (`Product` -> `Scheme` -> `Moover`) and clicking the 'Run' button in Xcode’s toolbar.
+
 ## Credits
+
 Moover was written by Maury Markowitz. The primary way to get in touch is through the [project's GitHub page](https://github.com/MooverApp/Moover), where you can file an [Issue](https://github.com/MooverApp/Moover/issues) for bug reports or feature requests. Pull's are greatfully accepted!
 
 Moover is a fork of the fantastic [Subler](https://subler.org/) program by Damiano Galassi. Moover is essentially Subler turned upside-down; Subler normally starts in the track editor and allows you to move to the queue, but Moover starts in the queue and allows you to move to the track editor. Give them both a whirl and see which fits your needs better.
+
 ### Online services
 
 Metadata and artwork for television shows is provided by [TheTVDB.com](https://www.thetvdb.com/) Please consider adding missing information or subscribing.
 Metadata and artwork for movies is provided by [TheMovieDB.com](https://www.themoviedb.org/). This product uses the TMDb API but is not endorsed or certified by TMDb.
 Subtitle search and downloads are provided by [OpenSubtitles.com](https://www.opensubtitles.com/) through the OpenSubtitles API. Use of the service and its subtitle files is subject to OpenSubtitles' terms.
-
 Chapter information is provided by the [ChapterDB.org archive hosted by Plex](https://chapterdb.plex.tv/), using chapter data contributed by the ChapterDB community.

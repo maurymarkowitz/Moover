@@ -1,20 +1,20 @@
 
 # Moover developer notes
 
-Moover started as a minor effort to develop a more robust version of Subler's filename parser. It did not support a number of common styles I was finding in real-world filenames, like roman numerals and a huge variety of ways to represent TV show information. Using a Swift Playground I started developing a series of updated regex patterns to deal with these. When I started looking at the code, I also noticed the Subler implemented the parsing by creating a Perl script and then running it externally, which struck me as odd, so I re-wrote that to use Swift's built-in regex processing instead.
+Moover started as a minor effort to develop a more robust version of Subler's filename parser. It did not support a number of common styles I was finding in real-world filenames, like roman numerals and a huge variety of ways to represent TV show information. Using a Swift Playground I started developing a series of updated regex patterns to deal with these. I also noticed the Subler implemented the parsing by creating a Perl script and then running it externally, which struck me as odd, so I re-wrote that to use Swift's built-in regex processing instead.
 
 And then I got busy at work and forgot all about it.
 
-Three years later I burned a copy of my Hitchhiker's Guide DVDs that had been in the basement for a decade. After Handbraking them I ran them through Subler and remembered all the issues I had encountered back then. So I started fixing them. And other things. And that other thing... oh, and this thing that always bugged me... Soon enough I had made so many changes that there was no way they could be merged back into the Subler code, and I was only getting started.
+Three years later I burned a copy of my Hitchhiker's Guide DVDs that had been in the basement for a decade. After Handbraking them I ran them through Subler and remembered all the issues I had encountered back then. So I started fixing them. And that other thing... oh, and this thing that always bugged me... Soon enough I had made so many changes that there was no way they could be merged back into the Subler code, and I was only getting started.
 
 And so Moover was born.
 ## The basic concept
 
 Moover is ultimately a re-skinning of the Subler system, which makes it "queue first" instead of "editor first".
 
-In Subler, the UI is geared around the editor window, which allows you to perform track-level actions. You can use the editor to fetch information about the video, add or remove subtitle languages, and so forth. It also includes a Queue window which semi-automates these actions across multiple files. So instead of opening each file and adding metadata, in the Queue you can add all of the files and then click Go and all of them will be written out at once.
+In Subler, the UI is geared around the editor window, which allows you to perform track-level actions. You can use the editor to fetch information about the video, add or remove subtitle languages, and so forth. It also includes a Queue window which semi-automates these actions across multiple files. So instead of opening each file and adding metadata, in the queue you can add all of the files and then click Go and all of them will be written out at once.
 
-In my personal use, I found the Queue was much more aligned with what I actually wanted to do in the majority of cases. I wanted to add show info, cover artwork and English subtitles. The problem was that where was often a couple of things you needed to override and you could only do that in the editor, not the queue. The queue also lacked information about whether or not the data you were looking for was available and was going to work when you pushed the Go button.
+In my personal use, I found the queue was much more aligned with what I actually wanted to do in the majority of cases. I wanted to add show info, cover artwork and English subtitles. The problem was that where was often a couple of things you needed to override and you could only do that in the editor, not the queue. The queue also lacked information about whether or not the data you were looking for was available and was going to work when you pushed the Go button.
 
 So Moover attempts to address these issues. It makes the queue display much more feature-rich so you can tell at a glance what is good to go and what you need to look at. And although it is centered on the queue, it also modifies the way the entries in the queue work so they can be easily passed back and forth between the queue and the editor window and accumulate the changes made in either. Many architechtural changes and additional features were needed to make this work smoothly, and these will be described in the following sections.
 ## Using MP42File vs QueueActions

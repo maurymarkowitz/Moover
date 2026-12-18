@@ -734,16 +734,12 @@ class QueueOnlineChapterNamesAction: NSObject, QueueActionProtocol {
                                        year: item.yearNumber,
                                        season: item.seasonNumber,
                                        episode: item.episodeNumber)
-        let database = ChapterDatabase(rawValue: databaseIdentifier) ?? .plex
+        let database = ChapterDatabase.availableCase(for: databaseIdentifier)
         let localCount = localTrack?.chapters.count ?? 0
         print("[Moover Chapter Debug] \(item.fileURL.lastPathComponent): title=\(title), year=\(query.year.map(String.init) ?? "unknown"), duration=\(query.duration) ms, existing chapters=\(localCount)")
         item.beginChapterLookup()
         let response = database.service.searchDetailed(query: query)
         logChapterResults(response, provider: database.displayName, query: query, localCount: localCount)
-        if database != .chapterDBNet {
-            let preview = ChapterDBNet().searchDetailed(query: query)
-            logChapterResults(preview, provider: ChapterDatabase.chapterDBNet.displayName, query: query, localCount: localCount)
-        }
         guard case .results(let results) = response else {
             item.recordChapterLookupResult(response, totalProviders: 1)
             return false

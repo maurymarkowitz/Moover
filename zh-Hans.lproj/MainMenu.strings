@@ -283,8 +283,6 @@
 /* Class = "NSMenuItem"; title = "Clear tracks names"; ObjectID = "hKY-N2-NzK"; */
 "hKY-N2-NzK.title" = "清除轨道名称";
 
-/* Class = "NSMenuItem"; title = "Donate…"; ObjectID = "ojS-sZ-qGM"; */
-"ojS-sZ-qGM.title" = "捐赠…";
 
 /* Class = "NSMenuItem"; title = "Open in Queue…"; ObjectID = "YfF-TG-cvE"; */
 "YfF-TG-cvE.title" = "在轨道编辑器中打开…";

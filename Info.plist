@@ -171,6 +171,8 @@
 	<string>NSApplication</string>
 	<key>OSAScriptingDefinition</key>
 	<string>Moover.sdef</string>
+	<key>SUFeedURL</key>
+	<string>https://maurymarkowitz.github.io/Moover/appcast.xml</string>
 	<key>SUAllowsAutomaticUpdates</key>
 	<false/>
 	<key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>

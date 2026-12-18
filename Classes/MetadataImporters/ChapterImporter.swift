@@ -110,6 +110,13 @@ public enum ChapterDatabase: String, CaseIterable {
     case chaptersDBCom
     case chapterDBNet
 
+    /// Providers currently offered in preferences and used for chapter searches.
+    public static let availableCases: [ChapterDatabase] = [.plex, .chaptersDBCom]
+
+    public static func availableCase(for rawValue: String) -> ChapterDatabase {
+        availableCases.first(where: { $0.rawValue == rawValue }) ?? .chaptersDBCom
+    }
+
     public var displayName: String {
         switch self {
         case .plex: return "ChapterDB.org"
