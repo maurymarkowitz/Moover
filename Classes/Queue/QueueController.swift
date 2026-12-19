@@ -370,7 +370,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.window?.contentView?.layoutSubtreeIfNeeded()
-            self.table.layoutSubtreeIfNeeded()
+            // Closing or rebuilding the window can disconnect its table outlet
+            // before this deferred layout runs.
+            guard let table = self.table else { return }
+            table.layoutSubtreeIfNeeded()
             self.applyQueueStatusColumnWidths()
         }
     }

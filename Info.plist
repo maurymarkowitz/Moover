@@ -173,6 +173,8 @@
 	<string>Moover.sdef</string>
 	<key>SUFeedURL</key>
 	<string>https://maurymarkowitz.github.io/Moover/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>9lnslILPCMVMSIZb2rcLPj8qpNhvSIlSdhm0PyOjfYs=</string>
 	<key>SUAllowsAutomaticUpdates</key>
 	<false/>
 	<key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>

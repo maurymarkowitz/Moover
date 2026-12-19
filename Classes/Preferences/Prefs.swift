@@ -116,7 +116,7 @@ enum Prefs {
     @Stored(key: "SBIgnoreDonationAlert", defaultValue: false)
     static var suppressDonationAlert: Bool
 
-    @Stored(key: "SBShowQueueWindow", defaultValue: false)
+    @Stored(key: "SBShowQueueWindow", defaultValue: true)
     static var showQueueWindow: Bool
 
     @Stored(key: "rememberWindowSize", defaultValue: false)
