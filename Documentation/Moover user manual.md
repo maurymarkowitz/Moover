@@ -1,30 +1,31 @@
 # Moover user manual
 
-Moover helps prepare video files for the Apple TV app by identifying the contents, checking its file and media formats and other data, and updating the data when needed. It then writes new file that has been converted to a format that is sure to play on your Apple devices, and has various nice bits like artwork and show details that it downloads from the internet.
+Moover helps prepare video files for QuickTime and the Apple TV app by identifying the contents, checking its file and media formats and other data, and updating the data when needed. It then writes a new file that has been converted to a format that is sure to play on your Apple devices, and has various nice bits like artwork and show details that it downloads from the internet.
 
 Moover is based on [Subler](https://subler.org), which was originally aimed at more technical edits like adding and removing soundtracks, adding subtitles (thus the name), and similar tasks. Moover has these features as well, but presents these in a way that streamlines the most common tasks. In most cases you simply open the original file in Moover, it will find any missing data for you and show you what it could and could not find online, and then you press Go to write out the new file. Done!
 
-This manual is in three parts. The first is a brief overview of the user interface and the next describes common situations and actions. The third part is a much deeper dive into how the system works internally. But first...
+This manual is in three parts. The first is a brief overview of the user interface and the next describes common situations and actions. The third part is a much deeper dive into how the system works internally and all of the extensive preferences. But first...
 ## Some jargon
 
-Media files, short for "multimedia", contain many different sorts of data - video, soundtracks, text for subtitles, and so forth. In the lingo, what you might call "the file" is known as a "container" because it contains all of these different bits and pieces inside. Those bits and pieces are known as "atoms", and contain both the data and a flag to tell programs what sort of data it is. For instance, video data is stored in a `moov` atom, which is where Moover gets its name.
+Media files, short for "multimedia", contain many different sorts of data - video, soundtracks, text for subtitles, and so forth. In the lingo, what you might call "the file" is known as a "container" because it contains all of these different bits and pieces inside. In the MP4 file format, these bits and pieces are known as "atoms", and contain both the data and a flag to tell programs what sort of data it is. For instance, video data is stored in a `moov` atom, which is where Moover gets its name.
 
-Among the various bits is a collection of "metadata", data that is not holding media, but a description of the container as a whole. For instance, one useful bit of metadata is the movie poster artwork, which is placed in a `covr` atom (named for album covers from the early iTunes days). Other useful metadata includes the season and episode number for TV shows, which the TV app uses to sort the display and determine the next-up when you're watching a series. Other atoms include things like the year it was released, the actors, director, and so on.
+Among the various bits is a collection of "metadata", entries that are not holding data, but a description of the container as a whole. For instance, one useful bit of metadata is the movie poster artwork, which is placed in a `covr` atom (named for album covers from the early iTunes days). Other useful metadata includes the season and episode number for TV shows, which the TV app uses to sort the display and determine the next-up when you're watching a series. Other atoms include things like the year it was released, the actors, director, and so on.
 
-Adding or removing atoms from a container, or changing their format, is sometimes known as "remuxing".
+Adding or removing atoms from a container, or changing their format, is known as "muxing" or "remuxing".
 ## The basic UI
 
 Moover's user interface is based around a batch-processing screen known as the "queue". It shows a list of files you want to update and any data it needs or is missing. When you hit Go, the files will be saved out in turn and then marked off as completed. 
 
-![A typical Moover display ](User_manual_images/Main_screen.png)
+![The Moover queue](User_manual_images/main-queue.png)
 
 The queue display has three basic parts - some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom. In this example, the queue contains two files, a movie and a TV show. In the upper left we see the buttons are lit up for "Go" (the triangle), conversion settings, and the add file button. The remove file button is greyed out because there is no file selected in the queue.
+
+![Queue action buttons](User_manual_images/queue-action-buttons.png)
 ### File information
 
 On the left of the queue list are the columns about the file and the type of data inside:
 
-
-
+![File and track status columns](User_manual_images/file-status-columns.png)
 
 When a file is added to the queue, Moover does a quick scan to determine the format of the container and the various media within it, and fills out these columns:
 
@@ -34,6 +35,8 @@ When a file is added to the queue, Moover does a quick scan to determine the for
 | **Con** | Container format. |
 | **Vid** | Video track format. |
 | **Aud** | Audio track format. |
+
+![Metadata columns](User_manual_images/metadata-columns.png)
 
 The filename is simply the name of the file you opened. The small circles to the right of the filename are the important parts. These are color coded to indicate whether or not the media inside is ready to be played in QuickTime. The colors in these columns mean:
 
@@ -156,6 +159,8 @@ You can also double-click the icon to open the viewer/editor. It's a good idea t
 
 One bit of the process needs a bit more explanation. In some cases the file will contain enough information in the metadata to get the show name and episode details, but it doesn't contain the episode name. For instance, it can figure out that it's *The Simpsons*, but not that it's *Treehouse of Horror*. In that case you will see the Name field has only the show name, but then the episode appears after a second or two.
 
+![Metadata editor](User_manual_images/metadata-editor.png)
+
 
 ## Read the queue
 
@@ -209,3 +214,9 @@ Use **Save Set…** to reuse the current fields, or create/edit a metadata set u
 
 
 QuickTime creation timestamps appear separately as **Creation Date**; they do not become release dates. Unsupported source metadata is retained in read-only source snapshots when the file fits the supported reader limits. These snapshots preserve original bytes for future use in Moover; other applications do not automatically interpret them as native QuickTime fields. Source snapshots are excluded from reusable sets and removed by Clear Metadata.
+
+![Artwork editor](User_manual_images/artwork-editor.png)
+
+![Subtitles editor](User_manual_images/subtitles-editor.png)
+
+![Chapters editor](User_manual_images/chapters-editor.png)
