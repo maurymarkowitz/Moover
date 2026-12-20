@@ -225,6 +225,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         //}
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if isParserRegressionRun { return false }
+        if !flag {
+            QueueController.shared.showWindow(self)
+        }
+        return true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if isParserRegressionRun { return .terminateNow }
         let state = QueueController.shared.status
