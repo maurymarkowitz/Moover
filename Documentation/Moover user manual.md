@@ -14,11 +14,12 @@ Among the various bits is a collection of "metadata", entries that are not holdi
 Adding or removing atoms from a container, or changing their format, is known as "muxing" or "remuxing".
 ## The basic UI
 
-Moover's user interface is based around a batch-processing screen known as the "queue". It shows a list of files you want to update and any data it needs or is missing. When you hit Go, the files will be saved out in turn and then marked off as completed. 
+Moover's user interface is based around a batch-processing screen known as the "queue". It shows a list of files you want to update and any data it needs or is missing. When you hit Go, the files will be saved out and then marked off as completed. 
 
 ![The Moover queue](User_manual_images/main-queue.png)
 
-The queue display has three basic parts - some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom. In this example, the queue contains two files, a movie and a TV show. In the upper left we see the buttons are lit up for "Go" (the triangle), conversion settings, and the add file button. The remove file button is greyed out because there is no file selected in the queue.
+The queue display has three basic parts - some buttons at the upper right for simple operations, the main display of the queue list, and then a small status bar at the bottom. In this example, the queue contains five files, two movies and three TV shows.
+In the upper left we see the buttons are lit up for "Go" (the triangle), conversion settings, and the add file button. The remove file button is greyed out because there is no file selected in the queue.
 
 ![Queue action buttons](User_manual_images/queue-action-buttons.png)
 ### File information
@@ -36,8 +37,6 @@ When a file is added to the queue, Moover does a quick scan to determine the for
 | **Vid** | Video track format. |
 | **Aud** | Audio track format. |
 
-![Metadata columns](User_manual_images/metadata-columns.png)
-
 The filename is simply the name of the file you opened. The small circles to the right of the filename are the important parts. These are color coded to indicate whether or not the media inside is ready to be played in QuickTime. The colors in these columns mean:
 
 | Color | Meaning |
@@ -47,37 +46,45 @@ The filename is simply the name of the file you opened. The small circles to the
 | **Yellow** | Moover can continue, but the change requires rewriting or re-encoding a track or the entire file. |
 | **Red** | Moover cannot read or convert the item. Read the tooltip for the specific issue. |
 
-In the past, you would expect to see lots of yellows here, as there were a bunch of different container formats like AVI, DIVX and WMV. These have to be completely re-written into m4v format to work on Apple systems. It's most likely the case that if you come across such a file, the internal data is also in a format that won't work right. Converting these is possible, but time consuming.
+In the past, you would expect to see lots of yellows here, as there were a bunch of different container formats like AVI, DIVX and WMV. These have to be completely re-written into m4v format to work on Apple systems. It's most likely the case that if you come across such a file, the internal data is also in a format that won't work right. Converting these is possible, but time consuming, and best done in other tools like Handbrake. You can bring the result recoded file back to Moover when it's done.
 
-Starting around 2010, MPEG-4 and MKV (Matroska) container formats began to dominate, and H.246 and AAC data encoding within them became almost universal. Any file newer than 2015 at the latest is highly likely to be in a format that is either immediately compatible, like MPEG-4, or easily converted, like MKV. These days you're unlikely to find anything that can't be easily converted, unless the file is pretty old.
+Starting around 2010, mp4/m4v (MPEG-4) and mkv (Matroska) container formats began to dominate, and H.246 and AAC data encoding within them became almost universal. Any file newer than 2014 is highly likely to be in a format that is either immediately compatible, like MPEG-4, or easily converted, like MKV. These days you're unlikely to find anything that can't be directly converted, unless the file is pretty old.
 
-So in this example, both movies show a green check mark for the container, which is because the files are in MKV format and have to be converted, but that conversion is a simple one and won't take too long. Both use H.264 video inside the container, so there's no conversion needed and those show blue checks. Finally, the TV show is already in two-channel AAC format so it's good to go, while the movie is using AC3, so Moover is going to also write out a new AAC track for playback on Apple devices.
+So in this example, the last TV show is already in mp4 format so it's a blue check - good to go. The other files are all mkv, so they need to be re-written, but that's not too expensive so they're green. All of them have H.264 video inside, so they just get copied over as-is. Two of the audio columns are green, meaning there's no soundtrack in the default format, 2-channel AAC, but there is a soundtrack that can be converted to that losslessly, in this case 2-channel AC3.
 
-All of this is automatic and doesn't need any external information. The system will show green or blue in almost every case.
+All of this is automatic and doesn't need any external information. The system will show green or blue in almost every case, and clicking Go in these cases will produce playable files.
 
 ### Metadata information
 
-On the right of the queue list are the columns about the identity of the media inside the container and its related metadata. And this is generally where things get interesting. The columns are:
+On the right of the queue list are the columns about the identity of the media inside the container and its related metadata. And this is generally where things get interesting:
+
+![Metadata columns](User_manual_images/metadata-columns.png)
+
+The columns are:
 
 | Column | What it shows |
 | --- | --- |
-| **Name** | The identified TV show or movie title. |
+| **Name** | The (hopefully) identified TV show or movie title. |
 | **Type** | The media type: **TV**, **Movie**, or **Video**. Video means it wasn't properly identified. |
 | **Year** | Release year, when known. |
 | **Season** | TV season number. |
 | **Episode** | TV episode number. |
-| **Info** | Metadata details status. Double-click this indicator to open the metadata editor. |
-| **Art** | Artwork status. Double-click this indicator to open the artwork chooser. |
-| **Sub** | Subtitles and text track format. |
-| **Cha** | Chapter data. |
+| **Info** | Show info. Double-click to open the metadata editor. |
+| **Art** | Artwork. Double-click to open the artwork picker. |
+| **Subs** | Subtitles. Double-click to open the subtitles picker. |
+| **Chap** | Chapter info. Double-click to open the chapter editor. |
 
-Let's start with the name column. This is one of the more complex bits of the program, because the media inside the container may or may not be indicated by the name. For instance, the well-known 4K77 project to make a high quality version of the original 35 mm print of *Star Wars* named the resulting file `4k77_NoDNR_v1.4.qsv.mkv`. This really doesn't tell you much. However, it's inside a folder called "Star Wars Trilogy - Project 4K", which gives us a lot more to work with. Additionally, there's several text files in a subfolder which contain descriptions of the files. Moover uses all of this data to try to figure out what's inside. There's a lot more detail on this below.
+Let's start with the name column. This is one of the more complex bits of the program, because the media inside the container may or may not be indicated by the name. For instance, the well-known 4K77 project to make a high quality version of the original 35 mm print of *Star Wars* named the resulting file `4k77_NoDNR_v1.4.qsv.mkv`. This really doesn't tell you much. However, it's inside a folder called "Star Wars Trilogy - Project 4K", which gives us a lot more to work with. Additionally, there's several text files in a subfolder which contain descriptions of the files. Moover uses all of this data to try to figure out what's inside. There's a lot more detail on this works below.
 
-If Moover can't figure out what's inside, you'll have to add it. Click on the name and select Edit to type in what you think it is, and then select if its a Movie or TV Show. That last bit is important, because different web sites need to be called depending on the type. If it is a TV show, it also needs the Season and Episode for the web sites to work.
+If Moover can't figure out what's inside, you'll have to add it. Click on the name and select Edit to type in what you think it is, and then select if its a Movie or TV Show. That last bit is important, because different web sites need to be called depending on the type. If it is a TV show, it also needs the Season and Episode for the web sites to work. Sometimes the automated systems will get the name but confuse other details like the episode number, and list a movie as a TV show. In these cases, you can directly edit the columns it needs. Those changes will be remembered and won't be written over when it does the fetch.
 
-Once Moover has enough info, it begins examining the rest of the data. If you open a file that has metadata inside it already, the status icons should turn blue immediately. But the reason you downloaded Moover was to add the missing items, and in most cases these icons will briefly turn into "busy spinners" as it goes out to various web sites for more details. When the lookup completes, most times the icon will turn green to tell you it found the information online, and changes the icon to a plus sign to tell you its going to add it. There are also cases where there is *some* information in the file, but not everything you asked for, and in that case the icon will be a blue plus sign.
+Once Moover has enough info, it begins examining the rest of the data, the four columns to the right. If you open a file that has this information inside it already, the status icons should turn blue immediately. But the reason you downloaded Moover was to add the missing items, and in most cases these icons will briefly turn into "busy spinners" as it goes out to various web sites for more details. When the lookup completes, most times the icon will turn green to tell you it found the information online, and changes the icon to a plus sign to tell you its going to add it. There are also cases where there is *some* information in the file, but not everything you asked for, and in that case the icon will be a blue plus sign.
 
-There is an exception to this rule right now, chapters. At the time of writing, there are no working public databases of chapter information. The icon in that case is an open circle, indicating there's no local information and nothing online. Why even have this column then? Because all of these metadata icons can be double-clicked for manual editing. In this case you can double-click the icon to manually edit the chapters, or insert default chapters.
+### A note about subtitles and chapters
+
+Subtitles and chapters both consist of a list of times and the text for that time. For instance, one entry in a subtitle file might be "43:06: Hello, McFly?!" and a typical chapter entry might be "1:53:02: End credits". These have to be moved around in time when the movie is re-cut, otherwise they won't line up with the action very well. Unfortunately, no one offers a solution for this problem. Some web sites list a version name or a runtime that might be useful, but that's often not filled out.
+
+Moover tries its best to find the right set based on the original filename, but people often change that so it rarely works. If it fails, it also checks the time to see if there's one whose runtime matches really closely, and picks that one. But this is also listed maybe 50% of the time. Subtitles are generally more likely to work simply because there's lost of them uploaded and it often finds a good hit. Chapter info is much less available, so you should, like in the image above, expect to see a lot of grey circles.
 ## A typical workflow
 
 Getting started in Moover is as simple as dropping the files on the Moover icon. If you want a more classic approach, open Moover first and then use the **Add Item** button in the toolbar, or drag the files into the queue window. You can also add or drag in folders, in which case Moover will look through all of the contents and adds  anything it can read.
