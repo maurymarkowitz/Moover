@@ -843,22 +843,23 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func runModal() -> NSApplication.ModalResponse {
-        guard let window else { return .alertSecondButtonReturn }
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        let response = NSApp.runModal(for: window)
-        window.orderOut(nil)
-        return response
+    func beginSheet(for parent: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard let window else {
+            completion(.alertSecondButtonReturn)
+            return
+        }
+        parent.beginSheet(window, completionHandler: completion)
     }
 
     @objc private func selectAction(_ sender: NSButton) {
-        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: sender.tag))
+        guard let window, let parent = window.sheetParent else { return }
+        parent.endSheet(window, returnCode: NSApplication.ModalResponse(rawValue: sender.tag))
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        NSApp.stopModal(withCode: .alertSecondButtonReturn)
-        return true
+        guard let parent = sender.sheetParent else { return true }
+        parent.endSheet(sender, returnCode: .alertSecondButtonReturn)
+        return false
     }
 }
 

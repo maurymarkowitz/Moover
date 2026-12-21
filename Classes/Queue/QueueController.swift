@@ -58,6 +58,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var scriptedInsertionInProgress = false
     private var artworkSearchSheet: NSWindow?
     private var artworkSearchItem: QueueItem?
+    private var artworkSearchOriginalStatus: QueueItem.Status?
     private var metadataEditorWindow: NSWindow?
     private var metadataEditorItem: QueueItem?
     private var metadataEditorOriginalStatus: QueueItem.Status?
@@ -389,6 +390,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     func windowWillClose(_ notification: Notification) {
         guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === artworkSearchSheet {
+            let item = artworkSearchItem
+            let originalStatus = artworkSearchOriginalStatus
+            artworkSearchSheet = nil
+            artworkSearchItem = nil
+            artworkSearchOriginalStatus = nil
+            if let item, let originalStatus { item.status = originalStatus }
+            let row = item.map { queue.index(of: $0) } ?? -1
+            if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+            return
+        }
         if closedWindow === chapterEditorWindow {
             let item = chapterEditorItem
             let originalStatus = chapterEditorOriginalStatus
@@ -414,7 +426,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         }
         guard closedWindow === metadataEditorWindow else { return }
-        window?.removeChildWindow(closedWindow)
         let item = metadataEditorItem
         let originalStatus = metadataEditorOriginalStatus
         let metadataWasChanged = (metadataEditorWindow?.contentViewController as? MovieViewController)?.hasMetadataChanges ?? false
@@ -1365,7 +1376,20 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             sources: item.displayedSubtitleSources + discovered, pending: item.pendingSubtitles, policy: policy,
             availablePending: item.availablePendingSubtitles), policy: policy)
         let panel = SubtitleLookupPanel(editor: editor)
-        let response = panel.runModal()
+        guard let parentWindow = window else { return }
+        panel.beginSheet(for: parentWindow) { [weak self, weak item] response in
+            guard let self, let item else { return }
+            self.finishSubtitleLookup(response, for: item, editor: editor, policy: policy, settings: settings)
+        }
+    }
+
+    private func finishSubtitleLookup(
+        _ response: NSApplication.ModalResponse,
+        for item: QueueItem,
+        editor: SubtitleEditorView,
+        policy: SubtitleSavePolicy,
+        settings: QueueSubtitleSettings
+    ) {
         if response == .alertFirstButtonReturn {
             var updatedPolicy = policy
             updatedPolicy.removeUnselected = editor.model.removeUnselected
@@ -3084,7 +3108,22 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             return
         }
 
+        guard let parentWindow = window else { return }
+        let originalStatus = item.status
+        artworkSearchOriginalStatus = originalStatus
         artworkSearchItem = item
+        item.status = .editing
+        let row = queue.index(of: item)
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        sheet.title = "Choose Artwork"
+        sheet.contentViewController = metadataLoadingController(message: "Searching for artwork…", size: NSSize(width: 760, height: 560))
+        sheet.delegate = self
+        artworkSearchSheet = sheet
+        parentWindow.beginSheet(sheet)
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
             guard let self, let item else { return }
             let isMovie = candidate.mediaType == .movie
@@ -3106,19 +3145,27 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             _ = search.search { results = $0 }.run()
             guard let found = results.max(by: {
                 self.metadataMatchScore($0, candidate: candidate) < self.metadataMatchScore($1, candidate: candidate)
-            }) else { return }
+            }) else {
+                DispatchQueue.main.async {
+                    guard self.artworkSearchItem === item,
+                          let sheet = self.artworkSearchSheet else { return }
+                    sheet.contentViewController = self.metadataLoadingController(
+                        message: "No artwork was found for this title.",
+                        size: NSSize(width: 760, height: 560),
+                        showsSpinner: false,
+                        closeButton: true
+                    )
+                }
+                return
+            }
             var loadedResult = found
             _ = search.loadAdditionalMetadata(found) { loadedResult = $0 }.run()
 
             DispatchQueue.main.async {
-                guard let window = self.window, self.artworkSearchItem === item else { return }
-                let controller = ArtworkSelectorController(metadata: loadedResult, delegate: self)
-                let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
-                                     styleMask: [.titled, .closable], backing: .buffered, defer: false)
-                sheet.title = "Choose Artwork"
-                sheet.contentViewController = controller
-                self.artworkSearchSheet = sheet
-                window.beginSheet(sheet)
+                guard self.artworkSearchItem === item,
+                      let sheet = self.artworkSearchSheet else { return }
+                sheet.contentViewController = ArtworkSelectorController(metadata: loadedResult, delegate: self)
+                sheet.setContentSize(NSSize(width: 760, height: 560))
             }
         }
     }
@@ -3143,12 +3190,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                                     defer: false)
         editorWindow.isReleasedWhenClosed = false
         editorWindow.title = "Chapters"
-        editorWindow.contentViewController = metadataLoadingController()
+        editorWindow.contentViewController = metadataLoadingController(message: "Preparing chapter editor…", size: NSSize(width: 600, height: 420))
         editorWindow.delegate = self
         chapterEditorWindow = editorWindow
-        editorWindow.center()
-        editorWindow.makeKeyAndOrderFront(self)
-        NSApp.activate(ignoringOtherApps: true)
+        guard let parentWindow = window else { return }
+        parentWindow.beginSheet(editorWindow)
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
             guard let self, let item else { return }
@@ -3157,7 +3203,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 DispatchQueue.main.async {
                     guard self.chapterEditorItem === item,
                           let editorWindow = self.chapterEditorWindow else { return }
-                    guard let track = item.chapterTrackForEditing() else { return }
+                    guard let track = item.chapterTrackForEditing() else {
+                        editorWindow.contentViewController = self.metadataLoadingController(
+                            message: "No chapter track is available for this file.",
+                            size: NSSize(width: 600, height: 420),
+                            showsSpinner: false,
+                            closeButton: true
+                        )
+                        return
+                    }
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
                     let controller = ChapterViewController(track: track)
                     let queueControllerReference = WeakReference(self)
@@ -3184,9 +3238,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     }
                     editorWindow.contentViewController = controller
                     editorWindow.setContentSize(NSSize(width: 600, height: 420))
-                    editorWindow.center()
-                    editorWindow.makeKeyAndOrderFront(self)
-                    NSApp.activate(ignoringOtherApps: true)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -3228,13 +3279,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         // This ARC-managed window is retained by metadataEditorWindow; prevent NSWindow from releasing itself on close.
         editorWindow.isReleasedWhenClosed = false
         editorWindow.title = "Metadata"
-        editorWindow.contentViewController = metadataLoadingController()
+        editorWindow.contentViewController = metadataLoadingController(message: "Reading media metadata…", size: NSSize(width: 825, height: 675))
         editorWindow.delegate = self
         metadataEditorWindow = editorWindow
-        editorWindow.center()
-        window?.addChildWindow(editorWindow, ordered: .above)
-        editorWindow.makeKeyAndOrderFront(self)
-        NSApp.activate(ignoringOtherApps: true)
+        guard let parentWindow = window else { return }
+        parentWindow.beginSheet(editorWindow)
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak item] in
             guard let self, let item else { return }
@@ -3253,9 +3302,6 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     print("[Moover Metadata Timing] \(item.fileURL.lastPathComponent): editor loaded after \(String(format: "%.2f", Date().timeIntervalSince(editorStart)))s")
                     // Assigning a content view controller sizes the window to the nib's original 769×184 view.
                     editorWindow.setContentSize(NSSize(width: 825, height: 675))
-                    editorWindow.center()
-                    editorWindow.makeKeyAndOrderFront(self)
-                    NSApp.activate(ignoringOtherApps: true)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -3275,28 +3321,56 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
-    private func metadataLoadingController() -> NSViewController {
+    private func metadataLoadingController(
+        message: String,
+        size: NSSize,
+        showsSpinner: Bool = true,
+        closeButton: Bool = false
+    ) -> NSViewController {
         let controller = NSViewController()
-        let loadingView = NSView(frame: NSRect(x: 0, y: 0, width: 825, height: 675))
-        let spinner = NSProgressIndicator(frame: .zero)
-        spinner.style = .spinning
-        spinner.controlSize = .regular
-        spinner.isDisplayedWhenStopped = false
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.startAnimation(nil)
-
-        let label = NSTextField(labelWithString: "Reading media metadata…")
+        let loadingView = NSView(frame: NSRect(origin: .zero, size: size))
+        let label = NSTextField(labelWithString: message)
+        label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
-        loadingView.addSubview(spinner)
         loadingView.addSubview(label)
-        NSLayoutConstraint.activate([
-            spinner.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: loadingView.centerYAnchor, constant: -16),
-            label.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
-            label.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 12)
-        ])
+
+        if showsSpinner {
+            let spinner = NSProgressIndicator(frame: .zero)
+            spinner.style = .spinning
+            spinner.controlSize = .regular
+            spinner.isDisplayedWhenStopped = false
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            spinner.startAnimation(nil)
+            loadingView.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: loadingView.centerYAnchor, constant: -16),
+                label.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
+                label.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 12)
+            ])
+        } else {
+            label.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor).isActive = true
+            label.centerYAnchor.constraint(equalTo: loadingView.centerYAnchor).isActive = true
+        }
+
+        if closeButton {
+            let button = NSButton(title: "Close", target: self, action: #selector(closeActiveSheet(_:)))
+            button.bezelStyle = .rounded
+            button.translatesAutoresizingMaskIntoConstraints = false
+            loadingView.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.centerXAnchor.constraint(equalTo: loadingView.centerXAnchor),
+                button.bottomAnchor.constraint(equalTo: loadingView.bottomAnchor, constant: -20),
+                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
+            ])
+        }
         controller.view = loadingView
         return controller
+    }
+
+    @objc private func closeActiveSheet(_ sender: Any?) {
+        guard let sheet = window?.attachedSheet, let parent = window else { return }
+        parent.endSheet(sheet)
     }
 
     func didAddArtworks(metadata: MetadataResult) {
@@ -3326,11 +3400,20 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     }
 
     private func closeArtworkSearchSheet() {
-        if let sheet = artworkSearchSheet, let window {
+        guard let sheet = artworkSearchSheet else { return }
+        if let window, sheet.sheetParent === window {
             window.endSheet(sheet)
+        } else {
+            sheet.close()
         }
+        let item = artworkSearchItem
+        let originalStatus = artworkSearchOriginalStatus
         artworkSearchSheet = nil
         artworkSearchItem = nil
+        artworkSearchOriginalStatus = nil
+        if let item, let originalStatus { item.status = originalStatus }
+        let row = item.map { queue.index(of: $0) } ?? -1
+        if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
     }
 
     @IBAction func showInFinder(_ sender: Any?) {
