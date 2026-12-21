@@ -906,6 +906,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         continue
                     }
                     if !restoredIdentity { item.setParsedMetadataResults(results.candidates) }
+                    let discoveredLocalSubtitles = await Task.detached(priority: .utility) {
+                        QueueSubtitlesAction.discoverSidecars(for: item)
+                    }.value
+                    item.cacheDiscoveredLocalSubtitleSources(discoveredLocalSubtitles)
 
                     let highConfidenceAIResults = results.candidates.filter {
                         $0.collector == .appleIntelligence && $0.confidence == .high && $0.isSelectableCandidate
@@ -1333,9 +1337,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
         Task { @MainActor [weak self, weak item] in
             guard let self, let item else { return }
-            let discovered = await Task.detached(priority: .userInitiated) {
-                QueueSubtitlesAction.discoverSidecars(for: item)
-            }.value
+            let discovered: [SubtitleSourceSummary]
+            if let cached = item.discoveredLocalSubtitleSources {
+                discovered = cached
+            } else {
+                discovered = await Task.detached(priority: .userInitiated) {
+                    QueueSubtitlesAction.discoverSidecars(for: item)
+                }.value
+                item.cacheDiscoveredLocalSubtitleSources(discovered)
+            }
             guard self.queue.index(of: item) >= 0 else { return }
             if item.status == .editing { item.status = originalStatus }
             self.presentSubtitleLookup(for: item, discovered: discovered)

@@ -473,7 +473,20 @@ enum ChapterLookupOutcome: String {
 
     private var existingSubtitleLanguagesInternal: [String] = []
     private var sourceSubtitlesInternal: [SubtitleSourceSummary] = []
+    private var discoveredLocalSubtitleSourcesInternal: [SubtitleSourceSummary] = []
+    private var localSubtitleDiscoveryCompletedInternal = false
     var sourceSubtitles: [SubtitleSourceSummary] { queue.sync { sourceSubtitlesInternal } }
+
+    var discoveredLocalSubtitleSources: [SubtitleSourceSummary]? {
+        queue.sync { localSubtitleDiscoveryCompletedInternal ? discoveredLocalSubtitleSourcesInternal : nil }
+    }
+
+    func cacheDiscoveredLocalSubtitleSources(_ sources: [SubtitleSourceSummary]) {
+        queue.sync {
+            discoveredLocalSubtitleSourcesInternal = sources
+            localSubtitleDiscoveryCompletedInternal = true
+        }
+    }
 
     /// The source scan is useful before preparation; afterward the editor's
     /// working tracks are authoritative, including reversible policy removals.
