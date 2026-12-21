@@ -401,6 +401,9 @@ struct QueueWorkingModelTests {
         let restored = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: MP42File.self, from: archive))
         let output = directory.appendingPathComponent("output.mp4")
         let saved = try ProtectedMediaSave.save(restored, to: output, options: [:], confirmOverwrite: { true })
+        let fileAttributes = try FileManager.default.attributesOfItem(atPath: output.path)
+        #expect((fileAttributes[.hfsTypeCode] as? NSNumber)?.uint32Value == NSHFSTypeCodeFromFileType("MooV"))
+        #expect((fileAttributes[.hfsCreatorCode] as? NSNumber)?.uint32Value == NSHFSTypeCodeFromFileType("TVOD"))
         let savedSubtitles = saved.tracks.compactMap { $0 as? MP42SubtitleTrack }
         #expect(savedSubtitles.count == 2)
         if savedSubtitles.count == 2 {

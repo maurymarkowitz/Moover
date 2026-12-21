@@ -803,6 +803,29 @@ enum ProtectedMediaSave {
         return attributes.filter { [.systemNumber, .systemFileNumber, .size, .modificationDate].contains($0.key) } as NSDictionary
     }
 
+    private static func applyQuickTimeFileAssociation(to url: URL, using manager: FileManager) throws {
+        let fileType: String
+        switch url.pathExtension.lowercased() {
+        case "mp4", "mov": fileType = "MooV"
+        case "m4v": fileType = "M4V "
+        default: return
+        }
+
+        let typeCode = NSNumber(value: NSHFSTypeCodeFromFileType(fileType))
+        let creatorCode = NSNumber(value: NSHFSTypeCodeFromFileType("TVOD"))
+        try manager.setAttributes([.hfsTypeCode: typeCode, .hfsCreatorCode: creatorCode], ofItemAtPath: url.path)
+
+        let attributes = try manager.attributesOfItem(atPath: url.path)
+        guard (attributes[.hfsTypeCode] as? NSNumber) == typeCode,
+              (attributes[.hfsCreatorCode] as? NSNumber) == creatorCode else {
+            throw NSError(
+                domain: "org.moover.MediaSave",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Could not set the output file type and creator to QuickTime Player."]
+            )
+        }
+    }
+
     static func save(_ file: MP42File, to requestedURL: URL, options: [String: Any],
                      isCancelled: @escaping () -> Bool = { false },
                      confirmOverwrite: (() -> Bool)? = nil) throws -> MP42File {
@@ -853,6 +876,7 @@ enum ProtectedMediaSave {
         try working.write(to: stagedURL, options: options)
         if isCancelled() { throw CocoaError(.userCancelled) }
         let validated = try MP42File(url: stagedURL)
+        try applyQuickTimeFileAssociation(to: stagedURL, using: manager)
         guard validated.tracks.count >= file.tracks.count else { throw CocoaError(.fileWriteUnknown) }
         // Never replace a file that appeared or changed while the lengthy media write ran.
         let current = try fingerprint(destination)
