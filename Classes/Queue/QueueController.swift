@@ -2263,9 +2263,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         panel.canChooseDirectories = true
 
         if #available(macOS 11, *) {
-            panel.allowedContentTypes = MP42FileImporter.supportedContentTypes()
+            panel.allowedContentTypes = MP42FileImporter.supportedContentTypes() + [.folder]
         } else {
-            panel.allowedFileTypes = MP42FileImporter.supportedFileFormats()
+            panel.allowedFileTypes = MP42FileImporter.supportedFileFormats() + ["public.folder"]
         }
 
         panel.beginSheetModal(for: windowForSheet) { (response) in
