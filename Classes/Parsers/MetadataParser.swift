@@ -11,6 +11,7 @@ final class QueueItemMediaRead: @unchecked Sendable {
     let metadata: MP42Metadata?
     let tracks: [MP42Track]
     let technicalMetadataSource: TechnicalMetadataSource
+    let hasTruncatedNCLXColorAtom: Bool
 
     var chapterEntries: [(title: String, timestamp: UInt64)] {
         if let chapters = mp42File?.chapters?.chapters, !chapters.isEmpty {
@@ -34,12 +35,23 @@ final class QueueItemMediaRead: @unchecked Sendable {
         #endif
 
         let typeIdentifier = try? url.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier
+        let isMP42Representation = ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier)
+        let colrDiagnostics = isMP42Representation ? Self.colrAtomDiagnostics(at: url) : ""
+        hasTruncatedNCLXColorAtom = colrDiagnostics.contains("declaredSize=18, colorType=nclx")
+
         let directFile: MP42File?
         let fileImporter: MP42FileImporter?
-        if ContainerFormatPolicy.opensAsMP42Representation(typeIdentifier: typeIdentifier),
-           let file = try? MP42File(url: url) {
-            directFile = file
-            fileImporter = nil
+        if isMP42Representation, !hasTruncatedNCLXColorAtom {
+            do {
+                directFile = try MP42File(url: url)
+                fileImporter = nil
+            } catch {
+                directFile = nil
+                fileImporter = try? MP42FileImporter(url: url)
+                let nsError = error as NSError
+                let details = "domain=\(nsError.domain), code=\(nsError.code), description=\(nsError.localizedDescription), userInfo=\(nsError.userInfo)"
+                NSLog("[MP42 direct read failure] %@: %@; %@", url.path, details, colrDiagnostics)
+            }
         } else {
             directFile = nil
             fileImporter = try? MP42FileImporter(url: url)
@@ -59,6 +71,92 @@ final class QueueItemMediaRead: @unchecked Sendable {
         } else {
             technicalMetadataSource = .mp42Importer
         }
+    }
+
+    private static func colrAtomDiagnostics(at url: URL) -> String {
+        let maximumMoovSize: UInt64 = 64 * 1024 * 1024
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let fileSize = try handle.seekToEnd()
+            var offset: UInt64 = 0
+
+            while offset <= fileSize, fileSize - offset >= 8 {
+                try handle.seek(toOffset: offset)
+                guard let header = try handle.read(upToCount: 8), header.count == 8 else { break }
+                let size32 = (UInt32(header[0]) << 24)
+                    | (UInt32(header[1]) << 16)
+                    | (UInt32(header[2]) << 8)
+                    | UInt32(header[3])
+                let atomType = String(bytes: header[4..<8], encoding: .ascii) ?? "????"
+                var headerSize: UInt64 = 8
+                var atomSize = UInt64(size32)
+
+                if size32 == 1 {
+                    guard let extendedSize = try handle.read(upToCount: 8), extendedSize.count == 8 else {
+                        return "colr diagnostics unavailable: truncated extended atom header"
+                    }
+                    atomSize = extendedSize.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+                    headerSize = 16
+                } else if size32 == 0 {
+                    atomSize = fileSize - offset
+                }
+
+                guard atomSize >= headerSize, atomSize <= fileSize - offset else {
+                    return "colr diagnostics unavailable: invalid top-level atom size at offset \(offset)"
+                }
+
+                if atomType == "moov" {
+                    guard atomSize <= maximumMoovSize, atomSize <= UInt64(Int.max) else {
+                        return "colr diagnostics skipped: moov atom exceeds 64 MiB scan limit"
+                    }
+                    try handle.seek(toOffset: offset)
+                    guard let moovData = try handle.read(upToCount: Int(atomSize)), moovData.count == Int(atomSize) else {
+                        return "colr diagnostics unavailable: incomplete moov atom read"
+                    }
+                    return Self.colrAtomDiagnostics(in: moovData, fileOffset: offset)
+                }
+
+                offset += atomSize
+            }
+            return "colr diagnostics unavailable: no top-level moov atom found"
+        } catch {
+            return "colr diagnostics unavailable: \(error.localizedDescription)"
+        }
+    }
+
+    private static func colrAtomDiagnostics(in data: Data, fileOffset: UInt64) -> String {
+        let marker = Data("colr".utf8)
+        let recognizedColorTypes: Set<String> = ["nclc", "nclx", "prof", "rICC"]
+        var searchStart = data.startIndex
+        var matches: [String] = []
+
+        while searchStart < data.endIndex, matches.count < 8,
+              let markerRange = data.range(of: marker, options: [], in: searchStart..<data.endIndex) {
+            let atomTypeOffset = markerRange.lowerBound
+            searchStart = markerRange.upperBound
+            guard atomTypeOffset >= data.startIndex + 4,
+                  atomTypeOffset + 8 <= data.endIndex,
+                  let colorType = String(bytes: data[(atomTypeOffset + 4)..<(atomTypeOffset + 8)], encoding: .ascii),
+                  recognizedColorTypes.contains(colorType) else { continue }
+
+            let atomOffset = atomTypeOffset - 4
+            let size32 = (UInt32(data[atomOffset]) << 24)
+                | (UInt32(data[atomOffset + 1]) << 16)
+                | (UInt32(data[atomOffset + 2]) << 8)
+                | UInt32(data[atomOffset + 3])
+            let declaredSize = UInt64(size32)
+            let availableCount = data.count - atomOffset
+            let byteCount = Int(min(declaredSize, UInt64(availableCount), 32))
+            let bytes = data[atomOffset..<(atomOffset + byteCount)]
+                .map { String(format: "%02X", $0) }
+                .joined(separator: " ")
+            matches.append("offset=\(fileOffset + UInt64(atomOffset)), declaredSize=\(declaredSize), colorType=\(colorType), bytes=\(bytes)")
+        }
+
+        return matches.isEmpty
+            ? "No recognized colr atom signature found in moov"
+            : "colr atoms: " + matches.joined(separator: "; ")
     }
 }
 

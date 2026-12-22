@@ -419,6 +419,7 @@ enum ChapterLookupOutcome: String {
     // queue window is still loading, before it has a chance to schedule analysis.
     private var fileReadinessIndicatorsPending = true
     private var metadataReadinessIndicatorsPending = true
+    private var hasTruncatedNCLXColorAtom = false
     @objc private let uniqueID: String
     private static let identificationSourceAttributeKey = "MooverQueueItemIdentificationSource"
     private var attributes: [String : Any]
@@ -1337,13 +1338,21 @@ enum ChapterLookupOutcome: String {
         case .unchanged:
             return "The \(input) container is ready; no change is needed."
         case .ready:
+            if hasTruncatedNCLXColorAtom {
+                return "Old color information found, the file needs to be re-written in modern MPEG-4 format."
+            }
             if usesAVFoundationFallback {
-                return "MP42Foundation could not open this \(input) file directly. AVFoundation can read it, so Moover will rebuild it as \(output). The specific MP42Foundation error is unavailable."
+                return "MP42Foundation could not open this \(input) file directly. Moover will use AVFoundation to rebuild it as \(output). See the debug log for the MP42Foundation error."
             }
             return "The \(input) file will be converted to \(output)."
         case .minorIssues:
+            if hasTruncatedNCLXColorAtom {
+                // this one is rare, it appears to be one version of Handbrake that wrote these out in the older format.
+                // it's not really an error, the video plays fine at least in QT, but AVF will fix it on write
+                return "Old color information found, the file needs to be re-written in modern MPEG-4 format."
+            }
             if usesAVFoundationFallback {
-                return "MP42Foundation could not open this \(input) file directly. AVFoundation can read it, so Moover must rebuild it as \(output). The specific MP42Foundation error is unavailable."
+                return "MP42Foundation could not open this \(input) file directly. Moover must use AVFoundation to rebuild it as \(output). See the debug log for the MP42Foundation error."
             }
             return "The \(input) file will be converted to \(output)."
         case .blocked:
@@ -1354,6 +1363,7 @@ enum ChapterLookupOutcome: String {
     }
 
     private var usesAVFoundationFallback: Bool {
+        if hasTruncatedNCLXColorAtom { return true }
         #if SB_SANDBOX
         let fileToken = MP42SecurityAccessToken(object: fileURL as NSURL)
         #endif
@@ -2028,6 +2038,7 @@ enum ChapterLookupOutcome: String {
     }
 
     func analyzeFileReadinessForStartup(using mediaRead: QueueItemMediaRead) {
+        hasTruncatedNCLXColorAtom = mediaRead.hasTruncatedNCLXColorAtom
         containerReadinessLock.lock()
         if cachedContainerFormatReadiness == nil {
             cachedContainerFormatReadiness = determineContainerFormatReadiness(using: mediaRead)
