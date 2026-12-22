@@ -1158,9 +1158,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 let isOnlyEmbeddedEpisodeTitleMismatch = issues.count == 1
                     && candidate.mediaType == .tv
                     && embeddedEpisodeTitleMismatch(in: loadedResult, expected: embeddedEpisodeTitle) != nil
+                let areOnlyEmbeddedIdentifierMismatches = !issues.isEmpty && issues.allSatisfy {
+                    $0.hasPrefix("IMDb ID differs") || $0.hasPrefix("TMDB ID differs") || $0.hasPrefix("TVDB ID differs")
+                }
                 if issues.isEmpty {
                     detailLines.append("\(source) found data for this file.")
-                } else if isOnlyMovieYearMismatch || isOnlyEmbeddedEpisodeTitleMismatch {
+                } else if isOnlyMovieYearMismatch || isOnlyEmbeddedEpisodeTitleMismatch || areOnlyEmbeddedIdentifierMismatches {
                     detailLines.append(contentsOf: issues)
                     detailsStatusSymbol = "questionmark.circle.fill"
                 } else {
@@ -1736,6 +1739,39 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if let episodeNameMismatch = embeddedEpisodeTitleMismatch(in: result, expected: embeddedEpisodeTitle, source: source) {
             issues.append(episodeNameMismatch)
         }
+        issues.append(contentsOf: embeddedIdentifierMismatches(in: result, candidate: candidate, source: source))
+        return issues
+    }
+
+    private func embeddedIdentifierMismatches(
+        in result: MetadataResult,
+        candidate: ParsedMediaMetadata,
+        source: String
+    ) -> [String] {
+        guard candidate.collector == .embeddedFile else { return [] }
+        var issues: [String] = []
+
+        if let embeddedID = candidate.imdbID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !embeddedID.isEmpty,
+           let onlineID = result.imdbID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !onlineID.isEmpty,
+           embeddedID.caseInsensitiveCompare(onlineID) != .orderedSame {
+            issues.append("IMDb ID differs on \\(source): embedded file metadata says \\(embeddedID); source says \\(onlineID). IMDb IDs can identify different title levels, so check this.")
+        }
+
+        if candidate.mediaType == .movie || candidate.mediaType == .tv {
+            if let embeddedID = candidate.tmdbID, let onlineID = result.tmdbID, embeddedID != onlineID {
+                issues.append("TMDB ID differs on \\(source): embedded file metadata says \\(embeddedID); source says \\(onlineID). Is this correct?")
+            }
+        }
+
+        if candidate.mediaType == .tv,
+           let embeddedID = candidate.tvdbID,
+           let onlineID = result.tvdbID,
+           embeddedID != onlineID {
+            issues.append("TVDB ID differs on \\(source): embedded file metadata says \\(embeddedID); source says \\(onlineID). Is this correct?")
+        }
+
         return issues
     }
 

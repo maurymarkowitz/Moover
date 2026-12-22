@@ -760,7 +760,7 @@ enum MetadataParser {
 
     static func collectAllForDiagnostics(from url: URL) async -> [ParsedMediaMetadata] {
         let embeddedResults = EmbeddedFileMetadataParser.parse(from: url)
-        if embeddedResults.contains(where: \.isConfidentIdentification) {
+        if embeddedResults.contains(where: \.isCompleteEmbeddedMediaMetadata) {
             return embeddedResults
         }
 

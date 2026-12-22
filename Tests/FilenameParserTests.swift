@@ -115,6 +115,46 @@ struct QueueCandidateDisplayTests {
         #expect(item.metadataCandidateDisplayTitle(at: 0) == "Corrected Series")
     }
 
+    @Test("Complete embedded TV metadata wins and keeps lookup coordinates")
+    func completeEmbeddedMetadataPriority() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/TV/fixture.mp4"))
+        let filenameCandidate = candidate("Filename Series")
+        let embeddedCandidate = ParsedMediaMetadata(originalFilename: "fixture.mkv", title: "Embedded Series",
+            mediaType: .tv, year: 2001, season: 4, episode: 7,
+            confidence: .high, collector: .embeddedFile)
+        item.setEmbeddedEpisodeTitle("Embedded Episode")
+        item.setParsedMetadataResults([filenameCandidate, embeddedCandidate])
+
+        #expect(item.selectedParsedMetadataResult == embeddedCandidate)
+        #expect(item.mediaName == "Embedded Series")
+        #expect(item.seasonNumber == 4)
+        #expect(item.episodeNumber == 7)
+        #expect(item.metadataCandidateDisplayTitle(at: 1) == "Embedded Series — Embedded Episode")
+        switch MetadataParser.bestSearchTerms(from: [try #require(item.selectedParsedMetadataResult)]) {
+        case .tvShow(let series, let season, let episode, _):
+            #expect(series == "Embedded Series")
+            #expect(season == 4)
+            #expect(episode == 7)
+        default: Issue.record("Embedded TV lookup coordinates were not preserved")
+        }
+    }
+
+    @Test("Incomplete embedded movie metadata does not replace a complete filename identity")
+    func incompleteEmbeddedMetadataDoesNotTakePriority() throws {
+        let item = QueueItem(fileURL: URL(fileURLWithPath: "/Movies/fixture.mkv"),
+                             destination: URL(fileURLWithPath: "/Movies/fixture.mp4"))
+        let filenameCandidate = ParsedMediaMetadata(originalFilename: "fixture.mkv", title: "Filename Movie",
+            mediaType: .movie, year: 2020, season: nil, episode: nil,
+            confidence: .high, collector: .rulesBasedFilename)
+        let incompleteEmbedded = ParsedMediaMetadata(originalFilename: "fixture.mkv", title: "Embedded Movie",
+            mediaType: .movie, year: nil, season: nil, episode: nil,
+            confidence: .high, collector: .embeddedFile)
+        item.setParsedMetadataResults([filenameCandidate, incompleteEmbedded])
+        #expect(item.selectedParsedMetadataResult == filenameCandidate)
+        #expect(item.mediaName == "Filename Movie")
+    }
+
     @Test("Labels remain candidate-specific and never decorate movies")
     func candidateSpecificLabels() {
         let item = QueueItem(fileURL: URL(fileURLWithPath: "/TV/fixture.mkv"),

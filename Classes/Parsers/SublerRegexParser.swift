@@ -55,7 +55,7 @@ enum SublerRegexParser {
         return String(stem[..<dot])
     }
 
-    private static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
+    static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
         let pattern = #"^\[(.+)\](?:(?:\s|_)+)?([^()]+)(?:(?:\s|_)+)(?:(?:-\s|-_|Ep)+)([0-9]+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let match = regex.firstMatch(in: filename, range: NSRange(filename.startIndex..., in: filename)),

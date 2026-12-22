@@ -25,21 +25,7 @@ enum SublerFilenameParser {
     }
 
     static func parseAnimeFilename(_ filename: String) -> MetadataSearchTerms? {
-        guard let regex = try? NSRegularExpression(
-            pattern: "^\\[(.+)\\](?:(?:\\s|_)+)?([^()]+)(?:(?:\\s|_)+)(?:(?:-\\s|-_|Ep)+)([0-9]+)",
-            options: [.caseInsensitive]
-        ) else { return nil }
-
-        var result: MetadataSearchTerms?
-        regex.enumerateMatches(in: filename, range: NSRange(filename.startIndex..., in: filename)) { match, _, _ in
-            guard let match,
-                  let seriesRange = Range(match.range(at: 2), in: filename),
-                  let episodeRange = Range(match.range(at: 3), in: filename) else { return }
-            let seriesName = String(filename[seriesRange])
-            guard !seriesName.isEmpty else { return }
-            result = .tvShow(seriesName: seriesName, season: 1, episode: Int(filename[episodeRange]), year: nil)
-        }
-        return result
+        SublerRegexParser.parseAnimeFilename(filename)
     }
 
     private static func parseWithBundledParser(_ filename: String) -> MetadataSearchTerms? {
