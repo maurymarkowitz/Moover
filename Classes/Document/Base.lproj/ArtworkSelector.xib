@@ -129,7 +129,9 @@ Gw
                 <constraint firstItem="iH5-SJ-sDV" firstAttribute="baseline" secondItem="Zyu-WY-ltM" secondAttribute="baseline" id="1hD-5N-Mi4"/>
                 <constraint firstItem="fMj-Ew-Qej" firstAttribute="trailing" secondItem="fCL-eV-Fib" secondAttribute="trailing" id="4rc-7P-Ji5"/>
                 <constraint firstItem="fCL-eV-Fib" firstAttribute="top" secondItem="fMj-Ew-Qej" secondAttribute="bottom" constant="10" id="89D-4X-bUH"/>
-                <constraint firstItem="fCL-eV-Fib" firstAttribute="leading" secondItem="Zyu-WY-ltM" secondAttribute="trailing" constant="12" symbolic="YES" id="A6C-Bg-TgV"/>
+                <constraint firstItem="cancelArtworkButton" firstAttribute="leading" secondItem="Zyu-WY-ltM" secondAttribute="trailing" constant="8" id="artworkCancelAfterNone"/>
+                <constraint firstItem="cancelArtworkButton" firstAttribute="baseline" secondItem="Zyu-WY-ltM" secondAttribute="baseline" id="artworkCancelBaseline"/>
+                <constraint firstItem="fCL-eV-Fib" firstAttribute="leading" secondItem="cancelArtworkButton" secondAttribute="trailing" constant="8" id="artworkSetAfterCancel"/>
                 <constraint firstItem="Zyu-WY-ltM" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="iH5-SJ-sDV" secondAttribute="trailing" constant="12" symbolic="YES" id="IYX-sN-6GS"/>
                 <constraint firstAttribute="bottom" secondItem="AYL-Jp-agY" secondAttribute="bottom" constant="20" symbolic="YES" id="c0Q-Bt-s8Q"/>
                 <constraint firstItem="NEi-uU-Lh7" firstAttribute="leading" secondItem="AYL-Jp-agY" secondAttribute="trailing" constant="7" id="dbl-RC-7wB"/>

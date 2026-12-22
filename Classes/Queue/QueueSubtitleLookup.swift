@@ -659,6 +659,8 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
     private let keepBitmap = NSButton(checkboxWithTitle: "Keep VobSub originals used for conversion", target: nil, action: nil)
     private let removeBitmap = NSButton(checkboxWithTitle: "Remove all original VobSub subtitles", target: nil, action: nil)
 
+    var onUserChange: (() -> Void)?
+
     var useVobSub: Bool { convertBitmap.state == .on }
     var keepVobSub: Bool { keepBitmap.state == .on }
     var removeAllVobSub: Bool { removeBitmap.state == .on }
@@ -715,6 +717,8 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
         }
         convertBitmap.target = self
         convertBitmap.action = #selector(bitmapSettingsChanged(_:))
+        keepBitmap.target = self
+        keepBitmap.action = #selector(bitmapSettingsChanged(_:))
         removeBitmap.target = self
         removeBitmap.action = #selector(bitmapSettingsChanged(_:))
         updateBitmapControls()
@@ -725,6 +729,7 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
 
     @objc private func bitmapSettingsChanged(_ sender: NSButton) {
         updateBitmapControls()
+        onUserChange?()
     }
 
     private func updateBitmapControls() {
@@ -741,16 +746,19 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
     @objc private func releaseChanged(_ sender: NSPopUpButton) {
         model.selectRelease(sender.indexOfSelectedItem)
         table.reloadData()
+        onUserChange?()
     }
 
     @objc private func removalChanged(_ sender: NSButton) {
         model.setRemoveUnselected(sender.state == .on)
         table.reloadData()
+        onUserChange?()
     }
 
     @objc private func languageChanged(_ sender: NSButton) {
         model.setChecked(sender.state == .on, row: sender.tag)
         table.reloadData()
+        onUserChange?()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
@@ -806,6 +814,8 @@ final class SubtitleEditorView: NSView, NSTableViewDataSource, NSTableViewDelega
 
 
 final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
+    private weak var applyButton: NSButton?
+
     init(editor: SubtitleEditorView) {
         let width = editor.frame.width + 40
         let height = editor.frame.height + 110
@@ -832,6 +842,8 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
             button.frame = NSRect(x: x, y: 12, width: buttonWidth, height: 28)
             button.tag = response
             if title == "Apply" {
+                button.isEnabled = false
+                applyButton = button
                 button.keyEquivalent = "\r"
                 panel.defaultButtonCell = button.cell as? NSButtonCell
             } else if title == "Close" {
@@ -839,6 +851,7 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
             }
             content.addSubview(button)
         }
+        editor.onUserChange = { [weak self] in self?.applyButton?.isEnabled = true }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -848,7 +861,10 @@ final class SubtitleLookupPanel: NSWindowController, NSWindowDelegate {
             completion(.alertSecondButtonReturn)
             return
         }
-        parent.beginSheet(window, completionHandler: completion)
+        parent.beginSheet(window) { response in
+            window.close()
+            completion(response)
+        }
     }
 
     @objc private func selectAction(_ sender: NSButton) {

@@ -157,6 +157,8 @@ final class ArtworkSelectorController: NSViewController, NSCollectionViewDataSou
     }
 
     private var state: ArtworkSearchState = .none
+    private var isApplyingInitialSelection = true
+    private var hasUserChangedSelection = false
 
     // MARK: - Init
     init(metadata: MetadataResult, delegate: ArtworkSelectorControllerDelegate) {
@@ -201,10 +203,12 @@ final class ArtworkSelectorController: NSViewController, NSCollectionViewDataSou
             selectArtwork(type: defaultType, size: defaultSize, service: defaultService)
         }
 
-        if imageBrowser.selectionIndexPaths.count == 0 {
+        if imageBrowser.selectionIndexPaths.count == 0, !artworks.isEmpty {
             selectArtwork(at: 0)
         }
 
+        isApplyingInitialSelection = false
+        addArtworkButton.isEnabled = false
         updateUI()
     }
 
@@ -418,7 +422,10 @@ final class ArtworkSelectorController: NSViewController, NSCollectionViewDataSou
     // MARK: - Delegate
 
     private func updateSelection() {
-        addArtworkButton.isEnabled = imageBrowser.selectionIndexes.isEmpty == false
+        if !isApplyingInitialSelection {
+            hasUserChangedSelection = true
+        }
+        addArtworkButton.isEnabled = hasUserChangedSelection && imageBrowser.selectionIndexes.isEmpty == false
         if let artwork = selectedArtworks().first {
             let type = metadata.mediaKind.description
             UserDefaults.standard.set(artwork.source.size.rawValue, forKey: "SBArtworkSelectorDefaultSize|\(type.description)")

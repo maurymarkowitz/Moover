@@ -47,6 +47,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var subtitleDownloadItems = Set<ObjectIdentifier>()
     private var subtitleDownloadTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var subtitleRefreshTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var subtitleLookupPanel: SubtitleLookupPanel?
     private var pendingSubtitleSettings: [ObjectIdentifier: QueueSubtitleSettings] = [:]
     private var lastSubtitleSettings: QueueSubtitleSettings?
     private var lastVideoForceHvc1 = Prefs.forceHvc1
@@ -412,7 +413,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let editorTrack = chapterEditorWindow?.contentViewController?.children.first as? ChapterViewController
             let editorTrackValue = editorTrack?.track
             let currentValues = editorTrackValue?.chapters.map { (Double($0.timestamp), $0.title) } ?? []
-            if !cancelled, let item, let file = item.mp4File, let editorTrackValue {
+            let chaptersChanged = !originalValues.elementsEqual(currentValues, by: { $0.0 == $1.0 && $0.1 == $1.1 })
+            if !cancelled, chaptersChanged, let item, let file = item.mp4File, let editorTrackValue {
                 let existingTracks = file.tracks.compactMap { $0 as? MP42ChapterTrack }
                 file.removeTracks(existingTracks)
                 if !editorTrackValue.chapters.isEmpty { file.addTrack(editorTrackValue) }
@@ -1411,8 +1413,13 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             availablePending: item.availablePendingSubtitles), policy: policy)
         let panel = SubtitleLookupPanel(editor: editor)
         guard let parentWindow = window else { return }
-        panel.beginSheet(for: parentWindow) { [weak self, weak item] response in
-            guard let self, let item else { return }
+        subtitleLookupPanel = panel
+        panel.beginSheet(for: parentWindow) { [weak self, weak item, weak panel] response in
+            guard let self else { return }
+            if self.subtitleLookupPanel === panel {
+                self.subtitleLookupPanel = nil
+            }
+            guard let item else { return }
             self.finishSubtitleLookup(response, for: item, editor: editor, policy: policy, settings: settings)
         }
     }
@@ -3305,7 +3312,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         return
                     }
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
-                    let editingTrack = (track.copy() as? MP42ChapterTrack) ?? track
+                    let editingTrack = MP42ChapterTrack()
+                    editingTrack.name = track.name
+                    editingTrack.language = track.language
+                    editingTrack.isEnabled = track.isEnabled
+                    for chapter in track.chapters {
+                        let copiedChapter = MP42TextSample()
+                        copiedChapter.timestamp = chapter.timestamp
+                        copiedChapter.title = chapter.title
+                        copiedChapter.image = chapter.image
+                        editingTrack.addChapter(copiedChapter)
+                    }
                     let controller = ChapterViewController(track: editingTrack)
                     let itemReference = WeakReference(item)
                     controller.onInsertDefaultChapters = { [weak controller] in
@@ -3316,7 +3333,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             controller.track.addChapter("Chapter \(index + 1)", timestamp: UInt64(timestamp))
                         }
                     }
-                    editorWindow.contentViewController = self.editorContentController(controller, size: NSSize(width: 600, height: 420), cancel: #selector(self.cancelChapterEditor(_:)))
+                    editorWindow.contentViewController = self.editorContentController(
+                        controller,
+                        size: NSSize(width: 600, height: 420),
+                        cancel: #selector(self.cancelChapterEditor(_:)),
+                        configureDoneButton: { [weak controller] button in
+                            controller?.onChapterContentChanged = { [weak button] in button?.isEnabled = true }
+                        }
+                    )
                     editorWindow.setContentSize(NSSize(width: 600, height: 420))
                 }
             } catch {
@@ -3379,7 +3403,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         file.metadata.merge(fetchedMetadata, overwrite: item.metadataPreferencesSnapshot?.overwriteExistingAnnotations ?? MetadataPrefs.overwriteExistingAnnotations)
                     }
                     let metadataController = MovieViewController(mp4: file, metadata: file.metadata.copy() as! MP42Metadata, metadataOnly: true)
-                    editorWindow.contentViewController = self.editorContentController(metadataController, size: NSSize(width: 825, height: 675), cancel: #selector(self.cancelMetadataEditor(_:)))
+                    editorWindow.contentViewController = self.editorContentController(
+                        metadataController,
+                        size: NSSize(width: 825, height: 675),
+                        cancel: #selector(self.cancelMetadataEditor(_:)),
+                        buttonsAtTop: true,
+                        configureDoneButton: { [weak metadataController] button in
+                            button.isEnabled = metadataController?.hasMetadataChanges ?? false
+                            metadataController?.onMetadataChanged = { [weak button] in button?.isEnabled = true }
+                        }
+                    )
                     print("[Moover Metadata Timing] \(item.fileURL.lastPathComponent): editor loaded after \(String(format: "%.2f", Date().timeIntervalSince(editorStart)))s")
                     // Assigning a content view controller sizes the window to the nib's original 769×184 view.
                     editorWindow.setContentSize(NSSize(width: 825, height: 675))
@@ -3402,12 +3435,19 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
     }
 
-    private func editorContentController(_ editor: NSViewController, size: NSSize, cancel: Selector) -> NSViewController {
+    private func editorContentController(
+        _ editor: NSViewController,
+        size: NSSize,
+        cancel: Selector,
+        buttonsAtTop: Bool = false,
+        configureDoneButton: ((NSButton) -> Void)? = nil
+    ) -> NSViewController {
         let container = NSViewController()
         let root = NSView(frame: NSRect(origin: .zero, size: size))
-        let footerHeight: CGFloat = 44
+        let actionRowHeight: CGFloat = 44
         let editorView = editor.view
-        editorView.frame = NSRect(x: 0, y: footerHeight, width: size.width, height: size.height - footerHeight)
+        let editorY = buttonsAtTop ? 0 : actionRowHeight
+        editorView.frame = NSRect(x: 0, y: editorY, width: size.width, height: size.height - actionRowHeight)
         editorView.autoresizingMask = [.width, .height]
         root.addSubview(editorView)
         container.addChild(editor)
@@ -3419,17 +3459,21 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         root.addSubview(cancelButton)
 
         let doneButton = NSButton(title: "Done", target: self, action: #selector(finishActiveEditor(_:)))
+        doneButton.isEnabled = false
         doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(doneButton)
+        let buttonRowAnchor = buttonsAtTop ? root.topAnchor : root.bottomAnchor
+        let buttonRowOffset: CGFloat = buttonsAtTop ? -22 : 22
         NSLayoutConstraint.activate([
-            cancelButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            cancelButton.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
             doneButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            doneButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
-            doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76)
+            doneButton.centerYAnchor.constraint(equalTo: buttonRowAnchor, constant: buttonRowOffset),
+            doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76),
+            cancelButton.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -8),
+            cancelButton.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor)
         ])
+        configureDoneButton?(doneButton)
         container.view = root
         return container
     }
@@ -3448,9 +3492,11 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if let sheet = chapterEditorWindow, let parent = sheet.sheetParent {
             _ = sheet.makeFirstResponder(nil)
             parent.endSheet(sheet)
+            sheet.close()
         } else if let sheet = metadataEditorWindow, let parent = sheet.sheetParent {
             _ = sheet.makeFirstResponder(nil)
             parent.endSheet(sheet)
+            sheet.close()
         }
     }
 
@@ -3514,6 +3560,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     @objc private func closeActiveSheet(_ sender: Any?) {
         guard let sheet = window?.attachedSheet, let parent = window else { return }
         parent.endSheet(sheet)
+        sheet.close()
     }
 
     func didAddArtworks(metadata: MetadataResult) {
@@ -3548,16 +3595,15 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
     private func closeArtworkSearchSheet() {
         guard let sheet = artworkSearchSheet else { return }
-        if let window, sheet.sheetParent === window {
-            window.endSheet(sheet)
-        } else {
-            sheet.close()
-        }
         let item = artworkSearchItem
         let originalStatus = artworkSearchOriginalStatus
         artworkSearchSheet = nil
         artworkSearchItem = nil
         artworkSearchOriginalStatus = nil
+        if let window, sheet.sheetParent === window {
+            window.endSheet(sheet)
+        }
+        sheet.close()
         if let item, let originalStatus { item.status = originalStatus }
         let row = item.map { queue.index(of: $0) } ?? -1
         if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }

@@ -32,6 +32,12 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private var file: MP42File?
     private let metadataOnly: Bool
     private(set) var hasMetadataChanges = false
+    var onMetadataChanged: (() -> Void)?
+
+    private func markMetadataChanged() {
+        hasMetadataChanges = true
+        onMetadataChanged?()
+    }
 
     var canApplyBackgroundMetadata: Bool {
         !hasMetadataChanges && !((view.window?.firstResponder as? NSTextView)?.isFieldEditor ?? false)
@@ -232,7 +238,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     private func add(metadataItems items: [MP42MetadataItem]) {
         guard !items.isEmpty else { return }
-        hasMetadataChanges = true
+        markMetadataChanged()
         for item in items {
             metadata.addItem(item)
             rowHeights[item.identifier] = nil
@@ -243,7 +249,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
     private func remove(metadataItems items: [MP42MetadataItem]) {
         guard !items.isEmpty else { return }
-        hasMetadataChanges = true
+        markMetadataChanged()
         for item in items {
             metadata.removeItem(item)
         }
@@ -265,7 +271,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
             return
         }
 
-        hasMetadataChanges = true
+        markMetadataChanged()
         metadata.removeItem(item)
         metadata.addItem(newItem)
 
@@ -343,7 +349,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
                 else { items[index] = MP42FreeformItem(namespace: item.namespaceName, name: item.name, values: values) }
             }
             metadata.freeformItems = items
-            hasMetadataChanges = true
+            markMetadataChanged()
         }
         let items = selected.compactMap { tags.indices.contains($0) ? tags[$0] : nil }
         remove(metadataItems: items)
@@ -355,7 +361,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
     private func addCustomField(name: String, namespace: String, value: String, appendValue: Bool = false) {
         do {
             try FreeformMetadataRow.addText(name: name, namespace: namespace, value: value, appendValue: appendValue, to: metadata)
-            hasMetadataChanges = true
+            markMetadataChanged()
             updateMetadataArray()
             metadataTableView.reloadData()
             if let index = customRows.firstIndex(where: { $0.item.name == name && $0.item.namespaceName == namespace }) {
@@ -420,7 +426,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
             for field in FreeformMetadataRow.fields where metadata.freeformItems(forNamespace: "com.moover", name: field.name).isEmpty {
                 metadata.setFreeformString("", name: field.name)
             }
-            hasMetadataChanges = true
+            markMetadataChanged()
         case 1:
             identifiers = Set(movieSet)
             let mediaKind = MP42MetadataItem(identifier: MP42MetadataKeyMediaKind, value: 9 as NSCopying & NSObjectProtocol, dataType: .integer, extendedLanguageTag: nil)
@@ -503,7 +509,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
         QueueClearExistingMetadataAction.clear(metadata)
         undo?.setActionName(NSLocalizedString("Clear Metadata and Artwork", comment: "Undo action"))
         undo?.endUndoGrouping()
-        hasMetadataChanges = true
+        markMetadataChanged()
         reloadData()
     }
 
@@ -513,7 +519,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
 
         view.window?.makeFirstResponder(metadataTableView)
         preset.apply(to: metadata)
-        hasMetadataChanges = true
+        markMetadataChanged()
         reloadData()
     }
 
@@ -769,7 +775,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
             let custom = customRows[row - tags.count]
             guard custom.isEditable, sender.stringValue != custom.value?.stringValue else { return }
             custom.replaceText(sender.stringValue, in: metadata)
-            hasMetadataChanges = true
+            markMetadataChanged()
             updateMetadataArray()
             metadataTableView.reloadData()
             return
@@ -939,7 +945,7 @@ class MovieViewController: PropertyView, NSTableViewDataSource, ExpandedTableVie
             metadata.freeformItems = metadata.freeformItems.filter { existing in
                 !incoming.contains { $0.namespaceName == existing.namespaceName && $0.name == existing.name }
             } + incoming
-            hasMetadataChanges = true
+            markMetadataChanged()
             updateMetadataArray()
             metadataTableView.reloadData()
             updateUI()
