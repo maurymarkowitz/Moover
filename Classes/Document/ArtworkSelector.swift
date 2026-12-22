@@ -100,6 +100,11 @@ private class ArtworkImageObject : Equatable {
 
 protocol ArtworkSelectorControllerDelegate: AnyObject {
     func didAddArtworks(metadata: MetadataResult)
+    func didCancelArtworkSelection()
+}
+
+extension ArtworkSelectorControllerDelegate {
+    func didCancelArtworkSelection() {}
 }
 
 class ArtworkCollectionView : NSCollectionView {
@@ -380,6 +385,10 @@ final class ArtworkSelectorController: NSViewController, NSCollectionViewDataSou
 
     @IBAction func addNoArtwork(_ sender: Any) {
         delegate?.didAddArtworks(metadata: metadata)
+    }
+
+    @IBAction func cancelArtworkSelection(_ sender: Any) {
+        delegate?.didCancelArtworkSelection()
     }
 
     // MARK: - Data source

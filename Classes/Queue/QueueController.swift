@@ -66,6 +66,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
     private var chapterEditorItem: QueueItem?
     private var chapterEditorOriginalStatus: QueueItem.Status?
     private var chapterEditorOriginalValues: [(Double, String)] = []
+    private var chapterEditorCancelled = false
+    private var metadataEditorCancelled = false
+
 
     private lazy var docImg: NSImage = {
         // Load a generic movie icon to display in the table view
@@ -405,18 +408,28 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let item = chapterEditorItem
             let originalStatus = chapterEditorOriginalStatus
             let originalValues = chapterEditorOriginalValues
-            let currentValues = (chapterEditorWindow?.contentViewController as? ChapterViewController)?.track.chapters.map {
-                (Double($0.timestamp), $0.title)
-            } ?? []
+            let cancelled = chapterEditorCancelled
+            let editorTrack = chapterEditorWindow?.contentViewController?.children.first as? ChapterViewController
+            let editorTrackValue = editorTrack?.track
+            let currentValues = editorTrackValue?.chapters.map { (Double($0.timestamp), $0.title) } ?? []
+            if !cancelled, let item, let file = item.mp4File, let editorTrackValue {
+                let existingTracks = file.tracks.compactMap { $0 as? MP42ChapterTrack }
+                file.removeTracks(existingTracks)
+                if !editorTrackValue.chapters.isEmpty { file.addTrack(editorTrackValue) }
+                item.chapterNameQuality = ChapterNameQuality.classify(chapters: editorTrackValue.chapters.map {
+                    (title: $0.title, timestamp: $0.timestamp)
+                })
+            }
             chapterEditorWindow = nil
             chapterEditorItem = nil
             chapterEditorOriginalStatus = nil
             chapterEditorOriginalValues = []
+            chapterEditorCancelled = false
 
             DispatchQueue.main.async { [weak self, weak item] in
                 guard let self, let item else { return }
                 if let originalStatus { item.status = originalStatus }
-                if !originalValues.elementsEqual(currentValues, by: { $0.0 == $1.0 && $0.1 == $1.1 }) {
+                if !cancelled && !originalValues.elementsEqual(currentValues, by: { $0.0 == $1.0 && $0.1 == $1.1 }) {
                     item.markChaptersAsManuallyEdited()
                 }
                 let row = self.queue.index(of: item)
@@ -428,10 +441,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         guard closedWindow === metadataEditorWindow else { return }
         let item = metadataEditorItem
         let originalStatus = metadataEditorOriginalStatus
-        let metadataWasChanged = (metadataEditorWindow?.contentViewController as? MovieViewController)?.hasMetadataChanges ?? false
+        let cancelled = metadataEditorCancelled
+        let metadataController = metadataEditorWindow?.contentViewController?.children.first as? MovieViewController
+        let metadataWasChanged = !cancelled && (metadataController?.hasMetadataChanges ?? false)
+        if !cancelled, let item, let editedMetadata = metadataController?.metadata, let file = item.mp4File {
+            Self.replaceMetadata(file.metadata, with: editedMetadata)
+        }
         metadataEditorWindow = nil
         metadataEditorItem = nil
         metadataEditorOriginalStatus = nil
+        metadataEditorCancelled = false
 
         DispatchQueue.main.async { [weak self, weak item] in
             guard let self, let item else { return }
@@ -3179,6 +3198,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let originalStatus = item.status
         chapterEditorOriginalStatus = originalStatus
+        chapterEditorCancelled = false
         chapterEditorItem = item
         item.status = .editing
         let row = queue.index(of: item)
@@ -3213,21 +3233,9 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         return
                     }
                     self.chapterEditorOriginalValues = track.chapters.map { (Double($0.timestamp), $0.title) }
-                    let controller = ChapterViewController(track: track)
-                    let queueControllerReference = WeakReference(self)
+                    let editingTrack = (track.copy() as? MP42ChapterTrack) ?? track
+                    let controller = ChapterViewController(track: editingTrack)
                     let itemReference = WeakReference(item)
-                    let controllerReference = WeakReference(controller)
-                    controller.onChapterContentChanged = {
-                        guard let self = queueControllerReference.value,
-                              let item = itemReference.value,
-                              let controller = controllerReference.value else { return }
-                        item.attachChapterTrackIfNeeded(controller.track)
-                        item.chapterNameQuality = ChapterNameQuality.classify(chapters: controller.track.chapters.map {
-                            (title: $0.title, timestamp: $0.timestamp)
-                        })
-                        let row = self.queue.index(of: item)
-                        if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
-                    }
                     controller.onInsertDefaultChapters = { [weak controller] in
                         guard let controller, let item = itemReference.value, let file = item.mp4File else { return }
                         let interval = UserDefaults.standard.integer(forKey: "SBQueueDefaultChapterInterval") * 60 * 1000
@@ -3236,7 +3244,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             controller.track.addChapter("Chapter \(index + 1)", timestamp: UInt64(timestamp))
                         }
                     }
-                    editorWindow.contentViewController = controller
+                    editorWindow.contentViewController = self.editorContentController(controller, size: NSSize(width: 600, height: 420), cancel: #selector(self.cancelChapterEditor(_:)))
                     editorWindow.setContentSize(NSSize(width: 600, height: 420))
                 }
             } catch {
@@ -3267,6 +3275,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
         let originalStatus = item.status
         metadataEditorOriginalStatus = originalStatus
+        metadataEditorCancelled = false
         metadataEditorItem = item
         item.status = .editing
         let row = queue.index(of: item)
@@ -3297,8 +3306,8 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     if let fetchedMetadata = item.takeFetchedMetadataForEditor() {
                         file.metadata.merge(fetchedMetadata, overwrite: item.metadataPreferencesSnapshot?.overwriteExistingAnnotations ?? MetadataPrefs.overwriteExistingAnnotations)
                     }
-                    let metadataController = MovieViewController(mp4: file, metadata: file.metadata, metadataOnly: true)
-                    editorWindow.contentViewController = metadataController
+                    let metadataController = MovieViewController(mp4: file, metadata: file.metadata.copy() as! MP42Metadata, metadataOnly: true)
+                    editorWindow.contentViewController = self.editorContentController(metadataController, size: NSSize(width: 825, height: 675), cancel: #selector(self.cancelMetadataEditor(_:)))
                     print("[Moover Metadata Timing] \(item.fileURL.lastPathComponent): editor loaded after \(String(format: "%.2f", Date().timeIntervalSince(editorStart)))s")
                     // Assigning a content view controller sizes the window to the nib's original 769×184 view.
                     editorWindow.setContentSize(NSSize(width: 825, height: 675))
@@ -3319,6 +3328,68 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                 }
             }
         }
+    }
+
+    private func editorContentController(_ editor: NSViewController, size: NSSize, cancel: Selector) -> NSViewController {
+        let container = NSViewController()
+        let root = NSView(frame: NSRect(origin: .zero, size: size))
+        let footerHeight: CGFloat = 44
+        let editorView = editor.view
+        editorView.frame = NSRect(x: 0, y: footerHeight, width: size.width, height: size.height - footerHeight)
+        editorView.autoresizingMask = [.width, .height]
+        root.addSubview(editorView)
+        container.addChild(editor)
+
+        let cancelButton = NSButton(title: "Cancel", target: self, action: cancel)
+        cancelButton.bezelStyle = .rounded
+        cancelButton.keyEquivalent = "\u{1b}"
+        cancelButton.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(cancelButton)
+
+        let doneButton = NSButton(title: "Done", target: self, action: #selector(finishActiveEditor(_:)))
+        doneButton.bezelStyle = .rounded
+        doneButton.keyEquivalent = "\r"
+        doneButton.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(doneButton)
+        NSLayoutConstraint.activate([
+            cancelButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            cancelButton.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
+            doneButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            doneButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
+            doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76)
+        ])
+        container.view = root
+        return container
+    }
+
+    @objc private func cancelChapterEditor(_ sender: Any?) {
+        chapterEditorCancelled = true
+        finishActiveEditor(sender)
+    }
+
+    @objc private func cancelMetadataEditor(_ sender: Any?) {
+        metadataEditorCancelled = true
+        finishActiveEditor(sender)
+    }
+
+    @objc private func finishActiveEditor(_ sender: Any?) {
+        if let sheet = chapterEditorWindow, let parent = sheet.sheetParent {
+            _ = sheet.makeFirstResponder(nil)
+            parent.endSheet(sheet)
+        } else if let sheet = metadataEditorWindow, let parent = sheet.sheetParent {
+            _ = sheet.makeFirstResponder(nil)
+            parent.endSheet(sheet)
+        }
+    }
+
+    private static func replaceMetadata(_ target: MP42Metadata, with source: MP42Metadata) {
+        target.removeItems(target.items)
+        target.removeAllQuickTimeSourceMetadata()
+        target.removeAllFreeformMetadata()
+        for item in source.items {
+            target.addItem(item.copy() as! MP42MetadataItem)
+        }
+        target.freeformItems = source.freeformItems
     }
 
     private func metadataLoadingController(
@@ -3396,6 +3467,10 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
             let row = queue.index(of: item)
             if row >= 0 { updateUI(indexes: IndexSet(integer: row)) }
         }
+        closeArtworkSearchSheet()
+    }
+
+    func didCancelArtworkSelection() {
         closeArtworkSearchSheet()
     }
 
