@@ -779,6 +779,7 @@ enum ChapterLookupOutcome: String {
     var embeddedSubtitleQuery: SubtitleLookupQuery?
     private var parsedMetadataResults: [ParsedMediaMetadata] = []
     private var fetchedEpisodeTitles: [Int: String] = [:]
+    private var embeddedEpisodeTitle: String?
     private weak var releaseMetadataFile: MP42File?
 
     private(set) var selectedMetadataResultIndex: Int?
@@ -1029,9 +1030,19 @@ enum ChapterLookupOutcome: String {
     func metadataCandidateDisplayTitle(at index: Int) -> String {
         guard let candidate = parsedMetadataResult(at: index) else { return "" }
         let series = candidate.title ?? ""
-        guard candidate.mediaType == .tv, let episode = fetchedEpisodeTitles[index],
+        let episodeTitle = candidate.collector == .embeddedFile ? embeddedEpisodeTitle : fetchedEpisodeTitles[index]
+        guard candidate.mediaType == .tv, let episode = episodeTitle,
               episode.localizedCaseInsensitiveCompare(series) != .orderedSame else { return series }
         return series + " — " + episode
+    }
+
+    func setEmbeddedEpisodeTitle(_ title: String?) {
+        let cleanedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        queue.sync { embeddedEpisodeTitle = cleanedTitle?.isEmpty == false ? cleanedTitle : nil }
+    }
+
+    var embeddedEpisodeTitleForComparison: String? {
+        queue.sync { embeddedEpisodeTitle }
     }
 
     func setFetchedEpisodeTitle(_ title: String?, for candidate: ParsedMediaMetadata) {
@@ -1062,7 +1073,8 @@ enum ChapterLookupOutcome: String {
         parsedMetadataResults = results
 
         guard !metadataWasManuallyEdited else { return false }
-        if let preferredIndex = results.firstIndex(where: {
+        let completeEmbeddedIndex = results.firstIndex(where: \.isCompleteEmbeddedMediaMetadata)
+        if let preferredIndex = completeEmbeddedIndex ?? results.firstIndex(where: {
             $0.isSelectableCandidate && $0.confidence == .high
         }) {
             applyParsedMetadata(results[preferredIndex], manuallySelected: false)

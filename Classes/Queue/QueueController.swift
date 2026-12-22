@@ -866,7 +866,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         filenameIdentificationTasks[identity]?.cancel()
         let identificationTask = Task { [weak self] in
             guard let self else { return }
-            await withTaskGroup(of: (Int, ParsedMediaCollection).self) { group in
+            await withTaskGroup(of: (Int, ParsedMediaCollection, String?).self) { group in
                 for (index, item) in itemsToIdentify.enumerated() {
                     let url = item.fileURL
                     let cancellation = item.subtitleLookup.cancellation
@@ -914,11 +914,14 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                             if Task.isCancelled { break }
                             try? await Task.sleep(for: .milliseconds(100))
                         }
-                        return (index, results)
+                        let embeddedEpisodeTitle = mediaRead.metadata?.metadataItemsFiltered(byIdentifier: MP42MetadataKeyTVShow).first?.stringValue == nil
+                            ? nil
+                            : mediaRead.metadata?.metadataItemsFiltered(byIdentifier: MP42MetadataKeyName).first?.stringValue
+                        return (index, results, embeddedEpisodeTitle)
                     }
                 }
 
-                for await (index, results) in group {
+                for await (index, results, embeddedEpisodeTitle) in group {
                     let item = itemsToIdentify[index]
                     guard self.queue.index(of: item) >= 0,
                           self.filenameIdentificationGenerations[ObjectIdentifier(item)] == generations[index] else { continue }
@@ -935,6 +938,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         if row >= 0 { self.updateUI(indexes: IndexSet(integer: row)) }
                         continue
                     }
+                    item.setEmbeddedEpisodeTitle(embeddedEpisodeTitle)
                     if !restoredIdentity { item.setParsedMetadataResults(results.candidates) }
                     let discoveredLocalSubtitles = await Task.detached(priority: .utility) {
                         QueueSubtitlesAction.discoverSidecars(for: item)
@@ -1124,7 +1128,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                     fetchedEpisodeTitles.append((candidate, loadedResult[.name] as? String))
                 }
 
-                let issues = self.metadataMismatches(for: loadedResult, candidate: candidate, source: source)
+                let embeddedEpisodeTitle = candidate.collector == .embeddedFile
+                    ? item.embeddedEpisodeTitleForComparison : nil
+                let issues = self.metadataMismatches(
+                    for: loadedResult, candidate: candidate, source: source,
+                    embeddedEpisodeTitle: embeddedEpisodeTitle
+                )
                 if candidate == item.selectedParsedMetadataResult {
                     if let action = item.actions.first(where: { $0 is QueueMetadataAction }) as? QueueMetadataAction {
                         action.addPreferredArtwork(to: loadedResult, isMovie: loadedResult.mediaKind == .movie)
@@ -1146,9 +1155,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
 
                 let isOnlyMovieYearMismatch = issues.count == 1
                     && isMovieTitleMatchWithYearMismatch(loadedResult, candidate: candidate)
+                let isOnlyEmbeddedEpisodeTitleMismatch = issues.count == 1
+                    && candidate.mediaType == .tv
+                    && embeddedEpisodeTitleMismatch(in: loadedResult, expected: embeddedEpisodeTitle) != nil
                 if issues.isEmpty {
                     detailLines.append("\(source) found data for this file.")
-                } else if isOnlyMovieYearMismatch {
+                } else if isOnlyMovieYearMismatch || isOnlyEmbeddedEpisodeTitleMismatch {
                     detailLines.append(contentsOf: issues)
                     detailsStatusSymbol = "questionmark.circle.fill"
                 } else {
@@ -1686,7 +1698,12 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         return expectedYear != sourceYear
     }
 
-    private func metadataMismatches(for result: MetadataResult, candidate: ParsedMediaMetadata, source: String) -> [String] {
+    private func metadataMismatches(
+        for result: MetadataResult,
+        candidate: ParsedMediaMetadata,
+        source: String,
+        embeddedEpisodeTitle: String? = nil
+    ) -> [String] {
         var issues: [String] = []
         let expectedTitle = candidate.title ?? "unknown title"
         let sourceTitle = candidate.mediaType == .tv
@@ -1716,7 +1733,17 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if let expectedEpisode = candidate.episode, let sourceEpisode = result[.episodeNumber] as? Int, expectedEpisode != sourceEpisode {
             issues.append("Episode is different on \(source): \(candidateSource) says \(expectedEpisode); source says \(sourceEpisode). Is this correct?")
         }
+        if let episodeNameMismatch = embeddedEpisodeTitleMismatch(in: result, expected: embeddedEpisodeTitle, source: source) {
+            issues.append(episodeNameMismatch)
+        }
         return issues
+    }
+
+    private func embeddedEpisodeTitleMismatch(in result: MetadataResult, expected: String?, source: String = "online source") -> String? {
+        guard let expected = expected?.trimmingCharacters(in: .whitespacesAndNewlines), !expected.isEmpty,
+              let sourceTitle = result[.name] as? String,
+              normalizedMetadataTitle(sourceTitle) != normalizedMetadataTitle(expected) else { return nil }
+        return "Episode name differs on \(source): embedded file metadata says “\(expected)”; source says “\(sourceTitle)”. Is this correct?"
     }
 
     private func normalizedMetadataTitle(_ title: String) -> String {
@@ -2737,7 +2764,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         if tableColumn?.identifier == mediaNameColumn {
             let item = queue.item(at: row)
             guard let cell = tableView.makeView(withIdentifier: mediaNameColumn, owner: self) as? NSTableCellView else { return nil }
-            cell.toolTip = "Choose a title from the identification results or select Edit to enter one."
+            if item.selectedParsedMetadataResult?.collector == .embeddedFile,
+               item.selectedParsedMetadataResult?.mediaType == .tv,
+               let episodeTitle = item.embeddedEpisodeTitleForComparison {
+                let comparison = item.detailsReadinessTooltip.contains("Episode name differs")
+                    ? "Online information differs from the episode name in the file. See the ? status for details."
+                    : (item.metadataLookupFinished ? "Online information has been checked against this value." : "Online information is still being checked against this value.")
+                cell.toolTip = "Episode name “\(episodeTitle)” came from embedded file metadata. \(comparison) Choose another identification or select Edit to enter a title."
+            } else {
+                cell.toolTip = "Choose a title from the identification results or select Edit to enter one."
+            }
             if item.isEditingMediaName {
                 cell.subviews.compactMap { $0 as? NSPopUpButton }.forEach { $0.removeFromSuperview() }
                 configureTextEditor(in: cell, identifier: mediaNameEditorIdentifier, row: row, value: item.mediaName, isEditable: true)

@@ -741,7 +741,7 @@ enum MetadataParser {
         onAppleIntelligenceStart: (@MainActor @Sendable () -> Bool)? = nil
     ) async -> ParsedMediaCollection {
         let embeddedCollection = EmbeddedFileMetadataParser.collect(from: url, mediaRead: mediaRead)
-        if embeddedCollection.candidates.contains(where: \.isConfidentIdentification) {
+        if embeddedCollection.candidates.contains(where: \.isCompleteEmbeddedMediaMetadata) {
             return ParsedMediaCollection(
                 candidates: embeddedCollection.candidates,
                 technicalProperties: embeddedCollection.technicalProperties
@@ -870,7 +870,8 @@ private enum EmbeddedFileMetadataParser {
                 year: year,
                 season: season,
                 episode: episode,
-                confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow) ? .low : .high,
+                confidence: title == nil || (mediaKind != .movie && mediaKind != .tvShow)
+                    || (mediaType == .tv && fileTitle?.isEmpty != false) ? .low : .high,
                 collector: .embeddedFile,
                 imdbID: imdbID,
                 tmdbID: tmdbID,
