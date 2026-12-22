@@ -1338,12 +1338,12 @@ enum ChapterLookupOutcome: String {
             return "The \(input) container is ready; no change is needed."
         case .ready:
             if usesAVFoundationFallback {
-                return "The \(input) file will be rewritten with AVFoundation as \(output)."
+                return "MP42Foundation could not open this \(input) file directly. AVFoundation can read it, so Moover will rebuild it as \(output). The specific MP42Foundation error is unavailable."
             }
             return "The \(input) file will be converted to \(output)."
         case .minorIssues:
             if usesAVFoundationFallback {
-                return "The \(input) file needs a full rewrite with AVFoundation as \(output)."
+                return "MP42Foundation could not open this \(input) file directly. AVFoundation can read it, so Moover must rebuild it as \(output). The specific MP42Foundation error is unavailable."
             }
             return "The \(input) file will be converted to \(output)."
         case .blocked:

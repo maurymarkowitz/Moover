@@ -3407,7 +3407,7 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
                         metadataController,
                         size: NSSize(width: 825, height: 675),
                         cancel: #selector(self.cancelMetadataEditor(_:)),
-                        buttonsAtTop: true,
+                        buttonsAtTop: false,
                         configureDoneButton: { [weak metadataController] button in
                             button.isEnabled = metadataController?.hasMetadataChanges ?? false
                             metadataController?.onMetadataChanged = { [weak button] in button?.isEnabled = true }
@@ -3455,24 +3455,18 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         let cancelButton = NSButton(title: "Cancel", target: self, action: cancel)
         cancelButton.bezelStyle = .rounded
         cancelButton.keyEquivalent = "\u{1b}"
-        cancelButton.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(cancelButton)
 
         let doneButton = NSButton(title: "Done", target: self, action: #selector(finishActiveEditor(_:)))
         doneButton.isEnabled = false
         doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
-        doneButton.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(doneButton)
-        let buttonRowAnchor = buttonsAtTop ? root.topAnchor : root.bottomAnchor
-        let buttonRowOffset: CGFloat = buttonsAtTop ? -22 : 22
-        NSLayoutConstraint.activate([
-            doneButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            doneButton.centerYAnchor.constraint(equalTo: buttonRowAnchor, constant: buttonRowOffset),
-            doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76),
-            cancelButton.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -8),
-            cancelButton.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor)
-        ])
+        let buttonY = buttonsAtTop ? size.height - 36 : 8
+        cancelButton.frame = NSRect(x: size.width - 184, y: buttonY, width: 80, height: 28)
+        cancelButton.autoresizingMask = buttonsAtTop ? [.minXMargin, .minYMargin] : [.minXMargin, .maxYMargin]
+        doneButton.frame = NSRect(x: size.width - 96, y: buttonY, width: 76, height: 28)
+        doneButton.autoresizingMask = buttonsAtTop ? [.minXMargin, .minYMargin] : [.minXMargin, .maxYMargin]
         configureDoneButton?(doneButton)
         container.view = root
         return container
