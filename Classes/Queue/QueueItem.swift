@@ -1921,19 +1921,31 @@ enum ChapterLookupOutcome: String {
             return validation.detailsTooltip
         }
         let criticalState = criticalMetadataState(for: metadataMediaType)
+        let hasOnlineDataToMerge = validation?.detailsReadiness == .ready && criticalState.hasAny
+        let metadataProvider: String
+        switch metadataMediaType {
+        case .tv: metadataProvider = "TheTVDB"
+        case .movie: metadataProvider = "TMDB"
+        case .unknown: metadataProvider = "online"
+        }
         let presence: String
-        if validation?.detailsReadiness == .unchanged || (validation == nil && criticalState.isComplete) {
+        if hasOnlineDataToMerge {
+            presence = "Some show information was found inside the file, but additional data was found on \(metadataProvider) and will be merged."
+        } else if validation?.detailsReadiness == .unchanged || (validation == nil && criticalState.isComplete) {
             presence = hasPendingClearMetadataAction
-                ? "Metadata is in the file, but will be erased."
-                : "Metadata is already present in the file."
+                ? "Show information is in the file, but will be erased."
+                : "Show information is already present in the file."
         } else if criticalState.isComplete {
-            presence = "Critical metadata is present in the file."
+            presence = "Show information was found inside the file."
         } else if criticalState.hasAny {
-            presence = "Some critical metadata is present in the file."
+            presence = "Some show information was found inside the file."
         } else {
             presence = ""
         }
-        return [presence, validation?.detailsTooltip ?? "Double click to edit."]
+        let detailDescription = hasOnlineDataToMerge
+            ? "Double click to edit."
+            : (validation?.detailsTooltip ?? "Double click to edit.")
+        return [presence, detailDescription]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
