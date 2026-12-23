@@ -8,6 +8,7 @@
 import Cocoa
 
 extension NSToolbarItem.Identifier {
+    static let queueSettings: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueSettings")
     static let queueAdd: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueAdd")
     static let queueRemove: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueRemove")
     static let queueItemSettings: NSToolbarItem.Identifier = NSToolbarItem.Identifier(rawValue: "QueueItemSettings")
@@ -20,7 +21,15 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
 
     @MainActor func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
 
-        if itemIdentifier == .queueAdd {
+        if itemIdentifier == .queueSettings {
+            return ButtonToolbarItem(itemIdentifier: itemIdentifier,
+                                     label: NSLocalizedString("Settings", comment: "Toolbar"),
+                                     toolTip: NSLocalizedString("Open Moover settings.", comment: "Toolbar"),
+                                     image: "NSPreferencesGeneral",
+                                     symbolName: "gearshape",
+                                     target: NSApp.delegate,
+                                     action: #selector(AppDelegate.showPrefsWindow(_:)))
+        } else if itemIdentifier == .queueAdd {
             let item = ButtonToolbarItem(itemIdentifier: itemIdentifier,
                                      label: NSLocalizedString("Add Item", comment: "Toolbar"),
                                      toolTip: NSLocalizedString("Add files or folders to the queue.", comment: "Toolbar"),
@@ -74,11 +83,11 @@ class QueueToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     @MainActor func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        return [.flexibleSpace, .queueAdd, .queueRemove, .space, .queueStartStop]
+        return [.flexibleSpace, .queueSettings, .space, .queueAdd, .queueRemove, .space, .queueStartStop]
     }
 
     @MainActor func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        return [.queueStartStop, .queueAdd, .queueRemove, .flexibleSpace, .space]
+        return [.queueStartStop, .queueSettings, .queueAdd, .queueRemove, .flexibleSpace, .space]
     }
 
     func setState(working: Bool, toolbar: NSToolbar) {

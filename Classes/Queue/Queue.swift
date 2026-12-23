@@ -406,7 +406,16 @@ final class Queue {
     /// sends SBQueueWorkingNotification.
     private func handleSBStatusWorking(progress: Double, index: Int) {
         let itemDescription = currentItem?.localizedWorkingDescription ?? NSLocalizedString("Working", comment: "Queue Working.")
-        let info = String.localizedStringWithFormat(NSLocalizedString("%@.", comment: ""), itemDescription)
+        let info: String
+        if let filename = currentItem?.fileURL.lastPathComponent {
+            info = String.localizedStringWithFormat(
+                NSLocalizedString("%@ — %@.", comment: "Queue working status with current filename."),
+                itemDescription,
+                filename
+            )
+        } else {
+            info = String.localizedStringWithFormat(NSLocalizedString("%@.", comment: ""), itemDescription)
+        }
 
         NotificationCenter.default.post(name: Queue.Working, object: self, userInfo: ["ProgressString": info, "Progress": progress, "ItemIndex": index])
     }

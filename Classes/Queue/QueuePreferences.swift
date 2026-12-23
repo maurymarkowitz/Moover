@@ -92,14 +92,26 @@ final class QueuePreferences: NSObject {
         get { UserDefaults.standard.bool(forKey: Self.SBQueueClearTrackName) }
         set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueClearTrackName) }
     }
-    @objc dynamic var prettifyAudioTrackName: Bool
-    @objc dynamic var renameChapters: Bool
-    @objc dynamic var addDefaultChapters: Bool
+    @objc dynamic var prettifyAudioTrackName: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueuePrettifyAudioTrackName) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueuePrettifyAudioTrackName) }
+    }
+    @objc dynamic var renameChapters: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueRenameChapters) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueRenameChapters) }
+    }
+    @objc dynamic var addDefaultChapters: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueAddDefaultChapters) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueAddDefaultChapters) }
+    }
     @objc dynamic var defaultChapterInterval: Int {
         get { UserDefaults.standard.integer(forKey: Self.SBQueueDefaultChapterInterval) }
         set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueDefaultChapterInterval) }
     }
-    @objc dynamic var chapterDatabase: String
+    @objc dynamic var chapterDatabase: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueChapterDatabase) ?? ChapterDatabase.chaptersDBCom.rawValue }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueChapterDatabase) }
+    }
     @objc dynamic var chapterDatabaseIndex: Int {
         get {
             ChapterDatabase.availableCases.firstIndex(where: { $0.rawValue == chapterDatabase }) ?? 0
@@ -109,9 +121,18 @@ final class QueuePreferences: NSObject {
             chapterDatabase = ChapterDatabase.availableCases[newValue].rawValue
         }
     }
-    @objc dynamic var lookupChaptersOnline: Bool
-    @objc dynamic var overrideChapterNames: Bool
-    @objc dynamic var chapterNamesOnlyIfMatch: Bool
+    @objc dynamic var lookupChaptersOnline: Bool {
+        get { UserDefaults.standard.bool(forKey: "SBQueueLookupChaptersOnline") }
+        set { UserDefaults.standard.set(newValue, forKey: "SBQueueLookupChaptersOnline") }
+    }
+    @objc dynamic var overrideChapterNames: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueOverrideChapterNames) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueOverrideChapterNames) }
+    }
+    @objc dynamic var chapterNamesOnlyIfMatch: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueChapterNamesOnlyIfMatch) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueChapterNamesOnlyIfMatch) }
+    }
     /// Compatibility for the queue pop-up; both controls share the global local-file preference.
     @objc dynamic var subtitles: Bool {
         get { Prefs.subtitleSearchLocalFiles }
@@ -134,8 +155,14 @@ final class QueuePreferences: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueFixTrackLanguageValue) }
     }
 
-    @objc dynamic var applyColorSpace: Bool
-    @objc dynamic var applyColorSpaceValue: Int
+    @objc dynamic var applyColorSpace: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueApplyColorSpace) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueApplyColorSpace) }
+    }
+    @objc dynamic var applyColorSpaceValue: Int {
+        get { UserDefaults.standard.integer(forKey: Self.SBQueueApplyColorSpaceValue) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueApplyColorSpaceValue) }
+    }
 
     @objc dynamic var setOutputFilename: Bool {
         get { UserDefaults.standard.bool(forKey: Self.SBQueueSetOutputFilename) }
@@ -168,8 +195,14 @@ final class QueuePreferences: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueShowDoneNotification) }
     }
 
-    @objc dynamic var changeAudioLanguage: Bool
-    @objc dynamic var changeAudioLanguageValue: String
+    @objc dynamic var changeAudioLanguage: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.SBQueueChangeAudioLanguage) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueChangeAudioLanguage) }
+    }
+    @objc dynamic var changeAudioLanguageValue: String {
+        get { UserDefaults.standard.string(forKey: Self.SBQueueChangeAudioLanguageValue) ?? "en" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueChangeAudioLanguageValue) }
+    }
     @objc dynamic var changeSubtitleLanguage: Bool {
         get { UserDefaults.standard.bool(forKey: Self.SBQueueChangeSubtitleLanguage) }
         set { UserDefaults.standard.set(newValue, forKey: Self.SBQueueChangeSubtitleLanguage) }
@@ -181,29 +214,7 @@ final class QueuePreferences: NSObject {
 
     override init() {
         QueuePreferences.registerUserDefaults()
-
-        let ud = UserDefaults.standard
-
-
-
-        self.prettifyAudioTrackName = ud.bool(forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
-        self.renameChapters = ud.bool(forKey: QueuePreferences.SBQueueRenameChapters)
-        self.addDefaultChapters = ud.bool(forKey: QueuePreferences.SBQueueAddDefaultChapters)
-        self.chapterDatabase = ChapterDatabase.availableCase(
-            for: ud.string(forKey: QueuePreferences.SBQueueChapterDatabase) ?? ChapterDatabase.chaptersDBCom.rawValue
-        ).rawValue
-        ud.set(self.chapterDatabase, forKey: QueuePreferences.SBQueueChapterDatabase)
-        self.lookupChaptersOnline = ud.bool(forKey: "SBQueueLookupChaptersOnline")
-        self.overrideChapterNames = ud.bool(forKey: QueuePreferences.SBQueueOverrideChapterNames)
-        self.chapterNamesOnlyIfMatch = ud.bool(forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
-
-        self.applyColorSpace = ud.bool(forKey: QueuePreferences.SBQueueApplyColorSpace)
-        self.applyColorSpaceValue = ud.integer(forKey: QueuePreferences.SBQueueApplyColorSpaceValue)
-
-
-        self.changeAudioLanguage = ud.bool(forKey: QueuePreferences.SBQueueChangeAudioLanguage)
-        self.changeAudioLanguageValue = ud.string(forKey: QueuePreferences.SBQueueChangeAudioLanguageValue) ?? ""
-
+        super.init()
     }
 
     convenience init(preset: QueuePreset) {
@@ -263,21 +274,10 @@ final class QueuePreferences: NSObject {
 
         ud.set(fixFallbacks, forKey: QueuePreferences.SBQueueFixFallbacks)
         ud.set(clearTrackName, forKey: QueuePreferences.SBQueueClearTrackName)
-        ud.set(prettifyAudioTrackName, forKey: QueuePreferences.SBQueuePrettifyAudioTrackName)
-        ud.set(renameChapters, forKey: QueuePreferences.SBQueueRenameChapters)
-        ud.set(addDefaultChapters, forKey: QueuePreferences.SBQueueAddDefaultChapters)
-        ud.set(defaultChapterInterval, forKey: QueuePreferences.SBQueueDefaultChapterInterval)
-        ud.set(chapterDatabase, forKey: QueuePreferences.SBQueueChapterDatabase)
-        ud.set(lookupChaptersOnline, forKey: "SBQueueLookupChaptersOnline")
-        ud.set(overrideChapterNames, forKey: QueuePreferences.SBQueueOverrideChapterNames)
-        ud.set(chapterNamesOnlyIfMatch, forKey: QueuePreferences.SBQueueChapterNamesOnlyIfMatch)
         ud.set(subtitles, forKey: QueuePreferences.SBQueueSubtitles)
 
         ud.set(fixTrackLanguage, forKey: QueuePreferences.SBQueueFixTrackLanguage)
         ud.set(fixTrackLanguageValue, forKey: QueuePreferences.SBQueueFixTrackLanguageValue)
-
-        ud.set(applyColorSpace, forKey: QueuePreferences.SBQueueApplyColorSpace)
-        ud.set(applyColorSpaceValue, forKey: QueuePreferences.SBQueueApplyColorSpaceValue)
 
         ud.set(setOutputFilename, forKey: QueuePreferences.SBQueueSetOutputFilename)
         ud.set(optimize, forKey: QueuePreferences.SBQueueOptimize)
@@ -285,8 +285,6 @@ final class QueuePreferences: NSObject {
 
         ud.set(showDoneNotification, forKey: QueuePreferences.SBQueueShowDoneNotification)
 
-        ud.set(changeAudioLanguage, forKey: QueuePreferences.SBQueueChangeAudioLanguage)
-        ud.set(changeAudioLanguageValue, forKey: QueuePreferences.SBQueueChangeAudioLanguageValue)
         ud.set(changeSubtitleLanguage, forKey: QueuePreferences.SBQueueChangeSubtitleLanguage)
         ud.set(changeSubtitleLanguageValue, forKey: QueuePreferences.SBQueueChangeSubtitleLanguageValue)
     }

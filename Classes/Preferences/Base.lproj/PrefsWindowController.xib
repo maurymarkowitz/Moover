@@ -56,11 +56,6 @@
                             <action selector="setPrefView:" target="-2" id="chaptersToolbarAction"/>
                         </connections>
                     </toolbarItem>
-                    <toolbarItem explicitItemIdentifier="TOOLBAR_ACCOUNTS" label="Accounts" paletteLabel="Accounts" sizingBehavior="auto" selectable="YES" id="accountsToolbarItem">
-                        <connections>
-                            <action selector="setPrefView:" target="-2" id="accountsToolbarAction"/>
-                        </connections>
-                    </toolbarItem>
                     <toolbarItem implicitItemIdentifier="B4B16AB5-D0AC-49AA-8F2A-92BFA33DBB7A" explicitItemIdentifier="TOOLBAR_METADATA" label="Fields" paletteLabel="Fields" tag="-1" image="NSUserAccounts" sizingBehavior="auto" selectable="YES" id="Z2w-05-k1g">
                         <connections>
                             <action selector="setPrefView:" target="-2" id="uqj-TW-Lva"/>
@@ -84,7 +79,6 @@
                     <toolbarItem reference="metadataLookupToolbarItem"/>
                     <toolbarItem reference="subtitlesToolbarItem"/>
                     <toolbarItem reference="chaptersToolbarItem"/>
-                    <toolbarItem reference="accountsToolbarItem"/>
                     <toolbarItem reference="Z2w-05-k1g"/>
                     <toolbarItem reference="PFq-0J-qih"/>
                     <toolbarItem reference="uxW-fx-zpe"/>

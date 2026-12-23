@@ -140,9 +140,16 @@ final class QueueController : NSWindowController, NSWindowDelegate, NSPopoverDel
         }
         self.window?.toolbar = toolbar
 
-        // Remove the former settings item from saved toolbar layouts.
-        for index in toolbar.items.indices.reversed() where toolbar.items[index].itemIdentifier.rawValue == "QueueSettings" {
-            toolbar.removeItem(at: index)
+        // Put Settings before Add, with a separator so it remains distinct from the Add/Remove pair.
+        if let settingsIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueSettings }) {
+            toolbar.removeItem(at: settingsIndex)
+        }
+        let addIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .queueAdd }) ?? 0
+        if addIndex > 0, toolbar.items[addIndex - 1].itemIdentifier == .space {
+            toolbar.insertItem(withItemIdentifier: .queueSettings, at: addIndex - 1)
+        } else {
+            toolbar.insertItem(withItemIdentifier: .queueSettings, at: addIndex)
+            toolbar.insertItem(withItemIdentifier: .space, at: addIndex + 1)
         }
 
         // Include Remove beside Add in toolbar configurations saved before it existed.
