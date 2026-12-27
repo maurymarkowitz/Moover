@@ -14,9 +14,7 @@
 		55DF5A6330C88E3600E97DDB /* Custom Metadata Review.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */; };
 		55DF5A6530C88E3600E97DDB /* External Media Validation Results.json in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */; };
 		55DF5A6730C88E3700E97DDB /* Moover Metadata Field Inventory.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */; };
-		55DF5A6930C88E3700E97DDB /* Standard Metadata Coverage Audit.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */; };
 		55DF5A6B30C88E3700E97DDB /* Representative Media Validation.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */; };
-		55DF5A6D30C88E3800E97DDB /* Track Metadata Preservation Audit.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */; };
 		55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */; };
 		55DF5A7430CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */; };
 		55DF5A7630CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */; };
@@ -111,9 +109,7 @@
 		55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Custom Metadata Review.md"; sourceTree = "<group>"; };
 		55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "External Media Validation Results.json"; sourceTree = "<group>"; };
 		55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Moover Metadata Field Inventory.md"; sourceTree = "<group>"; };
-		55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Standard Metadata Coverage Audit.md"; sourceTree = "<group>"; };
 		55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Representative Media Validation.md"; sourceTree = "<group>"; };
-		55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Track Metadata Preservation Audit.md"; sourceTree = "<group>"; };
 		55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Per-Queue-Item Preference Overrides Plan.md"; sourceTree = "<group>"; };
 		55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Editor and Queue Action Lifecycles.md"; sourceTree = "<group>"; };
 		55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Queue Working-Document Workflow Experiment Plan.md"; sourceTree = "<group>"; };
@@ -260,9 +256,7 @@
 				55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */,
 				55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */,
 				55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */,
-				55DF5A6830C88E3700E97DDB /* Standard Metadata Coverage Audit.md */,
 				55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */,
-				55DF5A6C30C88E3800E97DDB /* Track Metadata Preservation Audit.md */,
 				55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */,
 				55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */,
 				55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */,
@@ -442,7 +436,6 @@
 				55DF5A6730C88E3700E97DDB /* Moover Metadata Field Inventory.md in Resources */,
 				A9C498C4306BC6B9009F332A /* Ratings.json in Resources */,
 				A9C498C5306BC6B9009F332A /* Alpha2.json in Resources */,
-				55DF5A6930C88E3700E97DDB /* Standard Metadata Coverage Audit.md in Resources */,
 				55F7AA7930D0772B001B8240 /* Queue Settings Catalog.md in Resources */,
 				A9C498C6306BC6B9009F332A /* iTunesStores.json in Resources */,
 				55DF5A6330C88E3600E97DDB /* Custom Metadata Review.md in Resources */,
@@ -450,7 +443,6 @@
 				A9C498C7306BC6B9009F332A /* Storefronts.json in Resources */,
 				A9BA1AF31DBF7DD800FD0B38 /* Localizable.strings in Resources */,
 				A94A6A591ED1C5CC00049F7D /* ParseFilename in Resources */,
-				55DF5A6D30C88E3800E97DDB /* Track Metadata Preservation Audit.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
