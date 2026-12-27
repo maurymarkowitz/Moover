@@ -10,20 +10,7 @@
 		079B2534D44A4837AF70D592 /* ParserFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFC6DF07F0B84367B094F52A /* ParserFixtures.swift */; };
 		4AFFB6D22DF751110099E229 /* Moover.sdef in Resources */ = {isa = PBXBuildFile; fileRef = 4AFFB6D12DF751110099E229 /* Moover.sdef */; };
 		558295D630B712E500305248 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 558295D530B712E500305248 /* README.md */; };
-		55DF5A6030C88B8A00E97DDB /* Project Assets Inventory.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A5F30C88B8A00E97DDB /* Project Assets Inventory.md */; };
-		55DF5A6330C88E3600E97DDB /* Custom Metadata Review.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */; };
-		55DF5A6530C88E3600E97DDB /* External Media Validation Results.json in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */; };
-		55DF5A6730C88E3700E97DDB /* Moover Metadata Field Inventory.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */; };
-		55DF5A6B30C88E3700E97DDB /* Representative Media Validation.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */; };
-		55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */; };
-		55DF5A7430CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */; };
-		55DF5A7630CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */; };
 		55DF5A7830CF17D400E97DDB /* QueueWorkingModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55DF5A7730CF17D400E97DDB /* QueueWorkingModelTests.swift */; };
-		55E9956B30B8C126006E048F /* GuessIt Comparison.md in Resources */ = {isa = PBXBuildFile; fileRef = 55E9956630B8C126006E048F /* GuessIt Comparison.md */; };
-		55E9956C30B8C126006E048F /* Output Filename Formatting Plan.md in Resources */ = {isa = PBXBuildFile; fileRef = 55E9956930B8C126006E048F /* Output Filename Formatting Plan.md */; };
-		55E9956D30B8C126006E048F /* Metadata System Refactor.md in Resources */ = {isa = PBXBuildFile; fileRef = 55E9956830B8C126006E048F /* Metadata System Refactor.md */; };
-		55E9956E30B8C126006E048F /* MASTER_PLAN.md in Resources */ = {isa = PBXBuildFile; fileRef = 55E9956730B8C126006E048F /* MASTER_PLAN.md */; };
-		55F7AA7930D0772B001B8240 /* Queue Settings Catalog.md in Resources */ = {isa = PBXBuildFile; fileRef = 55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */; };
 		55F7AA7C30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F7AA7B30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift */; };
 		8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 2A37F4B9FDCFA73011CA2CEA /* Credits.rtf */; };
 		8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165FFE840EACC02AAC07 /* InfoPlist.strings */; };
@@ -105,20 +92,7 @@
 		4AFFB6D12DF751110099E229 /* Moover.sdef */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Moover.sdef; sourceTree = "<group>"; };
 		4C10CC1F45A6419C87AD0B32 /* FilenameParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParserTests.swift; sourceTree = "<group>"; };
 		558295D530B712E500305248 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
-		55DF5A5F30C88B8A00E97DDB /* Project Assets Inventory.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Project Assets Inventory.md"; sourceTree = "<group>"; };
-		55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Custom Metadata Review.md"; sourceTree = "<group>"; };
-		55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "External Media Validation Results.json"; sourceTree = "<group>"; };
-		55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Moover Metadata Field Inventory.md"; sourceTree = "<group>"; };
-		55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Representative Media Validation.md"; sourceTree = "<group>"; };
-		55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Per-Queue-Item Preference Overrides Plan.md"; sourceTree = "<group>"; };
-		55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Editor and Queue Action Lifecycles.md"; sourceTree = "<group>"; };
-		55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Queue Working-Document Workflow Experiment Plan.md"; sourceTree = "<group>"; };
 		55DF5A7730CF17D400E97DDB /* QueueWorkingModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueWorkingModelTests.swift; sourceTree = "<group>"; };
-		55E9956630B8C126006E048F /* GuessIt Comparison.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "GuessIt Comparison.md"; sourceTree = "<group>"; };
-		55E9956730B8C126006E048F /* MASTER_PLAN.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MASTER_PLAN.md; sourceTree = "<group>"; };
-		55E9956830B8C126006E048F /* Metadata System Refactor.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Metadata System Refactor.md"; sourceTree = "<group>"; };
-		55E9956930B8C126006E048F /* Output Filename Formatting Plan.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Output Filename Formatting Plan.md"; sourceTree = "<group>"; };
-		55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Queue Settings Catalog.md"; sourceTree = "<group>"; };
 		55F7AA7B30D2F6AD001B8240 /* AIQueueSchedulingBenchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIQueueSchedulingBenchmark.swift; sourceTree = "<group>"; };
 		6D42B5F5079E4D4A8985CBCB /* MooverTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MooverTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D15AC360486D014006FF6A4 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -212,7 +186,6 @@
 				FF17D6DFFA6142BBBFE5F9F5 /* Tests */,
 				19C28FB0FE9D524F11CA2CBB /* Products */,
 				558295E230B88AA400305248 /* Documentation */,
-				55E9956A30B8C126006E048F /* Plans */,
 			);
 			name = MP4Sub;
 			sourceTree = "<group>";
@@ -243,26 +216,6 @@
 				1058C7A6FEA54F5311CA2CBB /* Linked Frameworks */,
 			);
 			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		55E9956A30B8C126006E048F /* Plans */ = {
-			isa = PBXGroup;
-			children = (
-				55E9956630B8C126006E048F /* GuessIt Comparison.md */,
-				55E9956730B8C126006E048F /* MASTER_PLAN.md */,
-				55E9956830B8C126006E048F /* Metadata System Refactor.md */,
-				55E9956930B8C126006E048F /* Output Filename Formatting Plan.md */,
-				55DF5A5F30C88B8A00E97DDB /* Project Assets Inventory.md */,
-				55DF5A6230C88E3600E97DDB /* Custom Metadata Review.md */,
-				55DF5A6430C88E3600E97DDB /* External Media Validation Results.json */,
-				55DF5A6630C88E3700E97DDB /* Moover Metadata Field Inventory.md */,
-				55DF5A6A30C88E3700E97DDB /* Representative Media Validation.md */,
-				55DF5A6E30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md */,
-				55DF5A7330CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md */,
-				55DF5A7530CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md */,
-				55F7AA7830D0772B001B8240 /* Queue Settings Catalog.md */,
-			);
-			path = Plans;
 			sourceTree = "<group>";
 		};
 		A925AA7C18378D7800BE84D4 /* Products */ = {
@@ -418,28 +371,15 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				55DF5A7430CDA78A00E97DDB /* Editor and Queue Action Lifecycles.md in Resources */,
-				55DF5A6030C88B8A00E97DDB /* Project Assets Inventory.md in Resources */,
-				55DF5A7630CDB91B00E97DDB /* Queue Working-Document Workflow Experiment Plan.md in Resources */,
 				A9D8CA822E798CBD007C7B59 /* AppIcon.icon in Resources */,
 				8D15AC2C0486D014006FF6A4 /* Credits.rtf in Resources */,
-				55DF5A6F30C9C4D700E97DDB /* Per-Queue-Item Preference Overrides Plan.md in Resources */,
 				558295D630B712E500305248 /* README.md in Resources */,
-				55E9956B30B8C126006E048F /* GuessIt Comparison.md in Resources */,
-				55E9956C30B8C126006E048F /* Output Filename Formatting Plan.md in Resources */,
-				55E9956D30B8C126006E048F /* Metadata System Refactor.md in Resources */,
-				55E9956E30B8C126006E048F /* MASTER_PLAN.md in Resources */,
 				A9F5820C1DCC861F005F3E92 /* Assets.xcassets in Resources */,
 				8D15AC2F0486D014006FF6A4 /* InfoPlist.strings in Resources */,
 				4AFFB6D22DF751110099E229 /* Moover.sdef in Resources */,
-				55DF5A6B30C88E3700E97DDB /* Representative Media Validation.md in Resources */,
-				55DF5A6730C88E3700E97DDB /* Moover Metadata Field Inventory.md in Resources */,
 				A9C498C4306BC6B9009F332A /* Ratings.json in Resources */,
 				A9C498C5306BC6B9009F332A /* Alpha2.json in Resources */,
-				55F7AA7930D0772B001B8240 /* Queue Settings Catalog.md in Resources */,
 				A9C498C6306BC6B9009F332A /* iTunesStores.json in Resources */,
-				55DF5A6330C88E3600E97DDB /* Custom Metadata Review.md in Resources */,
-				55DF5A6530C88E3600E97DDB /* External Media Validation Results.json in Resources */,
 				A9C498C7306BC6B9009F332A /* Storefronts.json in Resources */,
 				A9BA1AF31DBF7DD800FD0B38 /* Localizable.strings in Resources */,
 				A94A6A591ED1C5CC00049F7D /* ParseFilename in Resources */,
